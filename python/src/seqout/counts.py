@@ -1417,7 +1417,7 @@ class SeqoutCounts:
         for p in sorted(dest.rglob("*")):
             if not p.is_file() or not _wanted_member(p.name):
                 continue
-            member = str(p.relative_to(dest))
+            member = p.relative_to(dest).as_posix()
             files.append(
                 SuppFile(
                     url=p.as_uri(),

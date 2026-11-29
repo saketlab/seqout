@@ -17,7 +17,7 @@ _FIXTURE_PATH = (
 )
 if not _FIXTURE_PATH.exists():
     pytest.skip("shared R fixtures not present in sdist", allow_module_level=True)
-FIXTURE = json.loads(_FIXTURE_PATH.read_text())
+FIXTURE = json.loads(_FIXTURE_PATH.read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize(("label", "expected"), FIXTURE["normalise"])

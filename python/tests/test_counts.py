@@ -516,12 +516,12 @@ def _write_r_objects(tmp_path):
         rownames(m) <- paste0("GENE", 1:30); colnames(m) <- paste0("CELL", 1:8)
         so <- Seurat::CreateSeuratObject(counts=m)
         so$condition <- rep(c("ctrl","treat"), 4)
-        saveRDS(so, "{tmp_path}/seurat.rds")
+        saveRDS(so, "{tmp_path.as_posix()}/seurat.rds")
         saveRDS(SingleCellExperiment(assays=list(counts=m),
                 colData=DataFrame(condition=rep(c("ctrl","treat"), 4)),
                 rowData=DataFrame(symbol=paste0("SYM", 1:30))),
-                "{tmp_path}/sce.rds")
-        saveRDS(m, "{tmp_path}/plain.rds")
+                "{tmp_path.as_posix()}/sce.rds")
+        saveRDS(m, "{tmp_path.as_posix()}/plain.rds")
         cat(sum(m))
     """)
     p = subprocess.run(  # noqa: S603, rscript path from shutil.which and script we wrote
@@ -1500,16 +1500,16 @@ def test_pure_python_rdata_reads_workspaces_s4_variants_and_compressions(
                         dimnames=list(c("G1", "G2", "G3"), c("S1", "S2")))
         samples_df <- data.frame(condition=c("ctrl", "treat"), batch=c("b1", "b2"),
                                  row.names=c("S1", "S2"))
-        save(dense, samples_df, file="{tmp_path}/workspace.RData")
+        save(dense, samples_df, file="{tmp_path.as_posix()}/workspace.RData")
 
         dgt <- as(Matrix(dense, sparse=TRUE), "TsparseMatrix")
-        saveRDS(dgt, "{tmp_path}/dgt.rds")
+        saveRDS(dgt, "{tmp_path.as_posix()}/dgt.rds")
         dgr <- as(Matrix(dense, sparse=TRUE), "RsparseMatrix")
-        saveRDS(dgr, "{tmp_path}/dgr.rds")
+        saveRDS(dgr, "{tmp_path.as_posix()}/dgr.rds")
         ngc <- as(dense > 0, "nsparseMatrix")
-        saveRDS(ngc, "{tmp_path}/ngc.rds")
+        saveRDS(ngc, "{tmp_path.as_posix()}/ngc.rds")
         dge <- Matrix(dense, sparse=FALSE)
-        saveRDS(dge, "{tmp_path}/dge.rds")
+        saveRDS(dge, "{tmp_path.as_posix()}/dge.rds")
 
         dgelist <- structure(
           list(
@@ -1519,13 +1519,13 @@ def test_pure_python_rdata_reads_workspaces_s4_variants_and_compressions(
           ),
           class = "DGEList"
         )
-        save(dgelist, file="{tmp_path}/dgelist.RData")
+        save(dgelist, file="{tmp_path.as_posix()}/dgelist.RData")
 
         elist <- structure(
           list(E = dense, targets = samples_df),
           class = "EList"
         )
-        saveRDS(elist, "{tmp_path}/elist.rds")
+        saveRDS(elist, "{tmp_path.as_posix()}/elist.rds")
 
         df_counts <- data.frame(
           gene_id = c("G1", "G2", "G3"),
@@ -1533,13 +1533,13 @@ def test_pure_python_rdata_reads_workspaces_s4_variants_and_compressions(
           S1 = c(10, 0, 3),
           S2 = c(4, 5, 6)
         )
-        saveRDS(df_counts, "{tmp_path}/df_counts.rds")
+        saveRDS(df_counts, "{tmp_path.as_posix()}/df_counts.rds")
 
         meta_only <- data.frame(
           barcode = c("AAACCTGAGAAACCAT-1", "AAACCTGAGAAACCGC-1"),
           cell_type = c("T_cell", "B_cell")
         )
-        save(meta_only, file="{tmp_path}/cell_meta.RData")
+        save(meta_only, file="{tmp_path.as_posix()}/cell_meta.RData")
     """)
     res = subprocess.run(  # noqa: S603
         [rscript, "--vanilla", str(script)], capture_output=True, text=True, check=False

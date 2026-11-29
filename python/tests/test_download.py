@@ -821,7 +821,9 @@ def test_overall_progress_counts_bytes_under_any_partial_name(tmp_path):
     paths = [done, part, sparse]
     got, total, in_bytes = helpers._progress(paths, [10, 8, 1 << 20])
     assert (total, in_bytes) == (10 + 8 + (1 << 20), True)
-    assert 14 <= got < 14 + (1 << 20)
+    # Windows has no block count, so it reports the full length
+    sparse_seen = hasattr(done.stat(), "st_blocks")
+    assert 14 <= got < 14 + (1 << 20) + (not sparse_seen)
     # one unknown size: files are counted instead
     assert helpers._progress(paths, [10, None, 5]) == (1, 3, False)
 
