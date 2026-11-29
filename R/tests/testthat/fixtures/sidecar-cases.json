@@ -1,0 +1,1117 @@
+[
+ {
+  "name": "barcode in the first column of a csv",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,celltype,cluster\nAAAC-1,T,3\nAAAG-1,B,7\nAAAT-1,Mono,1\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "celltype": [
+    "T",
+    "B",
+    "Mono"
+   ],
+   "cluster": [
+    "3",
+    "7",
+    "1"
+   ]
+  }
+ },
+ {
+  "name": "write.csv output with an empty first header",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "\"\",nCount_RNA,celltype.l1\n\"AAAC-1\",10,\"CD4 T\"\n\"AAAG-1\",20,\"Mono\"\n\"AAAT-1\",30,\"B\"\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "nCount_RNA": [
+    "10",
+    "20",
+    "30"
+   ],
+   "celltype.l1": [
+    "CD4 T",
+    "Mono",
+    "B"
+   ]
+  }
+ },
+ {
+  "name": "write.table output with a header one field short",
+  "file": "GSE1_cell_metadata.txt",
+  "gz": false,
+  "text": "celltype\tdonor\nAAAC-1\tT\tP1\nAAAG-1\tB\tP2\nAAAT-1\tMono\tP1\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "celltype": [
+    "T",
+    "B",
+    "Mono"
+   ],
+   "donor": [
+    "P1",
+    "P2",
+    "P1"
+   ]
+  }
+ },
+ {
+  "name": "barcode in the second column, as GSE125449 ships it",
+  "file": "GSE1_Set1_samples.txt",
+  "gz": false,
+  "text": "Sample\tCell Barcode\tType\nS02\tAAAC-1\tCAF\nS02\tAAAG-1\tT cell\nS07\tAAAT-1\tMalignant cell\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "Sample": [
+    "S02",
+    "S02",
+    "S07"
+   ],
+   "Type": [
+    "CAF",
+    "T cell",
+    "Malignant cell"
+   ]
+  }
+ },
+ {
+  "name": "barcode in the third column, as GSE151530 ships it",
+  "file": "GSE1_Info.txt",
+  "gz": false,
+  "text": "S_ID\tSample\tCell\tType\nS001\tH08\tAAAC-1\tT cells\nS001\tH08\tAAAG-1\tTAMs\nS002\tH70\tAAAT-1\tB cells\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "S_ID": [
+    "S001",
+    "S001",
+    "S002"
+   ],
+   "Sample": [
+    "H08",
+    "H08",
+    "H70"
+   ],
+   "Type": [
+    "T cells",
+    "TAMs",
+    "B cells"
+   ]
+  }
+ },
+ {
+  "name": "lane-prefixed barcodes match exactly, as in GSE164378",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "\"\",lane,celltype.l1\nL1_AAAC,L1,Mono\nL1_AAAG,L1,CD4 T\nL2_AAAC,L2,NK\n",
+  "cells": [
+   "L1_AAAC",
+   "L1_AAAG",
+   "L2_AAAC"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "lane": [
+    "L1",
+    "L1",
+    "L2"
+   ],
+   "celltype.l1": [
+    "Mono",
+    "CD4 T",
+    "NK"
+   ]
+  }
+ },
+ {
+  "name": "sample-suffixed barcodes match exactly, as in GSE131907",
+  "file": "GSE1_cell_annotation.txt",
+  "gz": false,
+  "text": "Index\tBarcode\tSample\tCell_type\nAAAC_LUNG_N01\tAAAC\tLUNG_N01\tMyeloid cells\nAAAC_LUNG_T06\tAAAC\tLUNG_T06\tT lymphocytes\n",
+  "cells": [
+   "AAAC_LUNG_N01",
+   "AAAC_LUNG_T06"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "Barcode": [
+    "AAAC",
+    "AAAC"
+   ],
+   "Sample": [
+    "LUNG_N01",
+    "LUNG_T06"
+   ],
+   "Cell_type": [
+    "Myeloid cells",
+    "T lymphocytes"
+   ]
+  }
+ },
+ {
+  "name": "long specimen prefixes match exactly, as in GSE178341",
+  "file": "GSE1_cluster.csv",
+  "gz": false,
+  "text": "sampleID,batchID,clTopLevel\nC103_T_1_1_0_c1_v2_id-AAAC,C103_T_1_1_0_c1_v2,Epi\nC104_T_1_1_0_c1_v2_id-AAAC,C104_T_1_1_0_c1_v2,Myeloid\n",
+  "cells": [
+   "C103_T_1_1_0_c1_v2_id-AAAC",
+   "C104_T_1_1_0_c1_v2_id-AAAC"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "batchID": [
+    "C103_T_1_1_0_c1_v2",
+    "C104_T_1_1_0_c1_v2"
+   ],
+   "clTopLevel": [
+    "Epi",
+    "Myeloid"
+   ]
+  }
+ },
+ {
+  "name": "a GSM prefix on the table side, bare barcodes in the matrix",
+  "file": "GSE1_cell_types.tsv",
+  "gz": false,
+  "text": "barcode\tcell_type\nGSM1_AAAC-1\tHepatocyte\nGSM1_AAAG-1\tCD8_T_cell\nGSM2_AAAT-1\tKupffer\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": "GSM1",
+  "obs": {},
+  "expect": {
+   "cell_type": [
+    "Hepatocyte",
+    "CD8_T_cell",
+    null
+   ]
+  }
+ },
+ {
+  "name": "a GSM prefix with a hyphen",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,cell_type\nGSM1-AAAC-1,Hepatocyte\nGSM1-AAAG-1,Kupffer\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": "GSM1",
+  "obs": {},
+  "expect": {
+   "cell_type": [
+    "Hepatocyte",
+    "Kupffer",
+    null
+   ]
+  }
+ },
+ {
+  "name": "a GSM suffix on the table side",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,cell_type\nAAAC-1_GSM1,Hepatocyte\nAAAG-1_GSM1,Kupffer\nAAAC-1_GSM2,Stellate\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": "GSM1",
+  "obs": {},
+  "expect": {
+   "cell_type": [
+    "Hepatocyte",
+    "Kupffer",
+    null
+   ]
+  }
+ },
+ {
+  "name": "another sample's GSM prefix is stripped when the unit has no sample",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,cell_type\nGSM7_AAAC-1,Hepatocyte\nGSM7_AAAG-1,Kupffer\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "cell_type": [
+    "Hepatocyte",
+    "Kupffer",
+    null
+   ]
+  }
+ },
+ {
+  "name": "the matrix keeps CellRanger's -1 and the table drops it",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,celltype\nAAAC,T\nAAAG,B\nAAAT,Mono\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "celltype": [
+    "T",
+    "B",
+    "Mono"
+   ]
+  }
+ },
+ {
+  "name": "the table keeps CellRanger's -1 and the matrix drops it",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,celltype\nAAAC-1,T\nAAAG-1,B\nAAAT-1,Mono\n",
+  "cells": [
+   "AAAC",
+   "AAAG",
+   "AAAT"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "celltype": [
+    "T",
+    "B",
+    "Mono"
+   ]
+  }
+ },
+ {
+  "name": "cells that dropping the suffix would merge stay missing",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,celltype\nAAAC,T\nAAAG,B\n",
+  "cells": [
+   "AAAC-1",
+   "AAAC-2",
+   "AAAG-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "celltype": [
+    null,
+    null,
+    "B"
+   ]
+  }
+ },
+ {
+  "name": "a table for another library joins nothing",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,celltype\nCCCA-1,T\nCCCG-1,B\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {}
+ },
+ {
+  "name": "cells the table omits get missing values, rows naming no cell are dropped",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,celltype\nAAAG-1,B\nTTTT-1,Ghost\nAAAC-1,T\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "celltype": [
+    "T",
+    "B",
+    null
+   ]
+  }
+ },
+ {
+  "name": "table rows in a different order than the matrix",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,celltype\nAAAT-1,Mono\nAAAC-1,T\nAAAG-1,B\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "celltype": [
+    "T",
+    "B",
+    "Mono"
+   ]
+  }
+ },
+ {
+  "name": "a barcode the table lists twice is ambiguous and stays missing",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,sample,celltype\nAAAC-1,S1,T\nAAAC-1,S2,B\nAAAG-1,S1,Mono\nAAAT-1,S2,NK\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "sample": [
+    null,
+    "S1",
+    "S2"
+   ],
+   "celltype": [
+    null,
+    "Mono",
+    "NK"
+   ]
+  }
+ },
+ {
+  "name": "spaces in the labels of a two-column tsv do not become the delimiter",
+  "file": "GSE1_annotation.tsv",
+  "gz": false,
+  "text": "cell\ttype\nAAAC-1\tCD4 T cell naive\nAAAG-1\tCD14 classical monocyte\nAAAT-1\tB cell\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "type": [
+    "CD4 T cell naive",
+    "CD14 classical monocyte",
+    "B cell"
+   ]
+  }
+ },
+ {
+  "name": "spaces in the labels of a two-column csv do not become the delimiter",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "cell,type\nAAAC-1,CD4 T cell naive\nAAAG-1,CD14 classical monocyte\nAAAT-1,natural killer cell\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "type": [
+    "CD4 T cell naive",
+    "CD14 classical monocyte",
+    "natural killer cell"
+   ]
+  }
+ },
+ {
+  "name": "a comma inside a quoted label",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "cell,type,grade\nAAAC-1,\"Low-grade (well, moderately)\",low\nAAAG-1,\"High-grade\",high\nAAAT-1,\"NK, resting\",low\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "type": [
+    "Low-grade (well, moderately)",
+    "High-grade",
+    "NK, resting"
+   ],
+   "grade": [
+    "low",
+    "high",
+    "low"
+   ]
+  }
+ },
+ {
+  "name": "a semicolon-delimited table",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "cell;type;n\nAAAC-1;T;1\nAAAG-1;B;2\nAAAT-1;Mono;3\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "type": [
+    "T",
+    "B",
+    "Mono"
+   ],
+   "n": [
+    "1",
+    "2",
+    "3"
+   ]
+  }
+ },
+ {
+  "name": "a whitespace-delimited table",
+  "file": "GSE1_annotation.txt",
+  "gz": false,
+  "text": "cell type n\nAAAC-1 T 1\nAAAG-1 B 2\nAAAT-1 Mono 3\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "type": [
+    "T",
+    "B",
+    "Mono"
+   ],
+   "n": [
+    "1",
+    "2",
+    "3"
+   ]
+  }
+ },
+ {
+  "name": "Windows line endings",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,celltype\r\nAAAC-1,T\r\nAAAG-1,B\r\nAAAT-1,Mono\r\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "celltype": [
+    "T",
+    "B",
+    "Mono"
+   ]
+  }
+ },
+ {
+  "name": "a gzipped table",
+  "file": "GSE1_cell_metadata.csv.gz",
+  "gz": true,
+  "text": "barcode,celltype\nAAAC-1,T\nAAAG-1,B\nAAAT-1,Mono\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "celltype": [
+    "T",
+    "B",
+    "Mono"
+   ]
+  }
+ },
+ {
+  "name": "None and N/A are labels, NA is missing",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,treatment,stage\nAAAC-1,None,N/A\nAAAG-1,NA,II\nAAAT-1,drug,NA\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "treatment": [
+    "None",
+    null,
+    "drug"
+   ],
+   "stage": [
+    "N/A",
+    "II",
+    null
+   ]
+  }
+ },
+ {
+  "name": "numeric annotation keeps its values",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,nCount,pct_mito\nAAAC-1,1200,0.5\nAAAG-1,800,0.25\nAAAT-1,950,0.125\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "nCount": [
+    "1200",
+    "800",
+    "950"
+   ],
+   "pct_mito": [
+    "0.5",
+    "0.25",
+    "0.125"
+   ]
+  }
+ },
+ {
+  "name": "numeric cell names never join on a numeric column",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "id,celltype\n1,T\n2,B\n3,Mono\n",
+  "cells": [
+   "1",
+   "2",
+   "3"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {}
+ },
+ {
+  "name": "a leading row-number column is not the key",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": ",barcode,celltype\n1,AAAC-1,T\n2,AAAG-1,B\n3,AAAT-1,Mono\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "celltype": [
+    "T",
+    "B",
+    "Mono"
+   ]
+  }
+ },
+ {
+  "name": "a column the matrix already carries is not overwritten",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,celltype,donor\nAAAC-1,T,P1\nAAAG-1,B,P2\nAAAT-1,Mono,P3\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {
+   "celltype": [
+    "x",
+    "y",
+    "z"
+   ]
+  },
+  "expect": {
+   "donor": [
+    "P1",
+    "P2",
+    "P3"
+   ]
+  }
+ },
+ {
+  "name": "a header and nothing else joins nothing",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,celltype\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {}
+ },
+ {
+  "name": "a table of only barcodes adds no column",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode\nAAAC-1\nAAAG-1\nAAAT-1\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {}
+ },
+ {
+  "name": "a bulk table keyed by sample name",
+  "file": "GSE1_phenotype.txt",
+  "gz": false,
+  "text": "sample\tcondition\tbatch\nS1\tctrl\t1\nS2\ttreated\t1\nS3\ttreated\t2\n",
+  "cells": [
+   "S1",
+   "S2",
+   "S3"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "condition": [
+    "ctrl",
+    "treated",
+    "treated"
+   ],
+   "batch": [
+    "1",
+    "1",
+    "2"
+   ]
+  }
+ },
+ {
+  "name": "clonotype rows for other cells leave no all-missing columns",
+  "file": "GSM1_TCRab_annotations.csv",
+  "gz": false,
+  "text": "barcode,chain,cdr3\nGGGA-1,TRA,CAVR\nGGGC-1,TRB,CASS\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": "GSM1",
+  "obs": {},
+  "expect": {}
+ },
+ {
+  "name": "an aggregated table: library 2's cells take the -2 rows, not library 1's chance twins",
+  "file": "GSE1_aggr_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,library\nB000-1,lib1\nB001-1,lib1\nB002-1,lib1\nB003-1,lib1\nB004-1,lib1\nB005-1,lib1\nB006-1,lib1\nB007-1,lib1\nB008-1,lib1\nB009-1,lib1\nB010-1,lib1\nB011-1,lib1\nB012-1,lib1\nB013-1,lib1\nB014-1,lib1\nB015-1,lib1\nB016-1,lib1\nB017-1,lib1\nB018-1,lib1\nB019-1,lib1\nB020-1,lib1\nB021-1,lib1\nB022-1,lib1\nB023-1,lib1\nB024-1,lib1\nB025-1,lib1\nB026-1,lib1\nB027-1,lib1\nB028-1,lib1\nB029-1,lib1\nB030-1,lib1\nB031-1,lib1\nB032-1,lib1\nB033-1,lib1\nB034-1,lib1\nB035-1,lib1\nB036-1,lib1\nB037-1,lib1\nB038-1,lib1\nB039-1,lib1\nB038-2,lib2\nB039-2,lib2\nB040-2,lib2\nB041-2,lib2\nB042-2,lib2\nB043-2,lib2\nB044-2,lib2\nB045-2,lib2\nB046-2,lib2\nB047-2,lib2\nB048-2,lib2\nB049-2,lib2\nB050-2,lib2\nB051-2,lib2\nB052-2,lib2\nB053-2,lib2\nB054-2,lib2\nB055-2,lib2\nB056-2,lib2\nB057-2,lib2\nB058-2,lib2\nB059-2,lib2\n",
+  "cells": [
+   "B038-1",
+   "B039-1",
+   "B040-1",
+   "B041-1",
+   "B042-1",
+   "B043-1",
+   "B044-1",
+   "B045-1",
+   "B046-1",
+   "B047-1",
+   "B048-1",
+   "B049-1",
+   "B050-1",
+   "B051-1",
+   "B052-1",
+   "B053-1",
+   "B054-1",
+   "B055-1",
+   "B056-1",
+   "B057-1",
+   "B058-1",
+   "B059-1"
+  ],
+  "sample": "GSM2",
+  "obs": {},
+  "expect": {
+   "library": [
+    null,
+    null,
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2",
+    "lib2"
+   ]
+  }
+ },
+ {
+  "name": "a blank field is missing, in text columns too",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "barcode,celltype,n\nAAAC-1,T,1\nAAAG-1,,2\nAAAT-1,B,\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1",
+   "AAAT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "celltype": [
+    "T",
+    null,
+    "B"
+   ],
+   "n": [
+    "1",
+    "2",
+    null
+   ]
+  }
+ },
+ {
+  "name": "an alias prefix on the table's barcodes (GSE233275)",
+  "file": "GSE1_pbmc_annotations.csv",
+  "gz": false,
+  "text": "cell,Celltype\nHC1_AAACCTGAGATCGATA-1,T\nHC1_AAACCTGAGCAGGTCA-1,B\nHC1_AAACCTGCATGCTAGT-1,NK\nHC2_AAACCTGAGATCGATA-1,Mono\nHC2_AAAGATGCACTTCGAA-1,Mono\n",
+  "cells": [
+   "AAACCTGAGATCGATA-1",
+   "AAACCTGAGCAGGTCA-1",
+   "AAACCTGCATGCTAGT-1",
+   "AAACGGGTCTGAAAGA-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "Celltype": [
+    "T",
+    "B",
+    "NK",
+    null
+   ]
+  }
+ },
+ {
+  "name": "an alias prefix and no GEM suffix (GSE198891)",
+  "file": "GSE1_cell_metadata.csv",
+  "gz": false,
+  "text": "cell,Celltypes\ng001_AAACCTGAGATCGATA,T\ng001_AAACCTGAGCAGGTCA,B\ng001_AAACCTGCATGCTAGT,NK\ng002_AAACCTGAGCAGGTCA,DC\n",
+  "cells": [
+   "AAACCTGAGATCGATA-1",
+   "AAACCTGAGCAGGTCA-1",
+   "AAACCTGCATGCTAGT-1",
+   "AAACGGGTCTGAAAGA-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "Celltypes": [
+    "T",
+    "B",
+    "NK",
+    null
+   ]
+  }
+ },
+ {
+  "name": "a Seurat merge suffix (GSE154567)",
+  "file": "GSE1_metadata.csv",
+  "gz": false,
+  "text": "cell,celltype5\nAAACCTGAGATCGATA-1_2,Mono\nAAACCTGAGATCGATA-1_1,T\nAAACCTGAGCAGGTCA-1_1,B\nAAACCTGCATGCTAGT-1_1,NK\nAAAGCAAGTCCGAATT-1_2,Mono\n",
+  "cells": [
+   "AAACCTGAGATCGATA-1",
+   "AAACCTGAGCAGGTCA-1",
+   "AAACCTGCATGCTAGT-1",
+   "AAACGGGTCTGAAAGA-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "celltype5": [
+    "T",
+    "B",
+    "NK",
+    null
+   ]
+  }
+ },
+ {
+  "name": "hashtag tags over one library (GSE213282)",
+  "file": "GSE1_annotation.csv",
+  "gz": false,
+  "text": "cell,type\nHTO1_AAACCTGAGATCGATA.1,T\nHTO2_AAACCTGAGCAGGTCA.1,B\nHTO3_AAACGGGTCTGAAAGA.1,NK\n",
+  "cells": [
+   "AAACCTGAGATCGATA-1",
+   "AAACCTGAGCAGGTCA-1",
+   "AAACCTGCATGCTAGT-1",
+   "AAACGGGTCTGAAAGA-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "type": [
+    "T",
+    "B",
+    null,
+    "NK"
+   ]
+  }
+ },
+ {
+  "name": "of two tags naming as many cells, the first in the table is the library",
+  "file": "GSE1_metadata.csv",
+  "gz": false,
+  "text": "cell,type\nA_AAACCTGAGATCGATA-1,T\nB_AAACCTGAGATCGATA-1,B\nA_AAACCTGAGCAGGTCA-1,T\nB_AAACCTGAGCAGGTCA-1,B\n",
+  "cells": [
+   "AAACCTGAGATCGATA-1",
+   "AAACCTGAGCAGGTCA-1",
+   "AAACCTGCATGCTAGT-1",
+   "AAACGGGTCTGAAAGA-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "type": [
+    "T",
+    "T",
+    null,
+    null
+   ]
+  }
+ },
+ {
+  "name": "a tagged table for other libraries joins nothing",
+  "file": "GSE1_metadata.csv",
+  "gz": false,
+  "text": "cell,type\nX_AAAGATGCACTTCGAA-1,T\nY_AAAGATGCACTTCGAA-1,B\nX_AAAGCAAGTCCGAATT-1,T\n",
+  "cells": [
+   "AAACCTGAGATCGATA-1",
+   "AAACCTGAGCAGGTCA-1",
+   "AAACCTGCATGCTAGT-1",
+   "AAACGGGTCTGAAAGA-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {}
+ },
+ {
+  "name": "pooled cells that share a barcode are not matched on it alone",
+  "file": "GSE1_metadata.csv",
+  "gz": false,
+  "text": "cell,type\nX_AAACCTGAGATCGATA-1,T\nX_AAACCTGAGCAGGTCA-1,B\n",
+  "cells": [
+   "S1_AAACCTGAGATCGATA-1",
+   "S2_AAACCTGAGATCGATA-1",
+   "S1_AAACCTGAGCAGGTCA-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "type": [
+    null,
+    null,
+    "B"
+   ]
+  }
+ },
+ {
+  "name": "a tag around something shorter than a barcode is not a library tag",
+  "file": "GSE1_metadata.csv",
+  "gz": false,
+  "text": "cell,type\nA_AAAC-1,T\nA_AAAG-1,B\n",
+  "cells": [
+   "AAAC-1",
+   "AAAG-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {}
+ },
+ {
+  "name": "an exact spelling still wins over the bare barcode",
+  "file": "GSE1_metadata.csv",
+  "gz": false,
+  "text": "cell,type\nAAACCTGAGATCGATA-1,T\nAAACCTGAGCAGGTCA-1,B\nX_AAACCTGCATGCTAGT-1,NK\n",
+  "cells": [
+   "AAACCTGAGATCGATA-1",
+   "AAACCTGAGCAGGTCA-1",
+   "AAACCTGCATGCTAGT-1",
+   "AAACGGGTCTGAAAGA-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "type": [
+    "T",
+    "B",
+    null,
+    null
+   ]
+  }
+ },
+ {
+  "name": "a matrix header R wrote with dots joins a table that kept the dashes",
+  "file": "GSE1_MetaData.txt",
+  "gz": false,
+  "text": "cell\ttype\nCCGGTGATCCGTCACT-1_1\tB1\nCAGAGCCGTCTACACA-1_1\tM1\nGAGCTGCAGACGATAT-1_1\tN1\nTTTAGTCCACTCAAGT-1_1\tT1\nCCGGTGATCCGTCACT-1_2\tB2\nCAGAGCCGTCTACACA-1_2\tM2\nGAGCTGCAGACGATAT-1_2\tN2\nTTTAGTCCACTCAAGT-1_2\tT2\n",
+  "cells": [
+   "CCGGTGATCCGTCACT.1_1",
+   "CAGAGCCGTCTACACA.1_1",
+   "GAGCTGCAGACGATAT.1_1",
+   "TTTAGTCCACTCAAGT.1_1",
+   "CCGGTGATCCGTCACT.1_2",
+   "CAGAGCCGTCTACACA.1_2",
+   "GAGCTGCAGACGATAT.1_2",
+   "TTTAGTCCACTCAAGT.1_2"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "type": [
+    "B1",
+    "M1",
+    "N1",
+    "T1",
+    "B2",
+    "M2",
+    "N2",
+    "T2"
+   ]
+  }
+ },
+ {
+  "name": "a table with no header keeps its first cell",
+  "file": "GSE1_MetaData.txt",
+  "gz": false,
+  "text": "CCGGTGATCCGTCACT-1\tB\nCAGAGCCGTCTACACA-1\tMonocytes\nGAGCTGCAGACGATAT-1\tMonocytes\nTTTAGTCCACTCAAGT-1\tNK\n",
+  "cells": [
+   "CCGGTGATCCGTCACT-1",
+   "CAGAGCCGTCTACACA-1",
+   "GAGCTGCAGACGATAT-1",
+   "TTTAGTCCACTCAAGT-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "V2": [
+    "B",
+    "Monocytes",
+    "Monocytes",
+    "NK"
+   ]
+  }
+ },
+ {
+  "name": "a BD Rhapsody table joins on its numeric Cell_Index, past the run banner",
+  "file": "GSM1_VDJ_perCell.csv",
+  "gz": false,
+  "text": "####################\n## BD Rhapsody Targeted Analysis Pipeline Version 1.11\n## Libraries - a | b\n####################\nCell_Index,Total_VDJ_Read_Count,TCR_Alpha_Gamma_V_gene_Dominant\n6050742,9992,TRAV12-2*01\n1951937,3703,TRAV35*01\n7980333,3029,TRAV12-2*01\n",
+  "cells": [
+   "7980333",
+   "6050742",
+   "4",
+   "1951937"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "Total_VDJ_Read_Count": [
+    "3029",
+    "9992",
+    null,
+    "3703"
+   ],
+   "TCR_Alpha_Gamma_V_gene_Dominant": [
+    "TRAV12-2*01",
+    "TRAV12-2*01",
+    null,
+    "TRAV35*01"
+   ]
+  }
+ },
+ {
+  "name": "a missing key does not stop the bare-barcode comparison",
+  "file": "GSE1_annotations.csv",
+  "gz": false,
+  "text": "cell,type\nHC1_AAACCTGAGATCGATA-1,T\n,B\nHC1_AAACCTGAGCAGGTCA-1,NK\n",
+  "cells": [
+   "AAACCTGAGATCGATA-1",
+   "AAACCTGAGCAGGTCA-1"
+  ],
+  "sample": null,
+  "obs": {},
+  "expect": {
+   "type": [
+    "T",
+    "NK"
+   ]
+  }
+ }
+]

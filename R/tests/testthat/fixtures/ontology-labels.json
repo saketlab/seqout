@@ -1,0 +1,4128 @@
+{
+ "normalise": [
+  [
+   "CD4 T",
+   "cd4 t cell"
+  ],
+  [
+   "CD8 T",
+   "cd8 t cell"
+  ],
+  [
+   "Mono",
+   "monocyte"
+  ],
+  [
+   "NK",
+   "natural killer cell"
+  ],
+  [
+   "B",
+   "b cell"
+  ],
+  [
+   "T",
+   "t cell"
+  ],
+  [
+   "DC",
+   "dendritic cell"
+  ],
+  [
+   "CD14 Mono",
+   "cd14 monocyte"
+  ],
+  [
+   "CD16 Mono",
+   "cd16 monocyte"
+  ],
+  [
+   "CD4 Naive",
+   "cd4 naive t cell"
+  ],
+  [
+   "CD4 TCM",
+   "cd4 central memory t cell"
+  ],
+  [
+   "CD8 TEM",
+   "cd8 effector memory t cell"
+  ],
+  [
+   "CD4 CTL",
+   "cd4 cytotoxic t cell"
+  ],
+  [
+   "CD8 Proliferating",
+   "cd8 proliferating t cell"
+  ],
+  [
+   "B naive",
+   "b naive cell"
+  ],
+  [
+   "B memory",
+   "b memory cell"
+  ],
+  [
+   "NK Proliferating",
+   "natural killer proliferating cell"
+  ],
+  [
+   "NK_CD56bright",
+   "natural killer cd56bright cell"
+  ],
+  [
+   "pDC",
+   "plasmacytoid dendritic cell"
+  ],
+  [
+   "cDC2",
+   "conventional dendritic cell"
+  ],
+  [
+   "Plasmablast",
+   "plasmablast"
+  ],
+  [
+   "Platelet",
+   "platelet"
+  ],
+  [
+   "Platelets",
+   "platelet"
+  ],
+  [
+   "Eryth",
+   "erythrocyte"
+  ],
+  [
+   "HSPC",
+   "hematopoietic stem cell"
+  ],
+  [
+   "ILC",
+   "innate lymphoid cell"
+  ],
+  [
+   "ILCs",
+   "innate lymphoid cell"
+  ],
+  [
+   "MAIT",
+   "mait"
+  ],
+  [
+   "Treg",
+   "regulatory t cell"
+  ],
+  [
+   "Tregs",
+   "regulatory t cell"
+  ],
+  [
+   "gdT",
+   "gamma delta t cell"
+  ],
+  [
+   "dnT",
+   "double negative t cell"
+  ],
+  [
+   "B cells",
+   "b cell"
+  ],
+  [
+   "T cells",
+   "t cell"
+  ],
+  [
+   "NK cells",
+   "natural killer cell"
+  ],
+  [
+   "NKs",
+   "natural killer cell"
+  ],
+  [
+   "DCs",
+   "dendritic cell"
+  ],
+  [
+   "Monocytes",
+   "monocyte"
+  ],
+  [
+   "Dendritic cells",
+   "dendritic cell"
+  ],
+  [
+   "CD14+ Monocytes",
+   "cd14 monocyte"
+  ],
+  [
+   "FCGR3A+ Monocytes",
+   "fcgr3a monocyte"
+  ],
+  [
+   "Megakaryocytes",
+   "megakaryocyte"
+  ],
+  [
+   "Naive CD4 T cells",
+   "naive cd4 t cell"
+  ],
+  [
+   "Memory CD4 T",
+   "memory cd4 t cell"
+  ],
+  [
+   "CD8+ T cells",
+   "cd8 t cell"
+  ],
+  [
+   "Classical monocytes",
+   "classical monocyte"
+  ],
+  [
+   "Non-classical monocytes",
+   "non classical monocyte"
+  ],
+  [
+   "Plasma cells",
+   "plasma cell"
+  ],
+  [
+   "PlasmaCells",
+   "plasma cell"
+  ],
+  [
+   "NKT",
+   "natural killer t cell"
+  ],
+  [
+   "Neutrophils",
+   "neutrophil"
+  ],
+  [
+   "Basophils",
+   "basophil"
+  ],
+  [
+   "12_B cells",
+   "b cell"
+  ],
+  [
+   "C3: NK",
+   "natural killer cell"
+  ],
+  [
+   "cluster 4 - T cells",
+   "t cell"
+  ],
+  [
+   "c12.Mono",
+   "monocyte"
+  ],
+  [
+   "CD4",
+   "cd4 t cell"
+  ],
+  [
+   "CD8",
+   "cd8 t cell"
+  ],
+  [
+   "CD4+ T",
+   "cd4 t cell"
+  ],
+  [
+   "T_cell",
+   "t cell"
+  ],
+  [
+   "B.cell",
+   "b cell"
+  ],
+  [
+   "t-cell",
+   "t cell"
+  ],
+  [
+   "  Macrophage  ",
+   "macrophage"
+  ],
+  [
+   "Macro",
+   "macrophage"
+  ],
+  [
+   "Fibroblasts",
+   "fibroblast"
+  ],
+  [
+   "Endothelial",
+   "endothelial cell"
+  ],
+  [
+   "Proximal tubule",
+   "proximal tubule cell"
+  ],
+  [
+   "PT",
+   "proximal tubule epithelial cell"
+  ],
+  [
+   "Podocytes",
+   "podocyte"
+  ],
+  [
+   "Neurons",
+   "neuron"
+  ],
+  [
+   "Microglia",
+   "microglia"
+  ],
+  [
+   "Thymocytes",
+   "thymocyte"
+  ],
+  [
+   "Mucus",
+   "mucus cell"
+  ],
+  [
+   "Glis",
+   "glis cell"
+  ],
+  [
+   "Doublet",
+   "doublet cell"
+  ],
+  [
+   "Unknown",
+   "unknown cell"
+  ],
+  [
+   "",
+   ""
+  ],
+  [
+   "+",
+   ""
+  ],
+  [
+   "?",
+   ""
+  ],
+  [
+   "123",
+   ""
+  ],
+  [
+   "7",
+   ""
+  ],
+  [
+   "12_3",
+   ""
+  ],
+  [
+   "Cluster 5",
+   "cluster cell"
+  ],
+  [
+   "NK_1",
+   "natural killer cell"
+  ],
+  [
+   "CD4 TCM_3",
+   "cd4 central memory t cell"
+  ],
+  [
+   "cDC2_2",
+   "conventional dendritic cell"
+  ],
+  [
+   "cMo A",
+   "classical monocyte"
+  ],
+  [
+   "CD4 Naive C",
+   "cd4 naive t cell"
+  ],
+  [
+   "ncMo",
+   "non classical monocyte"
+  ],
+  [
+   "B_T",
+   "b t cell"
+  ],
+  [
+   "Treg Naive",
+   "regulatory t naive cell"
+  ],
+  [
+   "B memory kappa",
+   "b memory kappa cell"
+  ],
+  [
+   "CD14+CD163-HLA-DRhi Mono",
+   "cd14 cd163 negative hla drhi monocyte"
+  ],
+  [
+   "Memory CD8 T GZMK+",
+   "memory cd8 t gzmk cell"
+  ],
+  [
+   "iNK",
+   "immature natural killer cell"
+  ],
+  [
+   "mNK A",
+   "mature natural killer cell"
+  ],
+  [
+   "B Lymph",
+   "b lymphocyte"
+  ],
+  [
+   "Plasmablast & Proliferating",
+   "plasmablast proliferating"
+  ],
+  [
+   "CD4 Th17-like/Tem",
+   "cd4 th17 like effector memory t cell"
+  ],
+  [
+   "MAIT DNAM-1low",
+   "mait dnam 1low"
+  ],
+  [
+   "Unlabelled",
+   "unlabelled cell"
+  ],
+  [
+   "C 3",
+   ""
+  ],
+  [
+   "A",
+   ""
+  ],
+  [
+   "x",
+   ""
+  ],
+  [
+   "B 2",
+   "b cell"
+  ],
+  [
+   "T 1",
+   "t cell"
+  ],
+  [
+   "Type 2",
+   "type cell"
+  ],
+  [
+   "Bcells",
+   "b cell"
+  ],
+  [
+   "Tcell",
+   "t cell"
+  ],
+  [
+   "pDCs",
+   "plasmacytoid dendritic cell"
+  ],
+  [
+   "mNK B",
+   "mature natural killer b cell"
+  ],
+  [
+   "NK T",
+   "natural killer t cell"
+  ],
+  [
+   "cMo B",
+   "classical monocyte"
+  ],
+  [
+   "cMo_T",
+   "classical monocyte"
+  ],
+  [
+   "Naive B",
+   "naive b cell"
+  ],
+  [
+   "Monocytes B",
+   "monocyte"
+  ],
+  [
+   "Plasmablast T",
+   "plasmablast"
+  ],
+  [
+   "Memory T",
+   "memory t cell"
+  ],
+  [
+   "B Plasmablast/cell",
+   "b plasmablast cell"
+  ],
+  [
+   "Memory CD4+ T-cells and Treg",
+   "memory cd4 t cell and regulatory t cell"
+  ],
+  [
+   "(Naive-like) CD4+ T-cell",
+   "naive like cd4 t cell"
+  ],
+  [
+   "B-cell",
+   "b cell"
+  ],
+  [
+   "MAIT T-cell",
+   "mait t cell"
+  ],
+  [
+   "B/Plasma",
+   "b plasma cell"
+  ],
+  [
+   "Monocytes/Macrophages",
+   "monocyte macrophage"
+  ],
+  [
+   "CD4 T CM",
+   "cd4 t cm cell"
+  ],
+  [
+   "NKG7+ Monocytes",
+   "nkg7 monocyte"
+  ],
+  [
+   "Resting B",
+   "resting b cell"
+  ],
+  [
+   "γδ T",
+   "gamma delta t cell"
+  ],
+  [
+   "naïve T",
+   "naive t cell"
+  ],
+  [
+   "Ｔ cells",
+   ""
+  ],
+  [
+   "CD4 Mono",
+   "cd4 monocyte"
+  ],
+  [
+   "CD8 DC",
+   "cd8 dendritic cell"
+  ],
+  [
+   "CD4 NK",
+   "cd4 natural killer cell"
+  ],
+  [
+   "CD8 Tem",
+   "cd8 effector memory t cell"
+  ],
+  [
+   "CD4 Treg",
+   "cd4 regulatory t cell"
+  ],
+  [
+   "cells",
+   ""
+  ],
+  [
+   "Cell",
+   ""
+  ],
+  [
+   "B cells ",
+   "b cell"
+  ],
+  [
+   " NK ",
+   "natural killer cell"
+  ],
+  [
+   "CD8 A6 memory",
+   "cd8 a6 memory t cell"
+  ],
+  [
+   "CD4 Macrophage",
+   "cd4 macrophage"
+  ],
+  [
+   "TCRαβ T",
+   "tcr alpha beta t cell"
+  ],
+  [
+   "Monocyte CD14+",
+   "monocyte cd14"
+  ],
+  [
+   "monocytes CD16-",
+   "monocyte cd16 negative"
+  ],
+  [
+   "CD14+CD16- Mono",
+   "cd14 cd16 negative monocyte"
+  ],
+  [
+   "CD4-CD8- T",
+   "cd4 negative cd8 negative t cell"
+  ],
+  [
+   "CD56bright CD16-/dim NK",
+   "cd56bright cd16 negative dim natural killer cell"
+  ],
+  [
+   "T-cell",
+   "t cell"
+  ],
+  [
+   "B-",
+   "b negative cell"
+  ],
+  [
+   "NK-1",
+   "natural killer cell"
+  ],
+  [
+   "IgD- memory B",
+   "igd negative memory b cell"
+  ],
+  [
+   "Bnaive",
+   "b naive cell"
+  ],
+  [
+   "Bmem-1",
+   "b memory cell"
+  ],
+  [
+   "CD4T",
+   "cd4 t cell"
+  ],
+  [
+   "CD8T",
+   "cd8 t cell"
+  ],
+  [
+   "CD4+ Tnaive",
+   "cd4 t naive cell"
+  ],
+  [
+   "CD8+ Tmem",
+   "cd8 t memory cell"
+  ],
+  [
+   "ASC",
+   "antibody secreting cell"
+  ],
+  [
+   "BT",
+   "bt cell"
+  ],
+  [
+   "Breg",
+   "breg cell"
+  ],
+  [
+   "Tcells",
+   "t cell"
+  ],
+  [
+   "Tmemory",
+   "t memory cell"
+  ],
+  [
+   "NK cells CD16bright CD56dim",
+   "natural killer cell cd16bright cd56dim"
+  ],
+  [
+   "Macrophage M1",
+   "macrophage m1"
+  ],
+  [
+   "CD4 thymocyte",
+   "cd4 thymocyte"
+  ],
+  [
+   "Erythrocytes",
+   "erythrocyte"
+  ],
+  [
+   "RBC",
+   "erythrocyte"
+  ],
+  [
+   "RBCs",
+   "erythrocyte"
+  ],
+  [
+   "mono",
+   "monocyte"
+  ],
+  [
+   "MONO",
+   "monocyte"
+  ],
+  [
+   "cmo",
+   "classical monocyte"
+  ],
+  [
+   "CMO",
+   "classical monocyte"
+  ],
+  [
+   "ncmo",
+   "non classical monocyte"
+  ],
+  [
+   "NCMO",
+   "non classical monocyte"
+  ],
+  [
+   "imo",
+   "intermediate monocyte"
+  ],
+  [
+   "IMO",
+   "intermediate monocyte"
+  ],
+  [
+   "cdc1",
+   "conventional dendritic cell"
+  ],
+  [
+   "CDC1",
+   "conventional dendritic cell"
+  ],
+  [
+   "cdc2",
+   "conventional dendritic cell"
+  ],
+  [
+   "CDC2",
+   "conventional dendritic cell"
+  ],
+  [
+   "tcell",
+   "t cell"
+  ],
+  [
+   "TCELL",
+   "t cell"
+  ],
+  [
+   "bcell",
+   "b cell"
+  ],
+  [
+   "BCELL",
+   "b cell"
+  ],
+  [
+   "mph",
+   "macrophage"
+  ],
+  [
+   "MPH",
+   "macrophage"
+  ],
+  [
+   "prog",
+   "progenitor cell"
+  ],
+  [
+   "PROG",
+   "progenitor cell"
+  ],
+  [
+   "macro",
+   "macrophage"
+  ],
+  [
+   "MACRO",
+   "macrophage"
+  ],
+  [
+   "mac",
+   "macrophage"
+  ],
+  [
+   "MAC",
+   "macrophage"
+  ],
+  [
+   "neut",
+   "neutrophil"
+  ],
+  [
+   "NEUT",
+   "neutrophil"
+  ],
+  [
+   "neutro",
+   "neutrophil"
+  ],
+  [
+   "NEUTRO",
+   "neutrophil"
+  ],
+  [
+   "eos",
+   "eosinophil"
+  ],
+  [
+   "EOS",
+   "eosinophil"
+  ],
+  [
+   "baso",
+   "basophil"
+  ],
+  [
+   "BASO",
+   "basophil"
+  ],
+  [
+   "eryth",
+   "erythrocyte"
+  ],
+  [
+   "ERYTH",
+   "erythrocyte"
+  ],
+  [
+   "ery",
+   "erythrocyte"
+  ],
+  [
+   "ERY",
+   "erythrocyte"
+  ],
+  [
+   "rbc",
+   "erythrocyte"
+  ],
+  [
+   "mk",
+   "megakaryocyte"
+  ],
+  [
+   "MK",
+   "megakaryocyte"
+  ],
+  [
+   "mega",
+   "megakaryocyte"
+  ],
+  [
+   "MEGA",
+   "megakaryocyte"
+  ],
+  [
+   "nk",
+   "natural killer cell"
+  ],
+  [
+   "ink",
+   "immature natural killer cell"
+  ],
+  [
+   "INK",
+   "immature natural killer cell"
+  ],
+  [
+   "mnk",
+   "mature natural killer cell"
+  ],
+  [
+   "MNK",
+   "mature natural killer cell"
+  ],
+  [
+   "nkt",
+   "natural killer t cell"
+  ],
+  [
+   "dc",
+   "dendritic cell"
+  ],
+  [
+   "cdc",
+   "conventional dendritic cell"
+  ],
+  [
+   "CDC",
+   "conventional dendritic cell"
+  ],
+  [
+   "pdc",
+   "plasmacytoid dendritic cell"
+  ],
+  [
+   "PDC",
+   "plasmacytoid dendritic cell"
+  ],
+  [
+   "mdc",
+   "myeloid dendritic cell"
+  ],
+  [
+   "MDC",
+   "myeloid dendritic cell"
+  ],
+  [
+   "tcm",
+   "central memory t cell"
+  ],
+  [
+   "TCM",
+   "central memory t cell"
+  ],
+  [
+   "tem",
+   "effector memory t cell"
+  ],
+  [
+   "TEM",
+   "effector memory t cell"
+  ],
+  [
+   "temra",
+   "effector memory cd45ra t cell"
+  ],
+  [
+   "TEMRA",
+   "effector memory cd45ra t cell"
+  ],
+  [
+   "trm",
+   "tissue resident memory t cell"
+  ],
+  [
+   "TRM",
+   "tissue resident memory t cell"
+  ],
+  [
+   "ctl",
+   "cytotoxic t cell"
+  ],
+  [
+   "CTL",
+   "cytotoxic t cell"
+  ],
+  [
+   "tfh",
+   "follicular helper t cell"
+  ],
+  [
+   "TFH",
+   "follicular helper t cell"
+  ],
+  [
+   "gdt",
+   "gamma delta t cell"
+  ],
+  [
+   "GDT",
+   "gamma delta t cell"
+  ],
+  [
+   "dnt",
+   "double negative t cell"
+  ],
+  [
+   "DNT",
+   "double negative t cell"
+  ],
+  [
+   "treg",
+   "regulatory t cell"
+  ],
+  [
+   "TREG",
+   "regulatory t cell"
+  ],
+  [
+   "hsc",
+   "hematopoietic stem cell"
+  ],
+  [
+   "HSC",
+   "hematopoietic stem cell"
+  ],
+  [
+   "hspc",
+   "hematopoietic stem cell"
+  ],
+  [
+   "ilc",
+   "innate lymphoid cell"
+  ],
+  [
+   "pb",
+   "plasmablast"
+  ],
+  [
+   "PB",
+   "plasmablast"
+  ],
+  [
+   "asc",
+   "antibody secreting cell"
+  ],
+  [
+   "pc",
+   "plasma cell"
+  ],
+  [
+   "PC",
+   "plasma cell"
+  ],
+  [
+   "prolif",
+   "proliferating cell"
+  ],
+  [
+   "PROLIF",
+   "proliferating cell"
+  ],
+  [
+   "mem",
+   "memory cell"
+  ],
+  [
+   "MEM",
+   "memory cell"
+  ],
+  [
+   "eff",
+   "effector cell"
+  ],
+  [
+   "EFF",
+   "effector cell"
+  ],
+  [
+   "endo",
+   "endothelial cell"
+  ],
+  [
+   "ENDO",
+   "endothelial cell"
+  ],
+  [
+   "epi",
+   "epithelial cell"
+  ],
+  [
+   "EPI",
+   "epithelial cell"
+  ],
+  [
+   "fib",
+   "fibroblast"
+  ],
+  [
+   "FIB",
+   "fibroblast"
+  ],
+  [
+   "fibro",
+   "fibroblast"
+  ],
+  [
+   "FIBRO",
+   "fibroblast"
+  ],
+  [
+   "smc",
+   "smooth muscle cell"
+  ],
+  [
+   "SMC",
+   "smooth muscle cell"
+  ],
+  [
+   "pt",
+   "proximal tubule epithelial cell"
+  ],
+  [
+   "podo",
+   "podocyte"
+  ],
+  [
+   "PODO",
+   "podocyte"
+  ],
+  [
+   "lymph",
+   "lymphocyte"
+  ],
+  [
+   "LYMPH",
+   "lymphocyte"
+  ],
+  [
+   "CD45RA-CCR7+ CD8 T",
+   "cd45ra negative ccr7 cd8 t cell"
+  ],
+  [
+   "CD3-CD56+ NK",
+   "cd3 negative cd56 natural killer cell"
+  ],
+  [
+   "CD14-CD16+ Mono",
+   "cd14 negative cd16 monocyte"
+  ],
+  [
+   "CD8-T cells",
+   "cd8 t cell"
+  ],
+  [
+   "HLA-DR+ Mono",
+   "hla dr monocyte"
+  ],
+  [
+   "CD56-bright NK",
+   "cd56 bright natural killer cell"
+  ],
+  [
+   "CD4-CTL",
+   "cd4 cytotoxic t cell"
+  ],
+  [
+   "CD4-CXCL13+ Tfh",
+   "cd4 cxcl13 follicular helper t cell"
+  ],
+  [
+   "CD8-CD103+ Trm",
+   "cd8 cd103 tissue resident memory t cell"
+  ],
+  [
+   "CD8-GZMK+ T cells",
+   "cd8 gzmk t cell"
+  ],
+  [
+   "Lin-CD34+ HSPC",
+   "lin negative cd34 hematopoietic stem cell"
+  ],
+  [
+   "CD4-CD8+ T",
+   "cd4 cd8 t cell"
+  ],
+  [
+   "CD8-CD4- T",
+   "cd8 negative cd4 negative t cell"
+  ],
+  [
+   "CD3-CD19-CD56+ NK",
+   "cd3 negative cd19 negative cd56 natural killer cell"
+  ]
+ ],
+ "similarity": [
+  [
+   "cd4 t cell",
+   "cd4 positive, alpha beta t cell",
+   1.0
+  ],
+  [
+   "cd4 t cell",
+   "cd4 cd8 t cell",
+   0.75
+  ],
+  [
+   "monocyte",
+   "gonocyte",
+   0.0
+  ],
+  [
+   "cd14+ monocyte",
+   "cd14 positive monocyte",
+   1.0
+  ],
+  [
+   "natural killer cd56bright cell",
+   "natural killer cell",
+   0.75
+  ],
+  [
+   "b cell",
+   "b cell",
+   1.0
+  ],
+  [
+   "",
+   "b cell",
+   0.0
+  ],
+  [
+   "b cell",
+   "",
+   0.0
+  ],
+  [
+   "positive",
+   "b cell",
+   0.0
+  ],
+  [
+   "t cell",
+   "T-Cell",
+   1.0
+  ],
+  [
+   "cd16+ monocyte",
+   "cd14 low, cd16 positive monocyte",
+   0.5
+  ],
+  [
+   "naive b cell",
+   "b naive cell",
+   1.0
+  ],
+  [
+   "cd14 negative cd16 monocyte",
+   "cd14 positive, cd16 negative classical monocyte",
+   0.16666666666666666
+  ],
+  [
+   "cd14 cd16 negative monocyte",
+   "cd14 positive, cd16 negative classical monocyte",
+   0.75
+  ],
+  [
+   "monocyte cd16 negative",
+   "cd16 negative monocyte",
+   1.0
+  ],
+  [
+   "monocyte cd16 negative",
+   "cd16 positive monocyte",
+   0.3333333333333333
+  ],
+  [
+   "cd4 negative cd8 negative t cell",
+   "cd4 negative, cd8 negative, alpha beta t cell",
+   1.0
+  ],
+  [
+   "double negative t cell",
+   "double negative t cell",
+   1.0
+  ]
+ ],
+ "best": [
+  {
+   "why": "the double-negative synonym ranks first on the server and must not win",
+   "query": "cd4 t cell",
+   "ontology": "CL",
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "cd4 cd8 t cell",
+     "xrefs": [
+      "CL:0002489"
+     ]
+    },
+    {
+     "name": "cd2 positive, cd5 positive, cd44 positive alpha beta intraepithelial t cell",
+     "xrefs": [
+      "CL:0002037"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative, alpha beta regulatory t cells",
+     "xrefs": [
+      "CL:0011024"
+     ]
+    },
+    {
+     "name": "th1 cd4+ t cell",
+     "xrefs": [
+      "CL:0000545"
+     ]
+    },
+    {
+     "name": "th17 cd4+ t cell",
+     "xrefs": [
+      "CL:0000899"
+     ]
+    },
+    {
+     "name": "exhausted cd4 t cell",
+     "xrefs": [
+      "CL:0020030"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative, alpha beta intraepithelial t cell",
+     "xrefs": [
+      "CL:0000935"
+     ]
+    },
+    {
+     "name": "cd4 negative cd8 negative gamma delta intraepithelial t cell",
+     "xrefs": [
+      "CL:0000803"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative type i nk t cell",
+     "xrefs": [
+      "CL:0000924"
+     ]
+    },
+    {
+     "name": "t cell antigen cd7",
+     "xrefs": [
+      "PR:000001836",
+      "HGNC:1695"
+     ]
+    },
+    {
+     "name": "stem cell memory cd4+ t cell",
+     "xrefs": [
+      "CL:0020033"
+     ]
+    },
+    {
+     "name": "cd4 positive helper t cell",
+     "xrefs": [
+      "CL:0000492"
+     ]
+    },
+    {
+     "name": "cd4 positive t helper cell",
+     "xrefs": [
+      "CL:0000492"
+     ]
+    },
+    {
+     "name": "cd4+ t memory stem cell",
+     "xrefs": [
+      "CL:0020033"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd4",
+     "xrefs": [
+      "PR:000001004",
+      "HGNC:1678"
+     ]
+    },
+    {
+     "name": "decreased cd4+ t cell proportion",
+     "xrefs": [
+      "HP:0032218"
+     ]
+    },
+    {
+     "name": "abnormal cd4+ t cell proportion",
+     "xrefs": [
+      "HP:0025183"
+     ]
+    },
+    {
+     "name": "exhausted cd4 positive t cell",
+     "xrefs": [
+      "CL:0020030"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd1",
+     "xrefs": [
+      "PR:000001838"
+     ]
+    },
+    {
+     "name": "activated cd4 negative, cd8 negative type i nk t cell",
+     "xrefs": [
+      "CL:0000928"
+     ]
+    },
+    {
+     "name": "stem cell–like memory cd4+ t cell",
+     "xrefs": [
+      "CL:0020033"
+     ]
+    },
+    {
+     "name": "t cell antigen cd7 (human)",
+     "xrefs": [
+      "PR:P09564"
+     ]
+    },
+    {
+     "name": "t cell antigen cd7 (mouse)",
+     "xrefs": [
+      "PR:P50283"
+     ]
+    },
+    {
+     "name": "decreased naive cd4+ t cell proportion",
+     "xrefs": [
+      "HP:0410378"
+     ]
+    },
+    {
+     "name": "cd4 positive, alpha beta t cell",
+     "xrefs": [
+      "CL:0000624"
+     ]
+    },
+    {
+     "name": "abnormal naive cd4+ t cell proportion",
+     "xrefs": [
+      "HP:0410373"
+     ]
+    },
+    {
+     "name": "abnormal cd4+ t cell subset proportion",
+     "xrefs": [
+      "HP:0031392"
+     ]
+    },
+    {
+     "name": "stem cell memory cd4+ t lymphocyte",
+     "xrefs": [
+      "CL:0020033"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd4 (human)",
+     "xrefs": [
+      "PR:P01730"
+     ]
+    },
+    {
+     "name": "lung resident memory cd4 t cell",
+     "xrefs": [
+      "CL:4033038"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd4 (mouse)",
+     "xrefs": [
+      "PR:P06332"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd2",
+     "xrefs": [
+      "PR:000001083"
+     ]
+    },
+    {
+     "name": "t cell surface antigen cd2",
+     "xrefs": [
+      "PR:000001083"
+     ]
+    },
+    {
+     "name": "cd8 positive suppressor t cells",
+     "xrefs": [
+      "MeSH:D018414"
+     ]
+    },
+    {
+     "name": "t cells, cd8 positive suppressor",
+     "xrefs": [
+      "MeSH:D018414"
+     ]
+    },
+    {
+     "name": "suppressor t cells, cd8 positive",
+     "xrefs": [
+      "EFO:0004219",
+      "MeSH:D018414"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd5",
+     "xrefs": [
+      "PR:000001839"
+     ]
+    },
+    {
+     "name": "cd8+ regulatory t cell",
+     "xrefs": [
+      "CL:0000795"
+     ]
+    },
+    {
+     "name": "tc1 cd8+ t cell",
+     "xrefs": [
+      "CL:0000917"
+     ]
+    },
+    {
+     "name": "cd8+cd28 t cell",
+     "xrefs": [
+      "CL:0000920"
+     ]
+    },
+    {
+     "name": "cd8+cxcr3+ t cell",
+     "xrefs": [
+      "CL:0001041"
+     ]
+    },
+    {
+     "name": "tc17 cd8+ t cell",
+     "xrefs": [
+      "CL:0002128"
+     ]
+    },
+    {
+     "name": "exhausted cd8 t cell",
+     "xrefs": [
+      "CL:0020031"
+     ]
+    },
+    {
+     "name": "gzmh+ cd8+ t cell",
+     "xrefs": [
+      "CL:4052032"
+     ]
+    },
+    {
+     "name": "cd8+cd25+ t cell",
+     "xrefs": [
+      "CL:0000919"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd1 (human)",
+     "xrefs": [
+      "PR:000036947"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd3",
+     "xrefs": [
+      "PR:000001027"
+     ]
+    },
+    {
+     "name": "t cell differentiation antigen cd6 (human)",
+     "xrefs": [
+      "PR:P30203"
+     ]
+    },
+    {
+     "name": "stem cell memory cd4+ alpha beta t cell",
+     "xrefs": [
+      "CL:0020033"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative type i nk t cell secreting ifn gamma",
+     "xrefs": [
+      "CL:0000929"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative type i nk t cell secreting interferon gamma",
+     "xrefs": [
+      "CL:0000929"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative type i nk t cell secreting interleukin 4",
+     "xrefs": [
+      "CL:0000930"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative type i nk t cell secreting il 4",
+     "xrefs": [
+      "CL:0000930"
+     ]
+    },
+    {
+     "name": "regulation of cd4 positive t cell differentiation",
+     "xrefs": [
+      "GO:0043370"
+     ]
+    },
+    {
+     "name": "cd4 positive, alpha beta t cell proliferation",
+     "xrefs": [
+      "GO:0035739"
+     ]
+    },
+    {
+     "name": "cd4 positive exhausted alpha beta t cell",
+     "xrefs": [
+      "CL:0020030"
+     ]
+    },
+    {
+     "name": "cd4 positive, gamma delta intraepithelial t cell",
+     "xrefs": [
+      "CL:0000803"
+     ]
+    },
+    {
+     "name": "cycling cd4 positive, alpha beta t cell",
+     "xrefs": [
+      "CL:4033075"
+     ]
+    },
+    {
+     "name": "cd4 positive, alpha beta t cell differentiation",
+     "xrefs": [
+      "GO:0043367"
+     ]
+    },
+    {
+     "name": "cd4 positive, alpha beta t cell development",
+     "xrefs": [
+      "GO:0043367"
+     ]
+    },
+    {
+     "name": "effector cd4 positive, alpha beta t cell",
+     "xrefs": [
+      "CL:0001044"
+     ]
+    },
+    {
+     "name": "cd4 positive, alpha beta memory t cell",
+     "xrefs": [
+      "CL:0000897"
+     ]
+    },
+    {
+     "name": "cd4 positive, alpha beta intraepithelial t cell",
+     "xrefs": [
+      "CL:0000793"
+     ]
+    },
+    {
+     "name": "cd4 positive, alpha beta immature t cell",
+     "xrefs": [
+      "CL:0000810"
+     ]
+    },
+    {
+     "name": "cd4 positive, alpha beta cytotoxic t cell",
+     "xrefs": [
+      "CL:0000934"
+     ]
+    },
+    {
+     "name": "cd4 positive type i nk t cell",
+     "xrefs": [
+      "CL:0000923"
+     ]
+    },
+    {
+     "name": "cd4 positive, alpha beta t cell activation",
+     "xrefs": [
+      "GO:0035710"
+     ]
+    },
+    {
+     "name": "proliferating cd4 positive, alpha beta t cell",
+     "xrefs": [
+      "CL:4033075"
+     ]
+    },
+    {
+     "name": "activated cd4 positive, alpha beta t cell",
+     "xrefs": [
+      "CL:0000896"
+     ]
+    },
+    {
+     "name": "t cell surface antigen cd2 (mouse)",
+     "xrefs": [
+      "PR:P08920"
+     ]
+    },
+    {
+     "name": "t cell surface antigen cd2 (human)",
+     "xrefs": [
+      "PR:P06729"
+     ]
+    },
+    {
+     "name": "t cell surface antigen cd2 measurement",
+     "xrefs": [
+      "EFO:0803132"
+     ]
+    },
+    {
+     "name": "stem cell memory cd8+ t cell",
+     "xrefs": [
+      "CL:0020034"
+     ]
+    },
+    {
+     "name": "absence of cd8 positive t cells",
+     "xrefs": [
+      "HP:0005422"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd5 (human)",
+     "xrefs": [
+      "PR:P06127"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd5 measurement",
+     "xrefs": [
+      "EFO:0803134"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd5 (mouse)",
+     "xrefs": [
+      "PR:P13379"
+     ]
+    },
+    {
+     "name": "cd8+ t memory stem cell",
+     "xrefs": [
+      "CL:0020034"
+     ]
+    },
+    {
+     "name": "decreased cd8+ t cell proportion",
+     "xrefs": [
+      "HP:0005415"
+     ]
+    },
+    {
+     "name": "th2 cd8 positive t cell",
+     "xrefs": [
+      "CL:0000918"
+     ]
+    },
+    {
+     "name": "granzyme h+ cd8 t cell",
+     "xrefs": [
+      "CL:4052032"
+     ]
+    },
+    {
+     "name": "suppressor t cell, cd8 positive",
+     "xrefs": [
+      "MeSH:D018414"
+     ]
+    },
+    {
+     "name": "t cell, cd8 positive suppressor",
+     "xrefs": [
+      "MeSH:D018414"
+     ]
+    },
+    {
+     "name": "exhausted cd8 positive t cell",
+     "xrefs": [
+      "CL:0020031"
+     ]
+    },
+    {
+     "name": "th17 cd8 positive t cell",
+     "xrefs": [
+      "CL:0002128"
+     ]
+    },
+    {
+     "name": "th1 cd8 positive t cell",
+     "xrefs": [
+      "CL:0000917"
+     ]
+    },
+    {
+     "name": "cd8 positive suppressor t cell",
+     "xrefs": [
+      "MeSH:D018414"
+     ]
+    },
+    {
+     "name": "abnormal cd8+ t cell proportion",
+     "xrefs": [
+      "HP:0031393"
+     ]
+    },
+    {
+     "name": "granzyme k+ cd8 t cell",
+     "xrefs": [
+      "CL:4052021"
+     ]
+    },
+    {
+     "name": "stem cell memory cd4 positive, alpha beta t cell",
+     "xrefs": [
+      "CL:0020033"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd3 (human)",
+     "xrefs": [
+      "PR:P20963"
+     ]
+    },
+    {
+     "name": "receptor cd3 complex, antigen, t cell",
+     "xrefs": [
+      "MeSH:D017260"
+     ]
+    },
+    {
+     "name": "t cell antigen receptor cd3 complex",
+     "xrefs": [
+      "MeSH:D017260"
+     ]
+    },
+    {
+     "name": "effector cd4 positive, alpha beta memory t cell",
+     "xrefs": [
+      "CL:0000905"
+     ]
+    },
+    {
+     "name": "activated cd4 positive type i nk t cell",
+     "xrefs": [
+      "CL:0000925"
+     ]
+    },
+    {
+     "name": "cd4 positive, alpha beta t cell cytokine production",
+     "xrefs": [
+      "GO:0035743"
+     ]
+    },
+    {
+     "name": "activated cd4 positive, alpha beta t cell proliferation",
+     "xrefs": [
+      "GO:0035741"
+     ]
+    },
+    {
+     "name": "central memory cd4 positive, alpha beta t cell",
+     "xrefs": [
+      "CL:0000904"
+     ]
+    },
+    {
+     "name": "positive regulation of cd4 positive t cell differentiation",
+     "xrefs": [
+      "GO:0043372"
+     ]
+    },
+    {
+     "name": "negative regulation of cd4 positive t cell differentiation",
+     "xrefs": [
+      "GO:0043371"
+     ]
+    }
+   ],
+   "expect": {
+    "name": "cd4 positive, alpha beta t cell",
+    "id": "CL:0000624",
+    "score": 1.0
+   }
+  },
+  {
+   "why": "filler words do not count against the right term",
+   "query": "cd8 t cell",
+   "ontology": "CL",
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "cd8+cd28 t cell",
+     "xrefs": [
+      "CL:0000920"
+     ]
+    },
+    {
+     "name": "cd4 cd8 t cell",
+     "xrefs": [
+      "CL:0002489"
+     ]
+    },
+    {
+     "name": "exhausted cd8 t cell",
+     "xrefs": [
+      "CL:0020031"
+     ]
+    },
+    {
+     "name": "cd8+ regulatory t cell",
+     "xrefs": [
+      "CL:0000795"
+     ]
+    },
+    {
+     "name": "tc17 cd8+ t cell",
+     "xrefs": [
+      "CL:0002128"
+     ]
+    },
+    {
+     "name": "gzmh+ cd8+ t cell",
+     "xrefs": [
+      "CL:4052032"
+     ]
+    },
+    {
+     "name": "cd8+cxcr3+ t cell",
+     "xrefs": [
+      "CL:0001041"
+     ]
+    },
+    {
+     "name": "cd8+cd25+ t cell",
+     "xrefs": [
+      "CL:0000919"
+     ]
+    },
+    {
+     "name": "tc1 cd8+ t cell",
+     "xrefs": [
+      "CL:0000917"
+     ]
+    },
+    {
+     "name": "cd8 positive, cd28 negative, alpha beta regulatory t cell",
+     "xrefs": [
+      "CL:0000920"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative, alpha beta regulatory t cells",
+     "xrefs": [
+      "CL:0011024"
+     ]
+    },
+    {
+     "name": "suppressor t cells, cd8 positive",
+     "xrefs": [
+      "EFO:0004219",
+      "MeSH:D018414"
+     ]
+    },
+    {
+     "name": "cd8 positive suppressor t cells",
+     "xrefs": [
+      "MeSH:D018414"
+     ]
+    },
+    {
+     "name": "t cells, cd8 positive suppressor",
+     "xrefs": [
+      "MeSH:D018414"
+     ]
+    },
+    {
+     "name": "cd4 negative cd8 negative gamma delta intraepithelial t cell",
+     "xrefs": [
+      "CL:0000803"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative type i nk t cell",
+     "xrefs": [
+      "CL:0000924"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative, alpha beta intraepithelial t cell",
+     "xrefs": [
+      "CL:0000935"
+     ]
+    },
+    {
+     "name": "stem cell memory cd8+ t cell",
+     "xrefs": [
+      "CL:0020034"
+     ]
+    },
+    {
+     "name": "absence of cd8 positive t cells",
+     "xrefs": [
+      "HP:0005422"
+     ]
+    },
+    {
+     "name": "t cell antigen cd7",
+     "xrefs": [
+      "PR:000001836",
+      "HGNC:1695"
+     ]
+    },
+    {
+     "name": "th17 cd8 positive t cell",
+     "xrefs": [
+      "CL:0002128"
+     ]
+    },
+    {
+     "name": "exhausted cd8 positive t cell",
+     "xrefs": [
+      "CL:0020031"
+     ]
+    },
+    {
+     "name": "decreased cd8+ t cell proportion",
+     "xrefs": [
+      "HP:0005415"
+     ]
+    },
+    {
+     "name": "th2 cd8 positive t cell",
+     "xrefs": [
+      "CL:0000918"
+     ]
+    },
+    {
+     "name": "cd8+ t memory stem cell",
+     "xrefs": [
+      "CL:0020034"
+     ]
+    },
+    {
+     "name": "abnormal cd8+ t cell proportion",
+     "xrefs": [
+      "HP:0031393"
+     ]
+    },
+    {
+     "name": "cd8 positive suppressor t cell",
+     "xrefs": [
+      "MeSH:D018414"
+     ]
+    },
+    {
+     "name": "granzyme k+ cd8 t cell",
+     "xrefs": [
+      "CL:4052021"
+     ]
+    },
+    {
+     "name": "th1 cd8 positive t cell",
+     "xrefs": [
+      "CL:0000917"
+     ]
+    },
+    {
+     "name": "t cell, cd8 positive suppressor",
+     "xrefs": [
+      "MeSH:D018414"
+     ]
+    },
+    {
+     "name": "granzyme h+ cd8 t cell",
+     "xrefs": [
+      "CL:4052032"
+     ]
+    },
+    {
+     "name": "suppressor t cell, cd8 positive",
+     "xrefs": [
+      "MeSH:D018414"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd1",
+     "xrefs": [
+      "PR:000001838"
+     ]
+    },
+    {
+     "name": "activated cd4 negative, cd8 negative type i nk t cell",
+     "xrefs": [
+      "CL:0000928"
+     ]
+    },
+    {
+     "name": "stem cell–like memory cd8+ t cell",
+     "xrefs": [
+      "CL:0020034"
+     ]
+    },
+    {
+     "name": "cd8 positive, alpha beta t cell",
+     "xrefs": [
+      "CL:0000625"
+     ]
+    },
+    {
+     "name": "stem cell memory cd8+ t lymphocyte",
+     "xrefs": [
+      "CL:0020034"
+     ]
+    },
+    {
+     "name": "t cell receptor co receptor cd8",
+     "xrefs": [
+      "PR:000025402"
+     ]
+    },
+    {
+     "name": "granzyme h associated cd8 t cell",
+     "xrefs": [
+      "CL:4052032"
+     ]
+    },
+    {
+     "name": "granzyme k associated cd8 t cell",
+     "xrefs": [
+      "CL:4052021"
+     ]
+    },
+    {
+     "name": "t cell antigen cd7 (mouse)",
+     "xrefs": [
+      "PR:P50283"
+     ]
+    },
+    {
+     "name": "t cell antigen cd7 (human)",
+     "xrefs": [
+      "PR:P09564"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd2",
+     "xrefs": [
+      "PR:000001083"
+     ]
+    },
+    {
+     "name": "t cell surface antigen cd2",
+     "xrefs": [
+      "PR:000001083"
+     ]
+    },
+    {
+     "name": "cd2 positive, cd5 positive, cd44 positive alpha beta intraepithelial t cell",
+     "xrefs": [
+      "CL:0002037"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd5",
+     "xrefs": [
+      "PR:000001839"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd1 (human)",
+     "xrefs": [
+      "PR:000036947"
+     ]
+    },
+    {
+     "name": "exhausted cd4 t cell",
+     "xrefs": [
+      "CL:0020030"
+     ]
+    },
+    {
+     "name": "th17 cd4+ t cell",
+     "xrefs": [
+      "CL:0000899"
+     ]
+    },
+    {
+     "name": "th1 cd4+ t cell",
+     "xrefs": [
+      "CL:0000545"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd3",
+     "xrefs": [
+      "PR:000001027"
+     ]
+    },
+    {
+     "name": "t cell differentiation antigen cd6 (human)",
+     "xrefs": [
+      "PR:P30203"
+     ]
+    },
+    {
+     "name": "stem cell memory cd8+ alpha beta t cell",
+     "xrefs": [
+      "CL:0020034"
+     ]
+    },
+    {
+     "name": "th1 non tfh cd8 positive t cell",
+     "xrefs": [
+      "CL:0000917"
+     ]
+    },
+    {
+     "name": "th2 non tfh cd8 positive t cell",
+     "xrefs": [
+      "CL:0000918"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd8 alpha chain",
+     "xrefs": [
+      "PR:000001084",
+      "HGNC:1706"
+     ]
+    },
+    {
+     "name": "th17 non tfh cd8 positive t cell",
+     "xrefs": [
+      "CL:0002128"
+     ]
+    },
+    {
+     "name": "cd8 positive, alpha beta t cell activation",
+     "xrefs": [
+      "GO:0036037"
+     ]
+    },
+    {
+     "name": "cd8 positive, alpha beta intraepithelial t cell",
+     "xrefs": [
+      "CL:0000796"
+     ]
+    },
+    {
+     "name": "cd8 positive, alpha beta t cell homeostasis",
+     "xrefs": [
+      "GO:0160165"
+     ]
+    },
+    {
+     "name": "effector cd8 positive, alpha beta t cell",
+     "xrefs": [
+      "CL:0001050"
+     ]
+    },
+    {
+     "name": "regulation of cd8 positive t cell differentiation",
+     "xrefs": [
+      "GO:0043376"
+     ]
+    },
+    {
+     "name": "cd8 positive, alpha beta immature t cell",
+     "xrefs": [
+      "CL:0000811"
+     ]
+    },
+    {
+     "name": "cd8 positive, alpha beta memory t cell",
+     "xrefs": [
+      "CL:0000909"
+     ]
+    },
+    {
+     "name": "cd8 positive, alpha beta t cell proliferation",
+     "xrefs": [
+      "GO:0035740"
+     ]
+    },
+    {
+     "name": "cycling cd8 positive, alpha beta t cell",
+     "xrefs": [
+      "CL:4033074"
+     ]
+    },
+    {
+     "name": "cd8 positive exhausted alpha beta t cell",
+     "xrefs": [
+      "CL:0020031"
+     ]
+    },
+    {
+     "name": "proliferating cd8 positive, alpha beta t cell",
+     "xrefs": [
+      "CL:4033074"
+     ]
+    },
+    {
+     "name": "cd8 positive, alpha beta t cell differentiation",
+     "xrefs": [
+      "GO:0043374"
+     ]
+    },
+    {
+     "name": "activated cd8 positive, alpha beta t cell",
+     "xrefs": [
+      "CL:0000906"
+     ]
+    },
+    {
+     "name": "cd8 positive, alpha beta cytotoxic t cell",
+     "xrefs": [
+      "CL:0000794"
+     ]
+    },
+    {
+     "name": "cd8 positive, alpha beta t cell development",
+     "xrefs": [
+      "GO:0043374"
+     ]
+    },
+    {
+     "name": "cd8 positive, gamma delta intraepithelial t cell",
+     "xrefs": [
+      "CL:0000802"
+     ]
+    },
+    {
+     "name": "cd8 positive, alpha beta regulatory t cell",
+     "xrefs": [
+      "CL:0000795"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd8 beta chain",
+     "xrefs": [
+      "PR:000001085",
+      "HGNC:1707"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative type i nk t cell secreting interleukin 4",
+     "xrefs": [
+      "CL:0000930"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative type i nk t cell secreting il 4",
+     "xrefs": [
+      "CL:0000930"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative type i nk t cell secreting interferon gamma",
+     "xrefs": [
+      "CL:0000929"
+     ]
+    },
+    {
+     "name": "cd4 negative, cd8 negative type i nk t cell secreting ifn gamma",
+     "xrefs": [
+      "CL:0000929"
+     ]
+    },
+    {
+     "name": "t cell surface antigen cd2 measurement",
+     "xrefs": [
+      "EFO:0803132"
+     ]
+    },
+    {
+     "name": "t cell surface antigen cd2 (mouse)",
+     "xrefs": [
+      "PR:P08920"
+     ]
+    },
+    {
+     "name": "t cell surface antigen cd2 (human)",
+     "xrefs": [
+      "PR:P06729"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd5 measurement",
+     "xrefs": [
+      "EFO:0803134"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd5 (human)",
+     "xrefs": [
+      "PR:P06127"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd5 (mouse)",
+     "xrefs": [
+      "PR:P13379"
+     ]
+    },
+    {
+     "name": "t cell specific surface glycoprotein cd28",
+     "xrefs": [
+      "PR:000001841",
+      "MeSH:D018106"
+     ]
+    },
+    {
+     "name": "stem cell memory cd4+ t cell",
+     "xrefs": [
+      "CL:0020033"
+     ]
+    },
+    {
+     "name": "stem cell memory cd8 positive, alpha beta t cell",
+     "xrefs": [
+      "CL:0020034"
+     ]
+    },
+    {
+     "name": "t cell antigen receptor cd3 complex",
+     "xrefs": [
+      "MeSH:D017260"
+     ]
+    },
+    {
+     "name": "receptor cd3 complex, antigen, t cell",
+     "xrefs": [
+      "MeSH:D017260"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd3 (human)",
+     "xrefs": [
+      "PR:P20963"
+     ]
+    },
+    {
+     "name": "decreased cd4+ t cell proportion",
+     "xrefs": [
+      "HP:0032218"
+     ]
+    },
+    {
+     "name": "exhausted cd4 positive t cell",
+     "xrefs": [
+      "CL:0020030"
+     ]
+    },
+    {
+     "name": "cd4+ t memory stem cell",
+     "xrefs": [
+      "CL:0020033"
+     ]
+    },
+    {
+     "name": "cd4 positive helper t cell",
+     "xrefs": [
+      "CL:0000492"
+     ]
+    },
+    {
+     "name": "abnormal cd4+ t cell proportion",
+     "xrefs": [
+      "HP:0025183"
+     ]
+    },
+    {
+     "name": "cd4 positive t helper cell",
+     "xrefs": [
+      "CL:0000492"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd4",
+     "xrefs": [
+      "PR:000001004",
+      "HGNC:1678"
+     ]
+    },
+    {
+     "name": "t cell surface glycoprotein cd8 alpha chain (mouse)",
+     "xrefs": [
+      "PR:P01731"
+     ]
+    },
+    {
+     "name": "cd8 positive, alpha beta intraepithelial t cell differentiation",
+     "xrefs": [
+      "GO:0002300"
+     ]
+    }
+   ],
+   "expect": {
+    "name": "cd8 positive, alpha beta t cell",
+    "id": "CL:0000625",
+    "score": 1.0
+   }
+  },
+  {
+   "why": "a marker's positive is implied",
+   "query": "cd14 monocyte",
+   "ontology": "CL",
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "cd14 low, cd16 positive monocyte",
+     "xrefs": [
+      "CL:0002396"
+     ]
+    },
+    {
+     "name": "cd14 positive, cd16 low monocyte",
+     "xrefs": [
+      "CL:0001055"
+     ]
+    },
+    {
+     "name": "cd14 positive, cd16 positive monocyte",
+     "xrefs": [
+      "CL:0002397"
+     ]
+    },
+    {
+     "name": "cd14 positive, cd16 negative classical monocyte",
+     "xrefs": [
+      "CL:0002057"
+     ]
+    },
+    {
+     "name": "cd14 positive monocyte",
+     "xrefs": [
+      "CL:0001054"
+     ]
+    },
+    {
+     "name": "cd16+ monocyte",
+     "xrefs": [
+      "CL:0002397"
+     ]
+    },
+    {
+     "name": "cd16 monocyte",
+     "xrefs": [
+      "CL:0002057"
+     ]
+    },
+    {
+     "name": "cd14 monocyte differentiation antigen",
+     "xrefs": [
+      "MeSH:D018950"
+     ]
+    },
+    {
+     "name": "monocyte differentiation antigen cd14",
+     "xrefs": [
+      "PR:000001889"
+     ]
+    },
+    {
+     "name": "cd16 negative monocyte",
+     "xrefs": [
+      "CL:0002057"
+     ]
+    },
+    {
+     "name": "monocyte differentiation antigen cd14 (mouse)",
+     "xrefs": [
+      "PR:P10810"
+     ]
+    },
+    {
+     "name": "monocyte differentiation antigen cd14 (human)",
+     "xrefs": [
+      "PR:P08571"
+     ]
+    },
+    {
+     "name": "cd34 positive, cd38 positive granulocyte monocyte progenitor",
+     "xrefs": [
+      "CL:0002001"
+     ]
+    },
+    {
+     "name": "level of monocyte differentiation antigen cd14 (human) in cerebrospinal fluid",
+     "xrefs": [
+      "OBA:2056894"
+     ]
+    }
+   ],
+   "expect": {
+    "name": "cd14 positive monocyte",
+    "id": "CL:0001054",
+    "score": 1.0
+   }
+  },
+  {
+   "why": "a one-letter neighbour (gonocyte) outranks the word on the server",
+   "query": "monocyte",
+   "ontology": "CL",
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "gonocyte",
+     "xrefs": [
+      "CL:0000670"
+     ]
+    },
+    {
+     "name": "ionocyte",
+     "xrefs": [
+      "CL:0005006"
+     ]
+    },
+    {
+     "name": "male gonocyte",
+     "xrefs": [
+      "CL:0002238"
+     ]
+    },
+    {
+     "name": "monocots",
+     "xrefs": []
+    },
+    {
+     "name": "oncocyte",
+     "xrefs": [
+      "CL:0002198",
+      "MeSH:D024862"
+     ]
+    },
+    {
+     "name": "monocytes",
+     "xrefs": [
+      "MeSH:D009000"
+     ]
+    },
+    {
+     "name": "pulmonary ionocyte",
+     "xrefs": [
+      "CL:0017000"
+     ]
+    },
+    {
+     "name": "ionocyte differentiation",
+     "xrefs": [
+      "GO:0062236"
+     ]
+    },
+    {
+     "name": "ovocyte",
+     "xrefs": [
+      "MeSH:D009865"
+     ]
+    },
+    {
+     "name": "monoxyde d'azote",
+     "xrefs": [
+      "CHEBI:16480"
+     ]
+    },
+    {
+     "name": "tenocyte",
+     "xrefs": [
+      "CL:0000388",
+      "MeSH:D000070916"
+     ]
+    },
+    {
+     "name": "oenocyte",
+     "xrefs": [
+      "CL:0000487"
+     ]
+    },
+    {
+     "name": "monote",
+     "xrefs": [
+      "MeSH:D053958"
+     ]
+    },
+    {
+     "name": "monocyte",
+     "xrefs": [
+      "CL:0000576",
+      "MeSH:D009000"
+     ]
+    },
+    {
+     "name": "killer monocytes, activated",
+     "xrefs": [
+      "MeSH:D016260"
+     ]
+    },
+    {
+     "name": "activated killer monocytes",
+     "xrefs": [
+      "MeSH:D016260"
+     ]
+    },
+    {
+     "name": "monocytes, activated killer",
+     "xrefs": [
+      "MeSH:D016260"
+     ]
+    },
+    {
+     "name": "oenocyte differentiation",
+     "xrefs": [
+      "GO:0001742"
+     ]
+    },
+    {
+     "name": "tenocyte differentiation",
+     "xrefs": [
+      "GO:0035990"
+     ]
+    },
+    {
+     "name": "oenocyte primordium",
+     "xrefs": [
+      "FBbt:00017020"
+     ]
+    },
+    {
+     "name": "oenocyte development",
+     "xrefs": [
+      "GO:0007438"
+     ]
+    },
+    {
+     "name": "ionocyte of salivary gland",
+     "xrefs": [
+      "CL:0020065"
+     ]
+    },
+    {
+     "name": "classical monocyte",
+     "xrefs": [
+      "CL:0000860"
+     ]
+    },
+    {
+     "name": "monocyte differentiation",
+     "xrefs": [
+      "GO:0030224"
+     ]
+    },
+    {
+     "name": "patrolling monocyte",
+     "xrefs": [
+      "CL:0000875"
+     ]
+    },
+    {
+     "name": "monocyte activation",
+     "xrefs": [
+      "GO:0042117"
+     ]
+    },
+    {
+     "name": "monocyte exhaustion",
+     "xrefs": [
+      "MeSH:D000095842"
+     ]
+    },
+    {
+     "name": "cd16+ monocyte",
+     "xrefs": [
+      "CL:0002397"
+     ]
+    },
+    {
+     "name": "monocyte percentage",
+     "xrefs": [
+      "EFO:0007989"
+     ]
+    },
+    {
+     "name": "monocyte chemotaxis",
+     "xrefs": [
+      "GO:0002548"
+     ]
+    },
+    {
+     "name": "monocyte homeostasis",
+     "xrefs": [
+      "GO:0035702"
+     ]
+    },
+    {
+     "name": "monocyte count",
+     "xrefs": [
+      "EFO:0005091"
+     ]
+    },
+    {
+     "name": "monocyte measurement",
+     "xrefs": [
+      "EFO:0803547"
+     ]
+    },
+    {
+     "name": "inflammatory monocyte",
+     "xrefs": [
+      "CL:0000860"
+     ]
+    },
+    {
+     "name": "plasmacytoid monocyte",
+     "xrefs": [
+      "CL:0000784"
+     ]
+    },
+    {
+     "name": "resident monocyte",
+     "xrefs": [
+      "CL:0000875"
+     ]
+    },
+    {
+     "name": "cd16 monocyte",
+     "xrefs": [
+      "CL:0002057"
+     ]
+    },
+    {
+     "name": "cycling monocyte",
+     "xrefs": [
+      "CL:4033073"
+     ]
+    },
+    {
+     "name": "bag3+ monocyte",
+     "xrefs": [
+      "CL:4047060"
+     ]
+    },
+    {
+     "name": "proliferating monocyte",
+     "xrefs": [
+      "CL:4033073"
+     ]
+    },
+    {
+     "name": "intermediate monocyte",
+     "xrefs": [
+      "CL:0002393"
+     ]
+    },
+    {
+     "name": "tetraethylene glycol monoctyl ether",
+     "xrefs": [
+      "CHEBI:41323"
+     ]
+    },
+    {
+     "name": "oenocyte cell differentiation",
+     "xrefs": [
+      "GO:0001742"
+     ]
+    },
+    {
+     "name": "podocyte",
+     "xrefs": [
+      "CL:0000653",
+      "MeSH:D050199"
+     ]
+    },
+    {
+     "name": "chemoattractant protein, monocyte",
+     "xrefs": [
+      "MeSH:D018945"
+     ]
+    },
+    {
+     "name": "abnormal monocyte morphology",
+     "xrefs": [
+      "HP:0012144"
+     ]
+    },
+    {
+     "name": "chemoattractant proteins, monocyte",
+     "xrefs": [
+      "MeSH:D018945"
+     ]
+    },
+    {
+     "name": "monocyte protein 5",
+     "xrefs": [
+      "HGNC:15925"
+     ]
+    },
+    {
+     "name": "intermediate monocyte, human",
+     "xrefs": [
+      "CL:0001055"
+     ]
+    },
+    {
+     "name": "abnormal monocyte count",
+     "xrefs": [
+      "HP:0012310"
+     ]
+    },
+    {
+     "name": "monocyte, activated killer",
+     "xrefs": [
+      "MeSH:D016260"
+     ]
+    },
+    {
+     "name": "monocyte chemoattractant proteins",
+     "xrefs": [
+      "MeSH:D018945"
+     ]
+    },
+    {
+     "name": "bag3 positive monocyte",
+     "xrefs": [
+      "CL:4047060"
+     ]
+    },
+    {
+     "name": "monocyte chemotactic proteins",
+     "xrefs": [
+      "MeSH:D018945"
+     ]
+    },
+    {
+     "name": "monocyte derived macrophage",
+     "xrefs": [
+      "MeSH:D008264"
+     ]
+    },
+    {
+     "name": "monocyte chemoattractant protein",
+     "xrefs": [
+      "MeSH:D018945"
+     ]
+    },
+    {
+     "name": "monocyte chemotactic protein",
+     "xrefs": [
+      "MeSH:D018945"
+     ]
+    },
+    {
+     "name": "monocyte chemotactic disorder",
+     "xrefs": [
+      "MONDO:0009645"
+     ]
+    },
+    {
+     "name": "killer monocyte, activated",
+     "xrefs": [
+      "MeSH:D016260"
+     ]
+    },
+    {
+     "name": "monocyte stem cell",
+     "xrefs": [
+      "CL:0000040"
+     ]
+    },
+    {
+     "name": "protein, monocyte chemotactic",
+     "xrefs": [
+      "MeSH:D018945"
+     ]
+    },
+    {
+     "name": "monocyte derived macrophages",
+     "xrefs": [
+      "MeSH:D008264"
+     ]
+    },
+    {
+     "name": "cd14 positive monocyte",
+     "xrefs": [
+      "CL:0001054"
+     ]
+    },
+    {
+     "name": "macrophages, monocyte derived",
+     "xrefs": [
+      "MeSH:D008264"
+     ]
+    },
+    {
+     "name": "cd115 positive monocyte",
+     "xrefs": [
+      "CL:0001022"
+     ]
+    },
+    {
+     "name": "non classical monocyte",
+     "xrefs": [
+      "CL:0000875"
+     ]
+    },
+    {
+     "name": "granulocyte monocyte precursor",
+     "xrefs": [
+      "CL:0000557"
+     ]
+    },
+    {
+     "name": "chemotactic protein, monocyte",
+     "xrefs": [
+      "MeSH:D018945"
+     ]
+    },
+    {
+     "name": "monocyte cell differentiation",
+     "xrefs": [
+      "GO:0030224"
+     ]
+    },
+    {
+     "name": "chemotactic proteins, monocyte",
+     "xrefs": [
+      "MeSH:D018945"
+     ]
+    },
+    {
+     "name": "cd16 negative monocyte",
+     "xrefs": [
+      "CL:0002057"
+     ]
+    },
+    {
+     "name": "activated killer monocyte",
+     "xrefs": [
+      "MeSH:D016260"
+     ]
+    },
+    {
+     "name": "granulocyte monocyte progenitor",
+     "xrefs": [
+      "CL:0000557"
+     ]
+    },
+    {
+     "name": "macrophage, monocyte derived",
+     "xrefs": [
+      "MeSH:D008264"
+     ]
+    },
+    {
+     "name": "protein, monocyte chemoattractant",
+     "xrefs": [
+      "MeSH:D018945"
+     ]
+    },
+    {
+     "name": "monocyte derived osteoclast",
+     "xrefs": [
+      "EFO:0002666"
+     ]
+    },
+    {
+     "name": "lncrna highly expressed in monocytes",
+     "xrefs": [
+      "HGNC:32160"
+     ]
+    },
+    {
+     "name": "regulation of tenocyte differentiation",
+     "xrefs": [
+      "GO:2001049"
+     ]
+    },
+    {
+     "name": "metanephric podocyte",
+     "xrefs": [
+      "CL:0002525"
+     ]
+    },
+    {
+     "name": "podocyte development",
+     "xrefs": [
+      "GO:0072015"
+     ]
+    },
+    {
+     "name": "pronephric podocyte",
+     "xrefs": [
+      "CL:4030008"
+     ]
+    },
+    {
+     "name": "kidney podocyte",
+     "xrefs": [
+      "CL:0000653"
+     ]
+    },
+    {
+     "name": "mesonephric podocyte",
+     "xrefs": [
+      "CL:0002523"
+     ]
+    },
+    {
+     "name": "podocyte foot",
+     "xrefs": [
+      "GO:0098846"
+     ]
+    },
+    {
+     "name": "glomerular podocyte",
+     "xrefs": [
+      "CL:0000653"
+     ]
+    },
+    {
+     "name": "renal podocyte",
+     "xrefs": [
+      "CL:0000653"
+     ]
+    },
+    {
+     "name": "podocyte differentiation",
+     "xrefs": [
+      "GO:0072112"
+     ]
+    },
+    {
+     "name": "monocytic leukemia",
+     "xrefs": [
+      "MONDO:0004600"
+     ]
+    },
+    {
+     "name": "chemoattractant protein 3, monocyte",
+     "xrefs": [
+      "MeSH:D054410"
+     ]
+    },
+    {
+     "name": "monocyte chemoattractant protein 3",
+     "xrefs": [
+      "HGNC:10634",
+      "MeSH:D054410"
+     ]
+    },
+    {
+     "name": "monocyte derived dendritic cell",
+     "xrefs": [
+      "CL:0011031"
+     ]
+    },
+    {
+     "name": "monocyte differentiation antigen cd14",
+     "xrefs": [
+      "PR:000001889"
+     ]
+    },
+    {
+     "name": "granulocyte monocyte progenitor cell",
+     "xrefs": [
+      "CL:0000557"
+     ]
+    },
+    {
+     "name": "monocyte chemotactic protein 3",
+     "xrefs": [
+      "HGNC:10634",
+      "MeSH:D054410"
+     ]
+    },
+    {
+     "name": "chemoattractant protein 2, monocyte",
+     "xrefs": [
+      "MeSH:D054412"
+     ]
+    },
+    {
+     "name": "decreased total monocyte count",
+     "xrefs": [
+      "HP:0012312"
+     ]
+    },
+    {
+     "name": "chemotactic protein 2, monocyte",
+     "xrefs": [
+      "MeSH:D054412"
+     ]
+    },
+    {
+     "name": "chemotactic protein 1, monocyte",
+     "xrefs": [
+      "MeSH:D018932"
+     ]
+    },
+    {
+     "name": "monocyte locomotion inhibitory factor",
+     "xrefs": [
+      "CHEBI:81638"
+     ]
+    },
+    {
+     "name": "regulation of monocyte chemotaxis",
+     "xrefs": [
+      "GO:0090025"
+     ]
+    }
+   ],
+   "expect": {
+    "name": "monocyte",
+    "id": "CL:0000576",
+    "score": 1.0
+   }
+  },
+  {
+   "why": "only the asked ontology's ids are kept",
+   "query": "b cell",
+   "ontology": "CL",
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "b cell cll",
+     "xrefs": [
+      "MONDO:0004948"
+     ]
+    },
+    {
+     "name": "b cell",
+     "xrefs": [
+      "CL:0000236",
+      "MeSH:D001402"
+     ]
+    }
+   ],
+   "expect": {
+    "name": "b cell",
+    "id": "CL:0000236",
+    "score": 1.0
+   }
+  },
+  {
+   "why": "no ontology keeps every id",
+   "query": "b cell",
+   "ontology": null,
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "b cell cll",
+     "xrefs": [
+      "MONDO:0004948"
+     ]
+    },
+    {
+     "name": "b cell",
+     "xrefs": [
+      "CL:0000236",
+      "MeSH:D001402"
+     ]
+    }
+   ],
+   "expect": {
+    "name": "b cell",
+    "id": "CL:0000236,MeSH:D001402",
+    "score": 1.0
+   }
+  },
+  {
+   "why": "a Cellosaurus id has no colon",
+   "query": "hela cell",
+   "ontology": "CVCL",
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "hela cell",
+     "xrefs": [
+      "CVCL_0030"
+     ]
+    }
+   ],
+   "expect": {
+    "name": "hela cell",
+    "id": "CVCL_0030",
+    "score": 1.0
+   }
+  },
+  {
+   "why": "CLO is not CL",
+   "query": "b cell",
+   "ontology": "CL",
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "b cell",
+     "xrefs": [
+      "CLO:0001"
+     ]
+    }
+   ],
+   "expect": null
+  },
+  {
+   "why": "a weak resemblance is no match",
+   "query": "doublet cell",
+   "ontology": "CL",
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "double negative t cell",
+     "xrefs": [
+      "CL:0002489"
+     ]
+    }
+   ],
+   "expect": null
+  },
+  {
+   "why": "min_score is the caller's to lower",
+   "query": "doublet cell",
+   "ontology": "CL",
+   "min_score": 0.2,
+   "candidates": [
+    {
+     "name": "double negative t cell",
+     "xrefs": [
+      "CL:0002489"
+     ]
+    }
+   ],
+   "expect": {
+    "name": "double negative t cell",
+    "id": "CL:0002489",
+    "score": 0.25
+   }
+  },
+  {
+   "why": "nothing found",
+   "query": "t cell",
+   "ontology": "CL",
+   "min_score": 0.5,
+   "candidates": [],
+   "expect": null
+  },
+  {
+   "why": "a term with no id cannot be matched",
+   "query": "t cell",
+   "ontology": "CL",
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "t cell",
+     "xrefs": []
+    }
+   ],
+   "expect": null
+  },
+  {
+   "why": "the server's order breaks a tie",
+   "query": "memory t cell",
+   "ontology": "CL",
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "memory t cell a",
+     "xrefs": [
+      "CL:1"
+     ]
+    },
+    {
+     "name": "memory t cell b",
+     "xrefs": [
+      "CL:2"
+     ]
+    }
+   ],
+   "expect": {
+    "name": "memory t cell a",
+    "id": "CL:1",
+    "score": 0.75
+   }
+  },
+  {
+   "why": "a name on two terms reports both",
+   "query": "mature t cell",
+   "ontology": "CL",
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "mature t cell",
+     "xrefs": [
+      "CL:0002419",
+      "CL:0000084"
+     ]
+    }
+   ],
+   "expect": {
+    "name": "mature t cell",
+    "id": "CL:0002419,CL:0000084",
+    "score": 1.0
+   }
+  },
+  {
+   "why": "a sign on the other marker is not a match",
+   "query": "cd14 negative cd16 monocyte",
+   "ontology": "CL",
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "cd14 positive, cd16 negative classical monocyte",
+     "xrefs": [
+      "CL:0002057"
+     ]
+    },
+    {
+     "name": "cd14 low, cd16 positive monocyte",
+     "xrefs": [
+      "CL:0002396"
+     ]
+    }
+   ],
+   "expect": null
+  },
+  {
+   "why": "a sign on the same marker is",
+   "query": "cd14 cd16 negative monocyte",
+   "ontology": "CL",
+   "min_score": 0.5,
+   "candidates": [
+    {
+     "name": "cd14 positive, cd16 negative classical monocyte",
+     "xrefs": [
+      "CL:0002057"
+     ]
+    },
+    {
+     "name": "cd14 low, cd16 positive monocyte",
+     "xrefs": [
+      "CL:0002396"
+     ]
+    }
+   ],
+   "expect": {
+    "name": "cd14 positive, cd16 negative classical monocyte",
+    "id": "CL:0002057",
+    "score": 0.75
+   }
+  },
+  {
+   "why": "a synonym that lost its minus is given away by the term's other names",
+   "query": "cd16 monocyte",
+   "ontology": "CL",
+   "min_score": 0.7,
+   "candidates": [
+    {
+     "name": "cd14 positive, cd16 negative classical monocyte",
+     "xrefs": [
+      "CL:0002057"
+     ]
+    },
+    {
+     "name": "cd16 monocyte",
+     "xrefs": [
+      "CL:0002057"
+     ]
+    },
+    {
+     "name": "cd16+ monocyte",
+     "xrefs": [
+      "CL:0002397"
+     ]
+    },
+    {
+     "name": "cd16 negative monocyte",
+     "xrefs": [
+      "CL:0002057"
+     ]
+    }
+   ],
+   "expect": {
+    "name": "cd16+ monocyte",
+    "id": "CL:0002397",
+    "score": 1.0
+   }
+  }
+ ],
+ "reductions": [
+  {
+   "why": "markers with no term are set aside; both orders agree",
+   "query": "cd14 cd163 hla drhi monocyte",
+   "index": {
+    "monocyte": [
+     "monocyte",
+     "cd14 positive monocyte"
+    ],
+    "cd14": [
+     "cd14 positive monocyte"
+    ],
+    "cd14 monocyte": [
+     "cd14 positive monocyte"
+    ]
+   },
+   "expect": [
+    [
+     "cd14 monocyte",
+     [
+      "cd14 positive monocyte"
+     ]
+    ],
+    [
+     "monocyte",
+     [
+      "monocyte",
+      "cd14 positive monocyte"
+     ]
+    ]
+   ],
+   "asked": [
+    "monocyte",
+    "drhi monocyte",
+    "hla monocyte",
+    "cd163 monocyte",
+    "cd14 monocyte",
+    "cd14",
+    "cd14 cd163",
+    "cd14 hla",
+    "cd14 drhi"
+   ]
+  },
+  {
+   "why": "two words that do not go together: each order keeps its first, noun-first first",
+   "query": "b intermediate cell",
+   "index": {
+    "cell intermediate": [
+     "intermediate muscle cell"
+    ],
+    "b cell": [
+     "b cell"
+    ]
+   },
+   "expect": [
+    [
+     "intermediate",
+     [
+      "intermediate muscle cell"
+     ]
+    ],
+    [
+     "b",
+     [
+      "b cell"
+     ]
+    ]
+   ],
+   "asked": [
+    "cell intermediate",
+    "b cell intermediate",
+    "b intermediate",
+    "b cell"
+   ]
+  },
+  {
+   "why": "noun-first and lineage-first can both find a term",
+   "query": "natural killer cd56bright cell",
+   "index": {
+    "cd56bright cell": [
+     "cd16 cd56bright nk cell"
+    ],
+    "cell natural": [
+     "natural killer cell"
+    ],
+    "cell killer": [
+     "natural killer cell"
+    ],
+    "cell killer natural": [
+     "natural killer cell"
+    ]
+   },
+   "expect": [
+    [
+     "cd56bright",
+     [
+      "cd16 cd56bright nk cell"
+     ]
+    ],
+    [
+     "killer natural",
+     [
+      "natural killer cell"
+     ]
+    ]
+   ],
+   "asked": [
+    "cd56bright cell",
+    "cd56bright cell killer",
+    "cd56bright killer",
+    "cd56bright cell natural",
+    "cd56bright natural",
+    "cell natural",
+    "cell killer natural",
+    "cd56bright cell killer natural",
+    "cd56bright killer natural"
+   ]
+  },
+  {
+   "why": "a term that does not spell out cell is found without it",
+   "query": "b plasmablast cell",
+   "index": {
+    "plasmablast": [
+     "plasmablast"
+    ],
+    "b cell": [
+     "b cell"
+    ]
+   },
+   "expect": [
+    [
+     "plasmablast",
+     [
+      "plasmablast"
+     ]
+    ],
+    [
+     "b",
+     [
+      "b cell"
+     ]
+    ]
+   ],
+   "asked": [
+    "cell plasmablast",
+    "plasmablast",
+    "b cell plasmablast",
+    "b plasmablast",
+    "b cell"
+   ]
+  },
+  {
+   "why": "cell is tried first and then left out",
+   "query": "mait dnam 1low",
+   "index": {
+    "mait": [
+     "mait",
+     "mait, human"
+    ]
+   },
+   "expect": [
+    [
+     "mait",
+     [
+      "mait",
+      "mait, human"
+     ]
+    ]
+   ],
+   "asked": [
+    "1low",
+    "dnam",
+    "mait",
+    "dnam mait",
+    "1low mait"
+   ]
+  },
+  {
+   "why": "nothing but cell survives",
+   "query": "unlabelled cell",
+   "index": {},
+   "expect": [],
+   "asked": [
+    "cell unlabelled",
+    "unlabelled"
+   ]
+  },
+  {
+   "why": "an unknown word leaves nothing",
+   "query": "doublet cell",
+   "index": {},
+   "expect": [],
+   "asked": [
+    "cell doublet",
+    "doublet"
+   ]
+  },
+  {
+   "why": "a filler word falls away",
+   "query": "other t cell",
+   "index": {
+    "cell t": [
+     "t cell"
+    ]
+   },
+   "expect": [
+    [
+     "t",
+     [
+      "t cell"
+     ]
+    ]
+   ],
+   "asked": [
+    "cell t",
+    "cell other t",
+    "other t",
+    "cell other",
+    "other"
+   ]
+  },
+  {
+   "why": "a lone unknown noun is not reduced to nothing",
+   "query": "monocyte",
+   "index": {},
+   "expect": [],
+   "asked": [
+    "monocyte"
+   ]
+  },
+  {
+   "why": "a query whose every word is kept comes back with its terms",
+   "query": "cd14 monocyte",
+   "index": {
+    "monocyte": [
+     "monocyte"
+    ],
+    "cd14": [
+     "cd14 positive monocyte"
+    ],
+    "cd14 monocyte": [
+     "cd14 positive monocyte"
+    ]
+   },
+   "expect": [
+    [
+     "cd14 monocyte",
+     [
+      "cd14 positive monocyte"
+     ]
+    ],
+    [
+     "monocyte",
+     [
+      "monocyte"
+     ]
+    ]
+   ],
+   "asked": [
+    "monocyte",
+    "cd14 monocyte",
+    "cd14"
+   ]
+  },
+  {
+   "why": "a cell the term does not spell out is the only word set aside",
+   "query": "monocyte cd14 cell",
+   "index": {
+    "monocyte": [
+     "monocyte"
+    ],
+    "cd14": [
+     "cd14 positive monocyte"
+    ],
+    "cd14 monocyte": [
+     "cd14 positive monocyte"
+    ]
+   },
+   "expect": [
+    [
+     "cd14 monocyte",
+     [
+      "cd14 positive monocyte"
+     ]
+    ],
+    [
+     "monocyte",
+     [
+      "monocyte"
+     ]
+    ]
+   ],
+   "asked": [
+    "cd14 cell",
+    "cd14",
+    "cd14 cell monocyte",
+    "cd14 monocyte",
+    "cell monocyte",
+    "monocyte"
+   ]
+  },
+  {
+   "why": "a repeated word is one word",
+   "query": "t t cell",
+   "index": {
+    "cell t": [
+     "t cell"
+    ]
+   },
+   "expect": [
+    [
+     "t",
+     [
+      "t cell"
+     ]
+    ]
+   ],
+   "asked": [
+    "cell t"
+   ]
+  },
+  {
+   "why": "cell alone asks nothing",
+   "query": "cell",
+   "index": {},
+   "expect": [],
+   "asked": []
+  },
+  {
+   "why": "the search forgives a letter; a word counts as known only when a name has it as written",
+   "query": "hla monocyte",
+   "index": {
+    "monocyte": [
+     "monocyte"
+    ],
+    "hla": [
+     "hl 60"
+    ],
+    "hla monocyte": [
+     "hl 60 monocyte"
+    ]
+   },
+   "expect": [
+    [
+     "monocyte",
+     [
+      "monocyte"
+     ]
+    ]
+   ],
+   "asked": [
+    "monocyte",
+    "hla monocyte",
+    "hla"
+   ]
+  },
+  {
+   "why": "a marker and its negative go together, and a term with the sign on another marker does not hold them",
+   "query": "cd14 cd163 negative hla drhi monocyte",
+   "index": {
+    "monocyte": [
+     "monocyte",
+     "cd14 positive monocyte"
+    ],
+    "cd14": [
+     "cd14 positive monocyte"
+    ],
+    "cd14 monocyte": [
+     "cd14 positive monocyte"
+    ],
+    "cd163 negative monocyte": [
+     "cd163 positive, cd16 negative monocyte"
+    ]
+   },
+   "expect": [
+    [
+     "cd14 monocyte",
+     [
+      "cd14 positive monocyte"
+     ]
+    ],
+    [
+     "monocyte",
+     [
+      "monocyte",
+      "cd14 positive monocyte"
+     ]
+    ]
+   ],
+   "asked": [
+    "monocyte",
+    "drhi monocyte",
+    "hla monocyte",
+    "cd163 negative monocyte",
+    "cd14 monocyte",
+    "cd14",
+    "cd14 cd163 negative",
+    "cd14 hla",
+    "cd14 drhi"
+   ]
+  },
+  {
+   "why": "a marker known only inside longer names is set aside after the first try",
+   "query": "cd3 negative cd56 natural killer cell",
+   "index": {
+    "cell killer": [
+     "natural killer cell",
+     "pillar cell"
+    ],
+    "cell killer natural": [
+     "natural killer cell",
+     "mature natural killer cell"
+    ],
+    "cd56 cell killer natural": [
+     "cd16 positive, cd56 dim natural killer cell",
+     "cd16 negative, cd56 bright natural killer cell"
+    ],
+    "cd56 cell": [
+     "cd16 positive, cd56 dim nk cell"
+    ],
+    "cd56 cell natural": [
+     "cd16 positive, cd56 dim natural killer cell",
+     "cd16 negative, cd56 bright natural killer cell"
+    ],
+    "cd3 negative": [
+     "cd34 positive, cd38 negative hematopoietic stem cell"
+    ]
+   },
+   "expect": [
+    [
+     "cd56 killer natural",
+     [
+      "cd16 positive, cd56 dim natural killer cell",
+      "cd16 negative, cd56 bright natural killer cell"
+     ]
+    ],
+    [
+     "killer natural",
+     [
+      "natural killer cell",
+      "mature natural killer cell"
+     ]
+    ]
+   ],
+   "asked": [
+    "cell killer",
+    "cell killer natural",
+    "cd56 cell killer natural",
+    "cd3 negative cd56 cell killer natural",
+    "cd3 negative cd56 killer natural",
+    "cd3 negative cell",
+    "cd3 negative",
+    "cd56 cell",
+    "cd56 cell natural"
+   ]
+  }
+ ],
+ "named_by": [
+  {
+   "why": "cell does not count, and word order does not matter",
+   "words": "killer natural",
+   "candidates": [
+    {
+     "name": "natural killer t cell",
+     "xrefs": [
+      "CL:0000814"
+     ]
+    },
+    {
+     "name": "natural killer cell",
+     "xrefs": [
+      "CL:0000623",
+      "MeSH:D007694"
+     ]
+    }
+   ],
+   "ontology": "CL",
+   "expect": {
+    "name": "natural killer cell",
+    "id": "CL:0000623"
+   }
+  },
+  {
+   "why": "the ontology's filler does not count",
+   "words": "cd14 monocyte",
+   "candidates": [
+    {
+     "name": "cd14 positive monocyte",
+     "xrefs": [
+      "CL:0001054"
+     ]
+    }
+   ],
+   "ontology": "CL",
+   "expect": {
+    "name": "cd14 positive monocyte",
+    "id": "CL:0001054"
+   }
+  },
+  {
+   "why": "a term with a word more is another term",
+   "words": "intermediate",
+   "candidates": [
+    {
+     "name": "intermediate muscle cell",
+     "xrefs": [
+      "CL:0002216"
+     ]
+    }
+   ],
+   "ontology": "CL",
+   "expect": null
+  },
+  {
+   "why": "a term with a word less is another term",
+   "words": "memory t",
+   "candidates": [
+    {
+     "name": "t cell",
+     "xrefs": [
+      "CL:0000084"
+     ]
+    }
+   ],
+   "ontology": "CL",
+   "expect": null
+  },
+  {
+   "why": "the first with an id in the ontology",
+   "words": "b",
+   "candidates": [
+    {
+     "name": "b cell",
+     "xrefs": [
+      "MONDO:1"
+     ]
+    },
+    {
+     "name": "b cell",
+     "xrefs": [
+      "CL:0000236"
+     ]
+    }
+   ],
+   "ontology": "CL",
+   "expect": {
+    "name": "b cell",
+    "id": "CL:0000236"
+   }
+  },
+  {
+   "why": "no ontology keeps every id",
+   "words": "b",
+   "candidates": [
+    {
+     "name": "b cell",
+     "xrefs": [
+      "CL:0000236",
+      "MeSH:D001402"
+     ]
+    }
+   ],
+   "ontology": null,
+   "expect": {
+    "name": "b cell",
+    "id": "CL:0000236,MeSH:D001402"
+   }
+  },
+  {
+   "why": "cell alone names nothing",
+   "words": "cell",
+   "candidates": [
+    {
+     "name": "cell",
+     "xrefs": [
+      "CL:0000000"
+     ]
+    }
+   ],
+   "ontology": "CL",
+   "expect": null
+  },
+  {
+   "why": "nothing found",
+   "words": "plasmablast",
+   "candidates": [],
+   "ontology": "CL",
+   "expect": null
+  },
+  {
+   "why": "a term with no id cannot be matched",
+   "words": "plasmablast",
+   "candidates": [
+    {
+     "name": "plasmablast",
+     "xrefs": []
+    }
+   ],
+   "ontology": "CL",
+   "expect": null
+  },
+  {
+   "why": "a negative belongs to the marker before it",
+   "words": "cd14 negative cd16 monocyte",
+   "candidates": [
+    {
+     "name": "cd14 positive, cd16 negative monocyte",
+     "xrefs": [
+      "CL:1"
+     ]
+    },
+    {
+     "name": "cd14 negative, cd16 positive monocyte",
+     "xrefs": [
+      "CL:2"
+     ]
+    }
+   ],
+   "ontology": "CL",
+   "expect": {
+    "name": "cd14 negative, cd16 positive monocyte",
+    "id": "CL:2"
+   }
+  }
+ ],
+ "contradicts": [
+  [
+   "cd16 monocyte",
+   "cd14 positive, cd16 negative classical monocyte",
+   true
+  ],
+  [
+   "cd16 monocyte",
+   "cd16 negative monocyte",
+   true
+  ],
+  [
+   "cd16 monocyte",
+   "cd14 low, cd16 positive monocyte",
+   false
+  ],
+  [
+   "monocyte cd16 negative",
+   "cd16 negative monocyte",
+   false
+  ],
+  [
+   "monocyte cd16 negative",
+   "cd16 positive monocyte",
+   false
+  ],
+  [
+   "cd4 t cell",
+   "cd4 negative, cd8 negative, alpha beta t cell",
+   true
+  ],
+  [
+   "cd8 t cell",
+   "cd4 negative, cd8 positive t cell",
+   false
+  ],
+  [
+   "double negative t cell",
+   "double negative t cell",
+   false
+  ],
+  [
+   "t cell",
+   "negative regulatory t cell",
+   false
+  ]
+ ]
+}
