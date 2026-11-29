@@ -3,7 +3,7 @@
 \name{run_files}
 \alias{run_files}
 \alias{RunFiles}
-\title{The files each run would download as, without downloading them}
+\title{The files each run downloads as, with no download}
 \usage{
 run_files(x, mode = NULL, con = .con())
 
@@ -21,12 +21,12 @@ takes the first each run offers, in that order.}
 }
 \value{
 A tibble with \code{run}, \code{mode}, \code{url}, \code{name} (the file name on disk),
-\code{bytes} and \code{md5}; \code{bytes}/\code{md5} are \code{NA} where the archive publishes
+\code{bytes} and \code{md5}. \code{bytes}/\code{md5} are \code{NA} where the archive publishes
 none. Runs with no downloadable copy are left out.
 }
 \description{
 One row per file: a paired run gives two. Uses the same choice of copy as
-\code{\link[=download_runs]{download_runs()}}, so this is what that call would fetch.
+\code{\link[=download_runs]{download_runs()}}, so this is what that call fetches.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

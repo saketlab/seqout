@@ -146,18 +146,18 @@ test_that("numeric columns come back typed, so sort = 'cell_count' is usable", {
   local_mocked_bindings(.api_get = .cohort_page_stub(
     rec,
     total = 2,
-    cols = list(cell_count = 14220L, age_days = 25567.5, has_viral_reads = TRUE)
+    cols = list(cell_count = 14220L, age_days = 25567.5, hpv_ambiguous = TRUE)
   ))
   out <- sample_search(tissue = "liver", con = fake_con(backend = "api"))
   expect_type(out$cell_count, "integer")
   expect_type(out$age_days, "double")
-  expect_type(out$has_viral_reads, "logical")
+  expect_type(out$hpv_ambiguous, "logical")
   expect_type(out$sample, "character")
 })
 
 
 test_that("the filter set matches the shared contract, name for name", {
-  # Counts would miss a one-sided rename.
+  # Counts alone miss a one-sided rename.
   path <- testthat::test_path("..", "..", "..", "schema", "cohort-filters.json")
   skip_if(!file.exists(path), "shared schema is outside the built package")
 
@@ -209,4 +209,60 @@ test_that("an unnamed filter list is rejected like an unnamed argument", {
     list("liver") |> sample_search(con = fake_con(backend = "api")),
     "must be named"
   )
+})
+
+test_that("microbe_tier and microbe_exclude_background are accepted and forwarded", {
+  seen <- new.env(parent = emptyenv())
+  local_mocked_bindings(.api_get = .cohort_filter_stub(seen))
+  sample_search(
+    microbe = "HSV1",
+    microbe_tier = "any",
+    microbe_exclude_background = TRUE,
+    limit = 1,
+    con = fake_con(backend = "api")
+  )
+  expect_equal(seen$args$microbe, "HSV1")
+  expect_equal(seen$args$microbe_tier, "any")
+  expect_true(seen$args$microbe_exclude_background)
+})
+
+test_that("microbe_detections restores numeric, integer, and logical columns", {
+  tbl <- tibble::tibble(
+    sample = "GSM1",
+    microbes = list(list(list(
+      organism = "HSV1",
+      reads = 429,
+      covered_bp = 16000,
+      ref_bp = 152222,
+      n_unitigs = 42,
+      breadth_frac = 0.1051,
+      kmer_mass = 30018.7,
+      is_viral_evidence = FALSE,
+      is_validated_viral = FALSE
+    )))
+  )
+  d <- microbe_detections(
+    tbl,
+    columns = c(
+      "organism", "reads", "covered_bp", "ref_bp", "n_unitigs",
+      "breadth_frac", "kmer_mass", "is_viral_evidence", "is_validated_viral"
+    )
+  )
+  expect_identical(d$reads, 429)
+  expect_identical(d$covered_bp, 16000)
+  expect_identical(d$ref_bp, 152222)
+  expect_identical(d$n_unitigs, 42L)
+  expect_identical(d$is_viral_evidence, FALSE)
+  expect_identical(d$is_validated_viral, FALSE)
+})
+
+test_that("either result shape gives the same detections and sample", {
+  hit <- list(list(organism = "Hepatitis B virus"))
+  search <- tibble::tibble(sample = c("GSM1", "GSM2"), microbes = list(hit, list()))
+  study <- tibble::tibble(sample_accession = c("GSM1", "GSM2"), detections = list(hit, list()))
+  expect_identical(seqout:::.detection_rows(search), seqout:::.detection_rows(study))
+  expect_identical(microbe_detections(search), microbe_detections(study))
+  expect_identical(microbe_detections(study, columns = "organism")$sample, "GSM1")
+  expect_null(seqout:::.detection_rows(tibble::tibble(sample = "GSM1")))
+  expect_error(microbe_detections(tibble::tibble(sample = "GSM1")), "microbes")
 })

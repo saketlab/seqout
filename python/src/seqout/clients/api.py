@@ -1,9 +1,10 @@
 import contextlib
 import datetime
 import functools
-import hashlib
 import itertools
 import logging
+import math
+import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import (
@@ -19,16 +20,24 @@ import pandas as pd
 import requests
 
 from seqout.cohort import PAGE as COHORT_PAGE
-from seqout.cohort import SORTABLE, check_filters, check_names
+from seqout.cohort import (
+    SINGLE_CELL_ROUTES,
+    SORTABLE,
+    check_filters,
+    check_names,
+    is_single_cell,
+)
 from seqout.constants import (
     API_BASE_URL,
     DEFAULT_DOWNLOAD_CHUNK_SIZE,
     DEFAULT_MAX_WAIT,
     DEFAULT_NUM_RETRIES,
     DEFAULT_REQ_TIMEOUT,
+    ENRICHED_COLUMNS,
 )
 from seqout.dataset import (
     _EXP_PREFIXES,
+    _GEO_PREFIXES,
     _RUN_PREFIXES,
     _SAMPLE_PREFIXES,
     _STUDY_PREFIXES,
@@ -38,6 +47,8 @@ from seqout.exception import SeqoutError
 from seqout.helpers import (
     _download_file,
     _send_req,
+    download_all,
+    encode_params,
 )
 from seqout.models.api_models import (
     AccessionClassification,
@@ -45,9 +56,17 @@ from seqout.models.api_models import (
     BamFile,
     BamFiles,
     BamsResponse,
+    ConvertAccessionsResponse,
+    ConvertedAccession,
+    ConvertedAccessions,
     ExperimentRunsResponse,
     ExperimentSampleList,
     GeoSampleDetailedMetadata,
+    LastUpdated,
+    LastUpdatedResponse,
+    LastUpdatedSource,
+    OntologyHit,
+    OntologySearchResult,
     OntologyTerm,
     ProjectCrossReferenceList,
     ProjectCrossReferenceResponse,
@@ -65,6 +84,8 @@ from seqout.models.api_models import (
     SearchResult,
     SearchResults,
     SearchTotal,
+    SimilarStudies,
+    SimilarStudiesResponse,
     StructuredSearchParams,
     StudyExperimentsResults,
     StudyRunsResponse,
@@ -118,6 +139,8 @@ from seqout.models.pentimento_models import (
     SingleCellStudiesResponse,
     SingleCellStudySummary,
     SingleCellStudySummaryResult,
+    TissueMicrobeRates,
+    TissueMicrobesResponse,
 )
 from seqout.models.perturbation_models import (
     PerturbationFacetValue,
@@ -129,6 +152,9 @@ from seqout.models.search_models import (
     AssayFiltersResponse,
     AssayValue,
     AssayValues,
+    EnrichedColumns,
+    EnrichedColumnValuesResponse,
+    EnrichedStatsResponse,
     FilterValues,
     FilterValuesResponse,
     Organism,
@@ -139,6 +165,8 @@ from seqout.models.search_models import (
     SearchFacetCounts,
     SearchFacetsResponse,
     SearchFacetValue,
+    SearchInvestigators,
+    SearchInvestigatorsResponse,
     SearchSuggestions,
     SearchSuggestResponse,
 )
@@ -159,9 +187,22 @@ from seqout.models.tissue_models import (
     TissueProjects,
     TissueProjectsResponse,
 )
-from seqout.search_plan import SearchPlan, apply_plan, plan_search
+from seqout.ontology_match import (
+    MAX_LENGTH,
+    best,
+    check_ontology,
+    contradicts,
+    ids_in,
+    named_by,
+    normalise,
+    reductions,
+    similarity,
+)
+from seqout.search_plan import SearchPlan, apply_plan, keep_studies, plan_search
 from seqout.utils import (
     StudyRunDownloadMode,
+    _md5_by_url,
+    _normalize_country_alpha2,
     _normalize_num_workers,
     _normalize_url,
     _run_files_to_fetch,
@@ -181,7 +222,7 @@ COLLECTION_PAGE = 200
 SearchParamsType = SearchParams | StructuredSearchParams
 T = TypeVar("T")
 
-# refuse rather than clamp; a clamped result would look complete
+# refuse rather than clamp: a clamped result looks complete
 FILTER_LIMIT_MAX = 5000
 
 # /single-cell/studies caps a page at 1000 rows.
@@ -219,21 +260,38 @@ def _disease_segment(collection: str) -> tuple[str, bool]:
     return _term_segment(collection), False
 
 
-def _check_limit(limit: int) -> int:
+def _check_limit(limit: int, most: int = FILTER_LIMIT_MAX) -> int:
     """Refuse a limit past the server's ceiling before it answers 422."""
-    most = FILTER_LIMIT_MAX
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= most:
         msg = f"limit must be one whole number between 1 and {most}, not {limit!r}."
         raise ValueError(msg)
     return limit
 
 
-def _md5_matches(path: Path, want: str) -> bool:
-    seen = hashlib.md5()  # noqa: S324
-    with path.open("rb") as fh:
-        for block in iter(lambda: fh.read(1 << 20), b""):
-            seen.update(block)
-    return seen.hexdigest().lower() == want.strip().lower()
+# POST /convert accepts at most 200 accessions per call.
+CONVERT_BATCH = 200
+# /stats/enriched/{column} caps top values at 100.
+ENRICHED_LIMIT_MAX = 100
+# /search/investigators caps rows at 200.
+INVESTIGATOR_LIMIT_MAX = 200
+# /project/{acc}/similar caps neighbors at 100.
+SIMILAR_LIMIT_MAX = 100
+_CONVERT_DBS = frozenset(
+    {"geo", "sra", "ena", "dra", "arrayexpress", "gsa", "gea", "bioproject"}
+)
+_INVESTIGATOR_FILTERS = frozenset(
+    {
+        "organism",
+        "library_strategy",
+        "library_source",
+        "instrument_model",
+        "platform",
+        "journal",
+        "year_from",
+        "year_to",
+    }
+)
+_MICROBE_COHORTS = frozenset({"human", "mouse", "all"})
 
 
 def _unique_bam_names(bams: list[BamFile]) -> list[str]:
@@ -255,10 +313,47 @@ def _ontology_ids(
     xrefs = list(term.xrefs)
     if not xrefs and use_synonyms:
         xrefs = [x for s in term.synonyms for x in s.xrefs]
-    if ontology:
-        # CVCL_0030 has no colon, so the prefix ends at whichever comes first.
-        xrefs = [x for x in xrefs if x.split(":")[0].split("_")[0] == ontology]
-    return ",".join(dict.fromkeys(xrefs)) or None
+    return ",".join(dict.fromkeys(ids_in(xrefs, ontology))) or None
+
+
+def _match_label(
+    label: str,
+    ontology: str | None,
+    min_score: float,
+    fetch_term: Callable[[str], OntologyTerm | None],
+    search: Callable[[str], list[dict[str, Any]]],
+) -> dict[str, Any]:
+    """Take one label through the three steps: as typed, rewritten, name search."""
+    query = normalise(label)
+    row = {"label": label, "query": query}
+    # the server refuses a longer term, and no cell type is that long
+    if not query or max(len(label), len(query)) > MAX_LENGTH:
+        return row | {"match": None}
+    tries = [("exact", label)]
+    if query != label.lower():
+        tries.append(("normalised", query))
+    for kind, text in tries:
+        term = fetch_term(text)
+        if term is None or any(contradicts(query, s.name) for s in term.synonyms):
+            continue
+        if ids := ids_in(term.xrefs, ontology):
+            return row | {
+                "id": ",".join(ids),
+                "name": term.name,
+                "match": kind,
+                "score": 1.0,
+            }
+
+    found = best(query, search(query), ontology, min_score)
+    if found:
+        return row | found | {"match": "fuzzy"}
+    # the remainder must be a term word for word: "proliferating cell" names none
+    for reduced, terms in reductions(query, search):
+        found = named_by(reduced, terms, ontology)
+        if found:
+            score = round(similarity(query, found["name"]), 3)
+            return row | found | {"match": "partial", "score": score}
+    return row | {"match": None}
 
 
 def _as_plan(
@@ -314,6 +409,12 @@ class SeqoutAPIClient(ShortNames):
             method="POST",
         )
 
+    def _get(self, **kwargs: Any) -> Any:
+        """GET through the sender, the one place query values are encoded."""
+        if kwargs.get("params") is not None:
+            kwargs["params"] = encode_params(kwargs["params"])
+        return self._sender(**kwargs)
+
     # /search/facets counts the same match set, and its q is required, so a
     # filter-only search has no cheap total. Everything else it takes is a
     # subset of SearchParams.
@@ -338,7 +439,7 @@ class SeqoutAPIClient(ShortNames):
         }
     )
 
-    # /search/facets bounds by year_*, not date_*; long_read times it out
+    # /search/facets bounds by year_*, not date_*, and long_read times it out
     FACET_FILTERS = (
         _COUNTABLE
         - {"q", "structured", "exclude_ontology", "long_read", "date_from", "date_to"}
@@ -352,13 +453,13 @@ class SeqoutAPIClient(ShortNames):
         if not sent.get("q"):
             return None
         try:
-            return self._sender(
+            return self._get(
                 url=f"{self._base_url}/search/facets",
                 params={k: v for k, v in sent.items() if k in self._COUNTABLE},
                 response_model=SearchTotal,
             ).total
         except Exception:
-            return None  # Continue the search if counting fails.
+            return None  # Continue the search if the count fails.
 
     def _fetch_search_page(
         self,
@@ -371,7 +472,7 @@ class SeqoutAPIClient(ShortNames):
             else params.model_dump(exclude_none=True, by_alias=True)
         )
 
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/search"
             if not is_structured
             else f"{self._base_url}/search/structured",
@@ -417,13 +518,13 @@ class SeqoutAPIClient(ShortNames):
         at: dict[str, Any] = (
             {"cursor_sort": None, "cursor_acc": None} if keyset else {"offset": offset}
         )
-        # results arrive in sort order, so later pages can't outrank kept rows
+        # results arrive in sort order, so later pages cannot outrank kept rows
         while limit is None or len(rows) < limit:
             # a local filter makes the kept count unknown, so read whole pages
             want = COLLECTION_PAGE
             if limit is not None and keep is None:
                 want = min(limit - len(rows), COLLECTION_PAGE)
-            page = self._sender(
+            page = self._get(
                 url=url,
                 params={**params, **at, "limit": want},
                 response_model=response_model,
@@ -440,7 +541,7 @@ class SeqoutAPIClient(ShortNames):
                 }
                 continue
             at = {"offset": at["offset"] + page.count}
-            # a stale total would otherwise page forever
+            # a stale total otherwise pages forever
             if page.count == 0 or at["offset"] >= page.total:
                 break
         return rows if limit is None else rows[:limit], total
@@ -452,7 +553,7 @@ class SeqoutAPIClient(ShortNames):
     ) -> tuple[SearchCorrection | None, int | None, Iterator[SearchResult]]:
         """Return page-0 correction, total, and a lazy result iterator."""
         plan = _as_plan(params, filters)
-        # page and count run together; latency is max(page, count)
+        # page and count run together, so latency is max(page, count)
         with ThreadPoolExecutor(max_workers=2) as pool:
             page = pool.submit(self._fetch_search_page, plan.params)
             count = pool.submit(self._search_total, plan.params)
@@ -466,6 +567,9 @@ class SeqoutAPIClient(ShortNames):
         self,
         params: SearchParamsType | str | None = None,
         limit: int | None = None,
+        *,
+        single_cell: bool = False,
+        microbes: str | None = None,
         **filters: Any,
     ) -> SearchResults:
         """
@@ -475,15 +579,65 @@ class SeqoutAPIClient(ShortNames):
         `exclude_ontology` removes named ontology sources from expansion.
         `case_sensitive=True` keeps only matches whose title or summary has the
         query words in the exact case, so "LINE" drops "cell line".
+
+        `single_cell=True` keeps the studies flagged single-cell.
+        `microbes="found"` keeps studies whose reads show a virus or a
+        bacterium; `microbes="none"` keeps studies that were screened with no
+        detection. Unscreened studies match neither. The microbe filter makes
+        one request per result and reads the first `MICROBE_SCAN` results at most.
         """
         plan = _as_plan(params, filters)
         rows: Iterable[SearchResult] = self._iter_search_pages(plan.params)
         if plan.has_local_work:
             # A row dropped or reordered here has to move before limit counts.
             rows = apply_plan(rows, plan)
+        rows = keep_studies(self, rows, single_cell=single_cell, microbes=microbes)
         if limit is not None:
             rows = itertools.islice(rows, limit)
         return SearchResults(list(rows))
+
+    def search_nl(
+        self,
+        query: str,
+        limit: int = 50,
+        *,
+        source: str | None = None,
+        dry_run: bool = False,
+    ) -> SearchResults:
+        """
+        Search projects with one English sentence.
+
+        The server turns "human PBMC 10x from 2023" into a query and filters.
+        What it cannot place comes back as a warning. A negation such as
+        "excluding mouse" is stripped from matching and applied as no filter.
+        `.parsed` on the result holds the reading
+        (`q`, `filters`, `matched`, `excluded`, `warnings`). One page only:
+        `limit` is 1 to 200. Set `dry_run=True` to inspect `.parsed` and not
+        run the query. Use `search()` with those filters to walk further.
+        """
+        params: dict[str, Any] = {
+            "q": query,
+            "limit": min(max(1, int(limit)), COLLECTION_PAGE),
+            "source": source,
+            "dry_run": dry_run or None,
+        }
+        found = self._get(
+            url=f"{self._base_url}/search/nl",
+            params=params,
+            response_model=SearchResponse,
+        )
+        parsed = found.parsed or {}
+        emitted = [str(w) for w in (parsed.get("warnings") or [])]
+        for warning in emitted:
+            warnings.warn(warning, stacklevel=2)
+        excluded = parsed.get("excluded") or []
+        if excluded and not any("exclud" in w.lower() for w in emitted):
+            warnings.warn(
+                f"Exclusions detected ({excluded}) are not applied by the server; "
+                "filter the returned rows locally.",
+                stacklevel=2,
+            )
+        return found.to_results()
 
     def bulk_search(
         self,
@@ -510,7 +664,7 @@ class SeqoutAPIClient(ShortNames):
 
     def fetch_project_summary(self, accession_id: str) -> ProjectSummaryResult:
         """Fetch the short project record: title, organisms, dates, counts."""
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/project/{accession_id}/metadata",
             response_model=ProjectSummaryResult,
         )
@@ -527,7 +681,7 @@ class SeqoutAPIClient(ShortNames):
 
     def fetch_project_metadata(self, accession_id: str) -> ProjectMetadataResult:
         """Fetch the full project record, including its supplementary files."""
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/project/{accession_id}",
             response_model=ProjectMetadataResult,
         )
@@ -537,9 +691,9 @@ class SeqoutAPIClient(ShortNames):
         List a GEO/ArrayExpress/GEA project's supplementary files.
 
         Each file carries `gene_corruption`, its scan for Excel's
-        gene-symbol-to-date autocorrupt bug; `None` means unscanned, not clean.
+        gene-symbol-to-date autocorrupt bug. `None` means unscanned, not clean.
         """
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/project/{accession_id}/supplementary",
             response_model=SupplementaryFilesResult,
         )
@@ -552,21 +706,21 @@ class SeqoutAPIClient(ShortNames):
             ValueError: If the accession names another source.
 
         """
-        if not accession_id.startswith("GSE") and not accession_id.startswith("E-"):
+        if not accession_id.startswith(_GEO_PREFIXES):
             msg = (
                 "samples can be only fetched for GEO series and"
                 " ArrayExpress experiments"
             )
             raise ValueError(msg)
 
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/geo/series/{accession_id}/samples",
             response_model=ExperimentSampleList,
         )
 
     def fetch_cross_references(self, accession_id: str) -> ProjectCrossReferenceList:
         """Fetch the accessions other archives record for the same data."""
-        response = self._sender(
+        response = self._get(
             url=f"{self._base_url}/project/{accession_id}/xref",
             response_model=ProjectCrossReferenceResponse,
         )
@@ -587,7 +741,7 @@ class SeqoutAPIClient(ShortNames):
 
     def fetch_study_experiments(self, study_id: str) -> StudyExperimentsResults:
         """Fetch the library preparations of a study."""
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/project/{study_id}/experiments",
             response_model=StudyExperimentsResults,
         )
@@ -604,9 +758,9 @@ class SeqoutAPIClient(ShortNames):
                 Downloads require the full list.
 
         """
-        response = self._sender(
+        response = self._get(
             url=f"{self._base_url}/project/{study_id}/runs",
-            params={"full": "true"} if full else None,
+            params={"full": True} if full else None,
             response_model=StudyRunsResponse,
         )
 
@@ -614,21 +768,21 @@ class SeqoutAPIClient(ShortNames):
 
     def classify_accession(self, accession_id: str) -> AccessionClassification:
         """Ask the API what an accession is and which source holds it."""
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/accession/{accession_id}/classify",
             response_model=AccessionClassification,
         )
 
     def fetch_run(self, run_id: str) -> StudyRunsResult:
         """Fetch one run, with its file URLs, sizes and checksums."""
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/run/{run_id}",
             response_model=StudyRunsResult,
         )
 
     def fetch_experiment_runs(self, experiment_id: str) -> StudyRunsResults:
         """List the runs of one experiment (SRX/ERX/DRX/CRX/HRX)."""
-        response = self._sender(
+        response = self._get(
             url=f"{self._base_url}/experiment/{experiment_id}/runs",
             response_model=ExperimentRunsResponse,
         )
@@ -662,7 +816,7 @@ class SeqoutAPIClient(ShortNames):
             run = self._quiet(lambda: self.fetch_run(accession))
             return run.study_accession if run is not None else None
         if up.startswith(_EXP_PREFIXES):
-            # GSA answers on sample-detail; SRA/DDBJ uses an experiment run
+            # GSA answers on sample-detail. SRA/DDBJ uses an experiment run.
             found = self._project_from_sample_detail(accession)
             if found:
                 return found
@@ -673,7 +827,7 @@ class SeqoutAPIClient(ShortNames):
         return None
 
     def _study_by_search(self, accession: str) -> str | None:
-        """Last resort; works only when the accession is full-text indexed."""
+        """Last resort. Works only when the accession is full-text indexed."""
         res = self._quiet(lambda: self.search(SearchParams(q=accession)))
         return next(
             (
@@ -697,7 +851,7 @@ class SeqoutAPIClient(ShortNames):
         return detail.project.accession or None
 
     def linked_study(self, accession: str) -> str | None:
-        """Return a linked sequencing study, falling back to GEA BioProject."""
+        """Return a linked sequencing study, or fall back to GEA BioProject."""
         xref = self._quiet(lambda: self.fetch_cross_references(accession)) or []
         cands = [
             r.accession for r in xref if r.accession.upper().startswith(_STUDY_PREFIXES)
@@ -716,7 +870,7 @@ class SeqoutAPIClient(ShortNames):
             cands = [
                 r.accession
                 for r in self.fetch_cross_references(accession)
-                if r.accession.upper().startswith(("GSE", "E-"))
+                if r.accession.upper().startswith(_GEO_PREFIXES)
             ]
         except Exception:
             return None
@@ -741,7 +895,7 @@ class SeqoutAPIClient(ShortNames):
             limit: Maximum datasets to return.
 
         """
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/author/projects",
             params={"q": name, "limit": limit},
             response_model=AuthorProjectsResponse,
@@ -763,14 +917,14 @@ class SeqoutAPIClient(ShortNames):
 
     def fetch_sample_metadata(self, sample_id: str) -> SampleMetadataResult:
         """Fetch one sample record."""
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/sample/{sample_id}",
             response_model=SampleMetadataResult,
         )
 
     def fetch_sample_detailed_metadata(self, sample_id: str) -> SampleDetailedMetadata:
         """Fetch one sample with every field the archive holds."""
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/sample-detail/{sample_id}",
             response_model=SampleDetailedMetadata,
         )
@@ -779,7 +933,7 @@ class SeqoutAPIClient(ShortNames):
         self, sample_id: str
     ) -> GeoSampleDetailedMetadata:
         """Fetch one GSM, including the supplementary files it carries."""
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/sample-detail/{sample_id}",
             response_model=GeoSampleDetailedMetadata,
         )
@@ -789,7 +943,7 @@ class SeqoutAPIClient(ShortNames):
         Fetch one study: title, abstract, organisms, publication and counts.
 
         library_strategies, assay_l1, assay_l2 and num_experiments come back
-        None. The REST API does not carry them; connect("parquet") does.
+        None. The REST API does not carry them, but connect("parquet") does.
         """
         meta = self.fetch_project_metadata(accession)
 
@@ -827,8 +981,6 @@ class SeqoutAPIClient(ShortNames):
         with_pbar: bool,
         md5s: dict[str, str] | None = None,
     ) -> None:
-        num_workers = _normalize_num_workers(num_workers)
-
         def fetch(url: str, dest_path: Path) -> None:
             self._downloader(
                 url=url,
@@ -836,20 +988,10 @@ class SeqoutAPIClient(ShortNames):
                 chunk_size=chunk_size,
                 with_pbar=with_pbar,
             )
-            want = (md5s or {}).get(url)
-            if want and not _md5_matches(dest_path, want):
-                # Remove corrupt alignments to prevent reuse.
-                dest_path.unlink(missing_ok=True)
-                msg = f"checksum mismatch for {dest_path.name}; deleted"
-                raise SeqoutError(msg)
 
-        with ThreadPoolExecutor(num_workers) as pool:
-            futures = {
-                pool.submit(fetch, url, dest_path): url
-                for url, dest_path in url_to_dest.items()
-            }
-            for f in as_completed(futures):
-                f.result()
+        download_all(
+            url_to_dest, fetch, num_workers=num_workers, with_pbar=with_pbar, md5s=md5s
+        )
 
     def sample_search(
         self,
@@ -858,17 +1000,40 @@ class SeqoutAPIClient(ShortNames):
         sort: str = "sample",
         order: str = "asc",
         limit: int | None = None,
+        single_cell: Literal["assay", "flag", "either"] | None = None,
         **filters: Any,
     ) -> Cohort:
         """
         Search harmonised samples across studies.
 
         Filters hit normalized tissue, disease, cell type, assay, age, and
-        ontology IDs. At least one filter is required; an unfiltered search
-        would return every harmonised sample. `Cohort.total` counts matches
-        before `limit`; `Cohort.filters` reports server-applied filters.
+        ontology IDs. At least one filter is required, because an unfiltered search
+        returns every harmonised sample. `Cohort.total` counts matches
+        before `limit`. `Cohort.filters` reports server-applied filters.
+
+        `single_cell` decides how a sample counts as single-cell: `"assay"`
+        reads assay text, `"flag"` reads `assay_is_single_cell`, `"either"`
+        accepts both. `"flag"` and `single_cell_only` drop samples with a
+        missing flag. `"assay"` and `"either"` filter locally, a page at a
+        time, so `Cohort.total` still counts the server's matches.
         """
         filters = {k: v for k, v in filters.items() if v is not None}
+        if single_cell is not None:
+            if single_cell not in SINGLE_CELL_ROUTES:
+                msg = f"single_cell must be one of {', '.join(SINGLE_CELL_ROUTES)}"
+                raise ValueError(msg)
+            if "single_cell_only" in filters:
+                msg = (
+                    "give single_cell or single_cell_only, not both: "
+                    "single_cell_only is single_cell='flag'."
+                )
+                raise ValueError(msg)
+        # flag filters server-side. Assay routes need unfiltered rows
+        keep = None
+        if single_cell == "flag":
+            filters["single_cell_only"] = True
+        elif single_cell is not None:
+            keep = lambda s: is_single_cell(s, single_cell)  # noqa: E731
         if not filters:
             msg = (
                 "give at least one filter: an unfiltered search would return "
@@ -882,15 +1047,30 @@ class SeqoutAPIClient(ShortNames):
         if order not in ("asc", "desc"):
             msg = "order must be 'asc' or 'desc'"
             raise ValueError(msg)
+        if filters.get("single_cell_only") is True:
+            logger.warning(
+                "single_cell_only filters on assay_is_single_cell, which is "
+                "missing for most samples; unscored samples are absent from the "
+                "result. single_cell='assay' selects on the assay string, and "
+                "'either' accepts both."
+            )
         if limit is not None:
             limit = max(1, int(limit))
 
         rows: list[CohortSample] = []
+        fetched = 0
         offset = 0
         page: CohortResponse | None = None
         while True:
-            want = COHORT_PAGE if limit is None else min(COHORT_PAGE, limit - len(rows))
-            page = self._sender(
+            if limit is None:
+                want = COHORT_PAGE
+            elif keep is None:
+                want = min(COHORT_PAGE, limit - len(rows))
+            else:
+                # oversample by the hit rate so far. The prior is one match in four
+                need = (limit - len(rows)) * (fetched + 4) / (len(rows) + 1)
+                want = min(COHORT_PAGE, math.ceil(need))
+            page = self._get(
                 url=f"{self._base_url}/samples/search",
                 params={
                     **filters,
@@ -902,8 +1082,9 @@ class SeqoutAPIClient(ShortNames):
                 },
                 response_model=CohortResponse,
             )
-            rows.extend(page.samples)
-            # A stale next_offset would page forever.
+            fetched += len(page.samples)
+            rows.extend(filter(keep, page.samples) if keep else page.samples)
+            # A stale next_offset pages forever.
             if not page.samples or page.next_offset is None:
                 break
             if limit is not None and len(rows) >= limit:
@@ -911,7 +1092,7 @@ class SeqoutAPIClient(ShortNames):
             offset = page.next_offset
 
         if limit is not None:
-            rows = rows[:limit]  # defend against a server that overshoots
+            rows = rows[:limit]  # the server or the page filter can overshoot
         return Cohort(
             rows,
             total=page.total if page else len(rows),
@@ -923,20 +1104,24 @@ class SeqoutAPIClient(ShortNames):
         accession: str,
         limit: int | None = None,
         offset: int = 0,
+        *,
+        all_rows: bool = False,
     ) -> SingleCellSamples:
         """
         Per-sample matrix dimensions and read-derived calls for a study.
 
-        `cells` counts matrix columns; unfiltered 10x matrices count barcodes,
-        so sums overcount. `has_*_reads` is None when unscreened and False when
-        screened with no gated hit. Missing Pentimento records return empty.
+        `cells` counts matrix columns. Unfiltered 10x matrices count barcodes,
+        so sums overcount. `flags` is None when unscreened and `[]` when
+        screened with no gated hit. Set `all_rows=True` to include full
+        microbial provenance (including background and low-breadth detections)
+        on each sample's `detections` list. Missing Pentimento records return
+        empty.
         """
         path = f"{self._base_url}/project/{accession.strip().upper()}/single-cell"
 
         def page(want: int, at: int) -> SingleCellResponse | None:
-            return self._get_or_none(
-                path, SingleCellResponse, {"limit": want, "offset": at}
-            )
+            params = {"limit": want, "offset": at, "all_rows": all_rows or None}
+            return self._get_or_none(path, SingleCellResponse, params)
 
         want = PENTIMENTO_PAGE if limit is None else min(limit, PENTIMENTO_PAGE)
         first = page(want, offset)
@@ -951,14 +1136,14 @@ class SeqoutAPIClient(ShortNames):
                 more = page(
                     min(PENTIMENTO_PAGE, wanted - len(rows)), offset + len(rows)
                 )
-                # A stale total would page forever.
+                # A stale total pages forever.
                 if more is None or not more.samples:
                     break
                 rows.extend(more.samples)
 
         return SingleCellSamples(
             rows,
-            # longread_chemistry is None past the first page; only offset 0 computes it
+            # longread_chemistry is None past the first page: only offset 0 computes it
             study=SingleCellStudy.model_validate(first.model_dump()),
             n_samples_total=total,
         )
@@ -981,14 +1166,14 @@ class SeqoutAPIClient(ShortNames):
         organisms require `include_background`. Detections include gated and
         ungated organisms. Empty with `measurable` False means unscreened.
         """
-        res = self._sender(
+        res = self._get(
             url=f"{self._base_url}/sample/{accession.strip().upper()}/microbes",
             params={
                 "kind": kind,
                 "min_breadth": min_breadth,
                 "min_kmer_mass": min_kmer_mass,
                 "validated_only": validated_only,
-                "include_background": include_background,
+                "exclude_background": not include_background,
                 "limit": limit,
             },
             response_model=MicrobesResponse,
@@ -1011,7 +1196,7 @@ class SeqoutAPIClient(ShortNames):
 
     def fetch_longread_summary(self) -> LongreadSummary:
         """Corpus-wide totals for studies with a PacBio or Oxford Nanopore run."""
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/longread/summary",
             response_model=LongreadSummary,
         )
@@ -1040,7 +1225,8 @@ class SeqoutAPIClient(ShortNames):
         has_sra: bool | None = None,
         long_read_only: bool | None = None,
         has_exact_chemistry: bool | None = None,
-        single_cell: bool | None = None,
+        is_single_cell: bool | None = None,
+        q: str | None = None,
         sort: str = "n_experiments",
         order: str = "desc",
         limit: int | None = None,
@@ -1051,9 +1237,10 @@ class SeqoutAPIClient(ShortNames):
 
         A study mirrored in more than one archive counts once. `long_read_only`
         filters to studies with no other platform (None rows have no experiment
-        rows to judge by). `single_cell` keeps only studies also flagged
-        single-cell (`is_single_cell`); the server has no such parameter, so
-        this filters locally.
+        rows to judge by). `is_single_cell` keeps only studies with (or
+        without) the single-cell flag. The server has no such parameter, so
+        this filters locally. `q` matches title or study_accession
+        (case-insensitive substring).
         """
         params = {
             "technology": technology,
@@ -1069,12 +1256,13 @@ class SeqoutAPIClient(ShortNames):
             "has_sra": has_sra,
             "long_read_only": long_read_only,
             "has_exact_chemistry": has_exact_chemistry,
+            "q": q,
             "sort": sort,
             "order": order,
         }
         keep = None
-        if single_cell is not None:
-            keep = lambda r: r.is_single_cell is single_cell  # noqa: E731
+        if is_single_cell is not None:
+            keep = lambda r: r.is_single_cell is is_single_cell  # noqa: E731
         rows, total = self._walk_pages(
             f"{self._base_url}/longread/projects",
             params,
@@ -1091,7 +1279,7 @@ class SeqoutAPIClient(ShortNames):
 
         Independent of single-cell status. `[]` means no long-read runs.
         """
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/project/{accession.strip().upper()}/longread-chemistry",
             response_model=LongreadChemistryResponse,
         ).runs
@@ -1100,18 +1288,19 @@ class SeqoutAPIClient(ShortNames):
         """
         Corpus-wide totals for studies submitted from one country.
 
-        `code` is an ISO-3166-1 alpha-2 code (e.g. "US", "IN"), case-folded to
-        upper. A malformed code raises `requests.HTTPError` with a 404; a
-        well-formed code the server has no stats for raises one with a 503.
+        `code` can be an ISO-3166-1 alpha-2 code ("US", "IN"), an alpha-3 code
+        ("USA", "IND"), or a country name ("India", "United States"). A code
+        the server does not recognize raises `requests.HTTPError` with a 404.
         """
-        return self._sender(
-            url=f"{self._base_url}/country/{code.strip().upper()}/summary",
+        iso2 = _normalize_country_alpha2(code)
+        return self._get(
+            url=f"{self._base_url}/country/{iso2}/summary",
             response_model=CountrySummary,
         )
 
     def fetch_country_facets(self, code: str) -> dict[str, list[CountryFacetValue]]:
         """Study counts per organism, assay, archive, year and single-cell status."""
-        return self._facets(f"/country/{code.strip().upper()}/facets")
+        return self._facets(f"/country/{_normalize_country_alpha2(code)}/facets")
 
     def fetch_country_projects(
         self,
@@ -1132,10 +1321,11 @@ class SeqoutAPIClient(ShortNames):
         """
         Studies submitted from one country.
 
-        Filter values come from `fetch_country_facets`. `q` matches title or
-        study_accession (case-insensitive substring). `limit=None` (the
-        default) walks every page; pass a `limit` for a large country such
-        as "US".
+        `code` accepts an ISO-3166-1 alpha-2 code ("IN"), alpha-3 code ("IND"),
+        or country name ("India"). Filter values come from
+        `fetch_country_facets`. `q` matches title or study_accession
+        (case-insensitive substring). `limit=None` (the default) walks every
+        page. Pass a `limit` for a large country such as "US".
         """
         params = {
             "organism": organism,
@@ -1149,7 +1339,7 @@ class SeqoutAPIClient(ShortNames):
             "order": order,
         }
         rows, total = self._walk_pages(
-            url=f"{self._base_url}/country/{code.strip().upper()}/projects",
+            url=f"{self._base_url}/country/{_normalize_country_alpha2(code)}/projects",
             params=params,
             response_model=CountryProjectsResponse,
             limit=limit,
@@ -1162,11 +1352,11 @@ class SeqoutAPIClient(ShortNames):
         Corpus-wide totals for studies with single-cell evidence.
 
         Matrix or read-derived evidence, or a declared single-cell
-        classification; the population `fetch_singlecell_projects` lists.
+        classification: the population `fetch_singlecell_projects` lists.
         `cells` excludes studies whose only matrix is unfiltered (raw 10x
         barcodes, not real cells).
         """
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/single-cell/summary",
             response_model=SingleCellSummary,
         )
@@ -1200,7 +1390,7 @@ class SeqoutAPIClient(ShortNames):
         """
         Studies with matrix or read-derived single-cell evidence, corpus-wide.
 
-        Filter values come from `fetch_singlecell_facets`; `year` is the
+        Filter values come from `fetch_singlecell_facets`. `year` is the
         publication year. `q` matches title or study_accession
         (case-insensitive substring). `limit=None` (the default) walks every
         page.
@@ -1234,7 +1424,7 @@ class SeqoutAPIClient(ShortNames):
 
     def fetch_perturbation_summary(self) -> PerturbationSummary:
         """Corpus-wide totals for single-cell studies with perturbation evidence."""
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/perturbation/summary",
             response_model=PerturbationSummary,
         )
@@ -1278,8 +1468,8 @@ class SeqoutAPIClient(ShortNames):
         """
         Single-cell studies with genetic or chemical perturbation evidence.
 
-        Detection is rule-based; `confidence` is `"high"`, `"medium"` or
-        `"low"`. Use `min_confidence="medium"` for studies to rely on;
+        Detection is rule-based. `confidence` is `"high"`, `"medium"` or
+        `"low"`. Use `min_confidence="medium"` for studies to rely on.
         `confidence` matches one tier exactly. Filter values come from
         `fetch_perturbation_facets`. `limit=None` (the default) walks every
         page.
@@ -1317,7 +1507,7 @@ class SeqoutAPIClient(ShortNames):
 
     def fetch_spatial_summary(self) -> SpatialSummary:
         """Corpus-wide totals for studies flagged spatial transcriptomics."""
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/spatial/summary",
             response_model=SpatialSummary,
         )
@@ -1360,7 +1550,7 @@ class SeqoutAPIClient(ShortNames):
         Xenium, MERFISH, ...). A row's platform is often null, and a named one
         is a text mention, not proof the study ran it. `resolution` is
         "single-cell", "spot" or "roi" (GeoMx DSP). `technology` is "imaging",
-        "sequencing" or "hybrid" (GeoMx DSP); a separate column from
+        "sequencing" or "hybrid" (GeoMx DSP). It is a separate column from
         `resolution`, though the two match one-to-one today. `limit=None`
         (the default) walks every page.
         """
@@ -1406,7 +1596,7 @@ class SeqoutAPIClient(ShortNames):
         """
         seg, is_curated = _disease_segment(collection)
         model = DiseaseSummary if is_curated else OntologyTermSummary
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/disease/{seg}/summary",
             response_model=model,
         )
@@ -1436,6 +1626,8 @@ class SeqoutAPIClient(ShortNames):
         organism: str | None = None,
         assay_l1: str | None = None,
         source: str | None = None,
+        journal: str | None = None,
+        country: str | None = None,
         is_single_cell: bool | None = None,
         is_long_read: bool | None = None,
         has_fastq: bool | None = None,
@@ -1448,17 +1640,18 @@ class SeqoutAPIClient(ShortNames):
         offset: int = 0,
     ) -> DiseaseProjects | DiseaseTermProjects:
         """
-        Studies with a sample in a disease collection, or matching a MONDO term.
+        Studies with a sample in a disease collection, or that match a MONDO term.
 
         `category`/`specialty`/`group`/`nord_type`/`ancestry`/`inheritance`/
         `disease`/`assay_category` apply only to a curated `collection`
-        (`"rare"` or `"nord"`) and `assay_l1`/`source`/`is_single_cell`/
-        `is_long_read` only to a free-text term; passing one that does not
-        apply to `collection` is rejected server-side with a 400 naming what
-        does apply. `scope` (`"human_primary"`, `"patient_derived_model"`,
-        `"cell_line"`, `"all"`) applies only to a curated collection.
-        `sort=None` (the default) uses the server's default for each mode
-        ("cells" curated, "pub_date" term). `limit=None` walks every page.
+        (`"rare"` or `"nord"`) and `assay_l1`/`source`/`journal`/`country`/
+        `is_single_cell`/`is_long_read` only to a free-text term. One
+        that does not apply to `collection` is rejected server-side with a 400
+        that names what does apply. `scope` (`"human_primary"`,
+        `"patient_derived_model"`, `"cell_line"`, `"all"`) applies only to a
+        curated collection. `sort=None` (the default) uses the server's default
+        for each mode ("cells" curated, "pub_date" term). `limit=None` walks
+        every page.
 
         A curated collection pages by `offset`. A free-text term pages by
         keyset: each page's `next_cursor` becomes the next request's
@@ -1483,12 +1676,14 @@ class SeqoutAPIClient(ShortNames):
             "organism": organism,
             "assay_l1": assay_l1,
             "source": source,
+            "journal": journal,
+            "country": country,
             "is_single_cell": is_single_cell,
             "is_long_read": is_long_read,
             "has_fastq": has_fastq,
             "has_sra": has_sra,
             "q": q,
-            "scope": scope,
+            "scope": scope if is_curated else None,
             "sort": sort,
             "order": order,
         }
@@ -1507,7 +1702,7 @@ class SeqoutAPIClient(ShortNames):
 
     def fetch_disease_aliases(self, q: str, limit: int = 20) -> DiseaseAliasResults:
         """Resolve a GARD or NORD disease name to its MONDO ids."""
-        page = self._sender(
+        page = self._get(
             url=f"{self._base_url}/disease/aliases",
             params={"q": q, "limit": limit},
             response_model=DiseaseAliasResponse,
@@ -1523,7 +1718,7 @@ class SeqoutAPIClient(ShortNames):
         `term` is always resolved against UBERON. An unresolvable term raises
         `requests.HTTPError` with a 404.
         """
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/tissue/{_term_segment(term)}/summary",
             response_model=OntologyTermSummary,
         )
@@ -1539,6 +1734,8 @@ class SeqoutAPIClient(ShortNames):
         organism: str | None = None,
         assay_l1: str | None = None,
         source: str | None = None,
+        journal: str | None = None,
+        country: str | None = None,
         has_fastq: bool | None = None,
         has_sra: bool | None = None,
         is_single_cell: bool | None = None,
@@ -1549,7 +1746,7 @@ class SeqoutAPIClient(ShortNames):
         limit: int | None = None,
     ) -> TissueProjects:
         """
-        Studies with a sample in a tissue matching `term`.
+        Studies with a sample in a tissue that matches `term`.
 
         Filter values come from `fetch_tissue_facets`. `q` matches title or
         study_accession (case-insensitive substring). `limit=None` walks
@@ -1563,6 +1760,8 @@ class SeqoutAPIClient(ShortNames):
             "organism": organism,
             "assay_l1": assay_l1,
             "source": source,
+            "journal": journal,
+            "country": country,
             "has_fastq": has_fastq,
             "has_sra": has_sra,
             "is_single_cell": is_single_cell,
@@ -1581,24 +1780,24 @@ class SeqoutAPIClient(ShortNames):
         return TissueProjects(rows, total=total)
 
     def _facets(self, path: str) -> dict[str, list[FacetValue]]:
-        """GET a collection's `/facets`; every collection shares one shape."""
-        return self._sender(url=f"{self._base_url}{path}", response_model=Facets).root
+        """GET a collection's `/facets`. Every collection shares one shape."""
+        return self._get(url=f"{self._base_url}{path}", response_model=Facets).root
 
     def _get_or_none(
         self, url: str, response_model: type[T], params: dict | None = None
     ) -> T | None:
-        """GET url; None when the server answers 404."""
+        """GET url, or None when the server answers 404."""
         try:
-            return self._sender(url=url, params=params, response_model=response_model)
+            return self._get(url=url, params=params, response_model=response_model)
         except requests.HTTPError as exc:
             if exc.response is not None and exc.response.status_code == _NOT_FOUND:
                 return None
             raise
 
     def fetch_search_suggest(self, query: str) -> SearchSuggestions:
-        """Suggest spelling corrections for a query; empty when it needs none."""
+        """Suggest spelling corrections for a query. Empty when it needs none."""
         q = SearchParams(q=query).q
-        res = self._sender(
+        res = self._get(
             url=f"{self._base_url}/search/suggest",
             params={"q": q},
             response_model=SearchSuggestResponse,
@@ -1616,7 +1815,7 @@ class SeqoutAPIClient(ShortNames):
         """
         Count a search's full match set by facet.
 
-        Values order by `score`, the summed match rank; it is 0 without a
+        Values order by `score`, the summed match rank, which is 0 without a
         query. Filters narrow the set counted: see `FACET_FILTERS`.
 
         Returns:
@@ -1627,13 +1826,12 @@ class SeqoutAPIClient(ShortNames):
         checked = SearchParams(q=query, exclude_ontology=exclude_ontology)
         params: dict[str, Any] = {
             "q": checked.q,
-            **{k: v for k, v in filters.items() if v is not None},
+            **filters,
+            "structured": structured or None,
         }
-        if structured:
-            params["structured"] = "true"
         if checked.exclude_ontology:
             params["exclude_ontology"] = list(dict.fromkeys(checked.exclude_ontology))
-        res = self._sender(
+        res = self._get(
             url=f"{self._base_url}/search/facets",
             params=params,
             response_model=SearchFacetsResponse,
@@ -1646,7 +1844,7 @@ class SeqoutAPIClient(ShortNames):
         return SearchFacetCounts(rows, total=res.total, max_rank=res.max_rank)
 
     def _filter_values(self, path: str, **params: Any) -> FilterValues:
-        res = self._sender(
+        res = self._get(
             url=f"{self._base_url}{path}",
             params=params or None,
             response_model=FilterValuesResponse,
@@ -1662,18 +1860,18 @@ class SeqoutAPIClient(ShortNames):
         return self._filter_values("/filters/instrument-models")
 
     def fetch_journals(self, limit: int = 500) -> FilterValues:
-        """Values `journal` accepts, most records first; `limit` is 1 to 5000."""
+        """Values `journal` accepts, most records first. `limit` is 1 to 5000."""
         return self._filter_values("/filters/journals", limit=_check_limit(limit))
 
     def fetch_centers(self, limit: int = 500) -> FilterValues:
-        """List submitting centers, most records first; `limit` is 1 to 5000."""
+        """List submitting centers, most records first. `limit` is 1 to 5000."""
         return self._filter_values("/filters/centers", limit=_check_limit(limit))
 
     def fetch_organisms(self, *, common_names: bool = False) -> Organisms:
-        """Every organism recorded across archives; optionally its common name."""
-        res = self._sender(
+        """Every organism across archives, optionally with its common name."""
+        res = self._get(
             url=f"{self._base_url}/organisms",
-            params={"common_names": "true" if common_names else "false"},
+            params={"common_names": common_names},
             response_model=OrganismsResponse,
         )
         rows = [
@@ -1687,9 +1885,9 @@ class SeqoutAPIClient(ShortNames):
         Assay values at both levels, with study counts.
 
         `level` is `assay_l1` or `assay_l2`. `country` scopes the counts to
-        one country, by name; None counts over every archive.
+        one country, by name. None counts over every archive.
         """
-        res = self._sender(
+        res = self._get(
             url=f"{self._base_url}/stats/global-contribution-filters",
             params={"country": country},
             response_model=AssayFiltersResponse,
@@ -1707,7 +1905,7 @@ class SeqoutAPIClient(ShortNames):
 
     def fetch_platforms(self) -> PlatformCounts:
         """Sequencing platforms, with record counts per archive."""
-        res = self._sender(
+        res = self._get(
             url=f"{self._base_url}/platforms",
             response_model=PlatformsResponse,
         )
@@ -1732,7 +1930,7 @@ class SeqoutAPIClient(ShortNames):
         Args:
             min_evidence: Minimum independent measurements, 1 to 3.
             data: What the study must carry.
-            limit: Maximum studies; None reads all, in pages of up to 1000.
+            limit: Maximum studies. None reads all, in pages of up to 1000.
             offset: Number of studies to skip, before local filtering.
 
         """
@@ -1754,7 +1952,7 @@ class SeqoutAPIClient(ShortNames):
                 SingleCellStudiesResponse,
                 {
                     "min_evidence": min_evidence,
-                    "require_matrix": "true" if require_matrix else "false",
+                    "require_matrix": require_matrix,
                     "limit": page_size,
                     "offset": offset + seen,
                 },
@@ -1798,12 +1996,245 @@ class SeqoutAPIClient(ShortNames):
         return SingleCellStatusResult([] if res is None else [res])
 
     def fetch_single_cell_summary(self, accession: str) -> SingleCellStudySummaryResult:
-        """Study-level single-cell rollup; empty when not in the Pentimento."""
+        """Study-level single-cell rollup, empty when not in the Pentimento."""
         res = self._get_or_none(
             f"{self._base_url}/project/{accession.strip().upper()}/single-cell/summary",
             SingleCellStudySummary,
         )
         return SingleCellStudySummaryResult([] if res is None else [res])
+
+    def fetch_similar(self, accession: str, limit: int = 10) -> SimilarStudies:
+        """
+        Find studies closest to `accession` in embedding space.
+
+        Supports GEO series (`GSE*`) and SRA-family studies (`SRP*`, `ERP*`,
+        `DRP*`). Returns an empty container when the study has no precomputed
+        neighbors. `limit` is 1 to 100.
+        """
+        acc = accession.strip().upper()
+        res = self._get_or_none(
+            f"{self._base_url}/project/{acc}/similar",
+            SimilarStudiesResponse,
+            {"limit": _check_limit(limit, SIMILAR_LIMIT_MAX)},
+        )
+        return SimilarStudies([] if res is None else res.similar, accession=acc)
+
+    def convert_accessions(
+        self,
+        accessions: str | Iterable[str],
+        db: str | None = None,
+    ) -> ConvertedAccessions:
+        """
+        Resolve and cross-reference accessions across archives in batches.
+
+        Accepts a single accession or any iterable of accessions (GEO, SRA,
+        ENA, DDBJ, ArrayExpress, GSA, BioProject, BioSample, or run IDs) and
+        posts them to `/convert` in chunks of 200. Each row reports whether
+        the accession is valid and indexed (`exists`), its parent `project`,
+        linked accessions grouped by archive (`related`), PMID-inferred links
+        (`inferred`), and `targets` when `db` is given.
+
+        Args:
+            accessions: One accession string or an iterable of accessions.
+            db: Optional target archive (`"geo"`, `"sra"`, `"ena"`, `"dra"`,
+                `"arrayexpress"`, `"gsa"`, `"gea"`, `"bioproject"`).
+
+        """
+        items = (
+            [accessions]
+            if isinstance(accessions, str)
+            else [str(a) for a in accessions]
+        )
+        if not items:
+            return ConvertedAccessions([])
+        if db is not None:
+            db = db.strip().lower()
+            if db not in _CONVERT_DBS:
+                msg = (
+                    f"db must be one of {', '.join(sorted(_CONVERT_DBS))}, not {db!r}."
+                )
+                raise ValueError(msg)
+
+        rows: list[ConvertedAccession] = []
+        for i in range(0, len(items), CONVERT_BATCH):
+            chunk = items[i : i + CONVERT_BATCH]
+            payload: dict[str, Any] = {"accessions": chunk}
+            if db is not None:
+                payload["db"] = db
+            res = self._poster(
+                url=f"{self._base_url}/convert",
+                json=payload,
+                response_model=ConvertAccessionsResponse,
+            )
+            rows.extend(res.results)
+        return ConvertedAccessions(rows)
+
+    def fetch_tissue_microbes(
+        self,
+        *,
+        cohort: Literal["human", "mouse", "all"] | None = None,
+        tissue: str | None = None,
+        organism: str | None = None,
+        exclude_background: bool = False,
+    ) -> TissueMicrobeRates:
+        """
+        Microbial detection rates per (cohort, tissue, organism) from Pentimento.
+
+        Cells require at least 2 contributing studies and a tissue with at least
+        200 screened samples (`quant_status = 'ok'`). Use `cohort="human"` or
+        `"mouse"` for primary tissue samples (excluding cell lines, xenografts,
+        organoids, reference RNA and TCR/BCR libraries), or `"all"` for every
+        tissue-annotated sample.
+
+        Args:
+            cohort: Optional cohort filter (`"human"`, `"mouse"`, or `"all"`).
+            tissue: Optional case-insensitive substring filter on tissue name.
+            organism: Optional case-insensitive substring filter on microbe name.
+            exclude_background: Drop reagent/skin background organisms.
+
+        """
+        if cohort is not None and cohort not in _MICROBE_COHORTS:
+            msg = f"cohort must be one of 'human', 'mouse', 'all', not {cohort!r}."
+            raise ValueError(msg)
+        res = self._get(
+            url=f"{self._base_url}/stats/tissue-microbes",
+            response_model=TissueMicrobesResponse,
+        )
+        cells = res.cells
+        tissues = res.tissues
+        if cohort is not None:
+            cells = [c for c in cells if c.cohort == cohort]
+            tissues = [t for t in tissues if t.cohort == cohort]
+        if tissue is not None:
+            needle = tissue.strip().lower()
+            cells = [c for c in cells if needle in (c.tissue or "").lower()]
+            tissues = [t for t in tissues if needle in (t.tissue or "").lower()]
+        if organism is not None:
+            needle = organism.strip().lower()
+            cells = [c for c in cells if needle in (c.organism or "").lower()]
+        if exclude_background:
+            cells = [c for c in cells if c.is_background is not True]
+        return TissueMicrobeRates(
+            cells,
+            tissues=tissues,
+            min_studies=res.min_studies,
+            min_screened=res.min_screened,
+        )
+
+    def fetch_sample_values(
+        self, column: str | None = None, limit: int = 50
+    ) -> EnrichedColumns | FilterValues:
+        """
+        Discover harmonised sample columns and their top values for `sample_search()`.
+
+        With `column=None`, lists all 17 harmonised sample columns with filled
+        and distinct counts. With a column name (e.g. `"assay_category"`,
+        `"tissue"`, `"sample_type"`), returns up to 100 top values and sample
+        counts for that column.
+        """
+        if column is None:
+            res = self._get(
+                url=f"{self._base_url}/stats/enriched",
+                response_model=EnrichedStatsResponse,
+            )
+            return EnrichedColumns(
+                res.columns,
+                enriched_projects=res.enriched_projects,
+                enriched_samples=res.enriched_samples,
+            )
+        col = column.strip().lower()
+        check_names([col], ENRICHED_COLUMNS, "sample column", "sq.list_sample_values()")
+        res = self._get(
+            url=f"{self._base_url}/stats/enriched/{col}",
+            params={"limit": _check_limit(limit, ENRICHED_LIMIT_MAX)},
+            response_model=EnrichedColumnValuesResponse,
+        )
+        return FilterValues(res.values, total=len(res.values))
+
+    def fetch_last_updated(self, db: str | None = None) -> LastUpdated:
+        """
+        Latest indexed release timestamps per archive and backend version.
+
+        Pass `db` (e.g. `"geo"`, `"sra"`, `"ena"`, `"arrayexpress"`, `"gsa"`,
+        `"dra"`, `"gea"`) to query one archive, or omit it for all archives.
+        """
+        params = {"db": db.strip().lower()} if db is not None else None
+        res = self._get(
+            url=f"{self._base_url}/stats/last-updated",
+            params=params,
+            response_model=LastUpdatedResponse,
+        )
+        by_source = (
+            dict(res.by_source)
+            if res.by_source is not None
+            else ({res.db: res.last_updated} if res.db else {})
+        )
+        rows = [
+            LastUpdatedSource(source=src, last_updated=ts)
+            for src, ts in by_source.items()
+        ]
+        return LastUpdated(
+            rows,
+            last_updated=res.last_updated,
+            server_version=res.server_version,
+        )
+
+    def fetch_search_investigators(
+        self,
+        query: str,
+        *,
+        db: str | None = None,
+        structured: bool = False,
+        country: str | None = None,
+        senior_only: bool = True,
+        limit: int = 20,
+        **filters: Any,
+    ) -> SearchInvestigators:
+        """
+        Rank investigators (PIs or all authors) who publish studies on a topic.
+
+        Args:
+            query: Search text (supports the same boolean syntax as `search()`).
+            db: Optional archive filter (`"geo"`, `"sra"`, etc.).
+            structured: Parse `query` as an exact boolean query.
+            country: Optional normalized country name filter.
+            senior_only: Count senior (last) authors only. False counts all authors.
+            limit: Maximum investigators returned, 1 to 200.
+            **filters: Optional search filters (`organism`, `library_strategy`,
+                `library_source`, `instrument_model`, `platform`, `journal`,
+                `year_from`, `year_to`).
+
+        """
+        filters = {k: v for k, v in filters.items() if v is not None}
+        check_names(
+            filters,
+            _INVESTIGATOR_FILTERS,
+            "investigator filter",
+            "help(sq.search_investigators)",
+        )
+        checked = SearchParams(q=query, db=db)
+        params: dict[str, Any] = {
+            "q": checked.q,
+            "senior_only": senior_only,
+            "limit": _check_limit(limit, INVESTIGATOR_LIMIT_MAX),
+            **filters,
+            "db": checked.db,
+            "structured": structured or None,
+            "country": country,
+        }
+        res = self._get(
+            url=f"{self._base_url}/search/investigators",
+            params=params,
+            response_model=SearchInvestigatorsResponse,
+        )
+        return SearchInvestigators(
+            res.investigators,
+            total=res.total,
+            matched_projects=res.matched_projects,
+            scoped_projects=res.scoped_projects,
+            covered_projects=res.covered_projects,
+            senior_only=res.senior_only,
+        )
 
     def tables(self) -> pd.DataFrame:
         """Raise because the table listing describes the Parquet dump."""
@@ -1816,7 +2247,7 @@ class SeqoutAPIClient(ShortNames):
         Requester-pays BAMs are listed in `BamFiles.requester_pays` because
         anonymous clients cannot fetch them.
         """
-        return self._sender(
+        return self._get(
             url=f"{self._base_url}/project/{accession}/bams",
             response_model=BamsResponse,
         ).to_files()
@@ -1824,7 +2255,7 @@ class SeqoutAPIClient(ShortNames):
     def download_bams(
         self,
         accession: str,
-        out_dir: Path,
+        out_dir: Path | str,
         *,
         num_workers: int | None = None,
         chunk_size: int = DEFAULT_DOWNLOAD_CHUNK_SIZE,
@@ -1837,6 +2268,7 @@ class SeqoutAPIClient(ShortNames):
         are prefixed with run accession. Experiment and run accessions narrow
         the study list.
         """
+        out_dir = Path(out_dir)
         bams = self.get(accession).bams
         if not bams.root:
             logger.warning("%s has no submitted alignment files", accession)
@@ -1889,7 +2321,7 @@ class SeqoutAPIClient(ShortNames):
         empty string.
         """
         try:
-            return self._sender(
+            return self._get(
                 url=f"{self._base_url}/project/{accession}/cite",
                 params={"type": type, "format": "bibtex"},
             )
@@ -1909,7 +2341,7 @@ class SeqoutAPIClient(ShortNames):
         Look one term up in the ontology graph used for search expansion.
 
         Returns source identifiers, synonyms, and direct children. Missing terms
-        return None. `max_hops` bounds synonyms; children are direct.
+        return None. `max_hops` bounds synonyms. Children are direct.
 
         Args:
             term: The word or phrase to look up. Case does not matter.
@@ -1923,6 +2355,123 @@ class SeqoutAPIClient(ShortNames):
             {"term": term, "max_hops": max_hops, "children": children},
         )
 
+    def ontology_descendants(
+        self, term: str, depth: int = 4, *, ontology: str | None = None
+    ) -> list[str]:
+        """
+        List the identifiers of a term and of the terms below it.
+
+        Walks the hierarchy down from `term` and makes one request for each
+        term that has children.
+
+        Args:
+            term: The name of the term to start from.
+            depth: How many levels to walk down.
+            ontology: Keep the identifiers of one source, e.g. "CL". A child
+                with no identifier from it is not followed.
+
+        """
+        top = self.fetch_ontology_term(term, 1)
+        if top is None:
+            return []
+        ids, seen, kids = list(top.xrefs), {term}, top.children or []
+        for level in range(depth):
+            kids = [k for k in kids if k.name not in seen and ids_in(k.xrefs, ontology)]
+            ids += [x for k in kids for x in k.xrefs]
+            seen |= {k.name for k in kids}
+            parents = dict.fromkeys(k.name for k in kids if k.has_children)
+            if not parents or level == depth - 1:
+                break
+            below = (self.fetch_ontology_term(name, 1) for name in parents)
+            kids = [k for t in below if t is not None for k in t.children or []]
+        return list(dict.fromkeys(ids_in(ids, ontology)))
+
+    def search_ontology(
+        self, query: str, *, ontology: str | None = None, limit: int = 20
+    ) -> list[OntologyHit]:
+        """
+        Find ontology terms whose names resemble a query, typos allowed.
+
+        Every word of the query has to be in the name, give or take a letter
+        or two. Best match first.
+
+        Args:
+            query: The name to look for.
+            ontology: Keep only terms with an identifier from this source,
+                e.g. "CL" for cell types. Default keeps all sources.
+            limit: The most terms to return, 1 to 100.
+
+        """
+        ontology = check_ontology(ontology)
+        params: dict[str, Any] = {"q": query[:MAX_LENGTH], "limit": limit}
+        if ontology:
+            # an older server ignores the filter, so the client applies it here also
+            params["ontology"] = ontology
+        found = self._get(
+            url=f"{self._base_url}/ontology/search",
+            response_model=OntologySearchResult,
+            params=params,
+        )
+        return [t for t in found.terms if ids_in(t.xrefs, ontology)]
+
+    def match_ontology(
+        self,
+        labels: Iterable[object],
+        *,
+        ontology: str | None = None,
+        min_score: float = 0.7,
+        num_workers: int | None = None,
+    ) -> pd.DataFrame:
+        """
+        Match free-text labels to ontology terms, abbreviations and all.
+
+        A label is tried as typed, then rewritten towards the ontology's
+        wording ("CD14 Mono" to "cd14 monocyte"), then searched for by name.
+        The first step that finds a term in `ontology` wins. Labels that are
+        not cell types ("Doublet", "Unknown") stay unmatched.
+
+        Args:
+            labels: The labels. Repeats and missing values are dropped.
+            ontology: The source to match in, e.g. "CL". Default takes a term
+                from any source, which lets a gene symbol claim a label.
+            min_score: Least word overlap, 0 to 1, for a name-search match.
+            num_workers: Threads for the lookups. The API allows 100 requests
+                a minute, so more than a few only wait.
+
+        Returns:
+            One row per distinct label: `label`, `query` (the rewritten
+            label), `id`, `name` (the term as the graph spells it), `match`
+            and `score`. `match` is "exact", "normalised", "fuzzy" (found by
+            name search), "partial" (found once words the ontology has no
+            term for, such as marker genes, were set aside) or missing.
+
+        """
+        ontology = check_ontology(ontology)
+        distinct = list(
+            dict.fromkeys(
+                str(v).strip() for v in labels if not pd.isna(v) and str(v).strip()
+            )
+        )
+
+        # "B cells" and "12_B cells" normalise alike and share their lookups
+        @functools.cache
+        def term(text: str) -> OntologyTerm | None:
+            return self.fetch_ontology_term(text, 1, children=False)
+
+        @functools.cache
+        def search(text: str) -> list[dict[str, Any]]:
+            hits = self.search_ontology(text, ontology=ontology, limit=100)
+            return [h.model_dump() for h in hits]
+
+        def one(label: str) -> dict[str, Any]:
+            return _match_label(label, ontology, min_score, term, search)
+
+        with ThreadPoolExecutor(max_workers=num_workers or 4) as pool:
+            rows = list(pool.map(one, distinct))
+        return pd.DataFrame(
+            rows, columns=["label", "query", "id", "name", "match", "score"]
+        )
+
     def map_to_ontology(
         self,
         df: pd.DataFrame,
@@ -1931,7 +2480,9 @@ class SeqoutAPIClient(ShortNames):
         ontology: str | None = None,
         use_synonyms: bool = False,
         max_hops: int = 1,
+        min_score: float = 0.7,
         num_workers: int | None = None,
+        fuzzy: bool = False,
     ) -> pd.DataFrame:
         """
         Add ontology identifier columns for free-text labels.
@@ -1940,6 +2491,13 @@ class SeqoutAPIClient(ShortNames):
         Unknown labels and empty cells become NA. `use_synonyms=True` borrows
         identifiers only when the label has none, which can change specificity.
 
+        `fuzzy=True` matches with `match_ontology()` instead of an exact
+        lookup, so "CD14 Mono" finds its term, and adds
+        `<column>_ontology_name` and `<column>_ontology_match` ("exact",
+        "normalised", "fuzzy", "partial") beside the identifier. Read the rows
+        that are not "exact": the nearest name is not always the right cell.
+        It cannot be combined with `use_synonyms`.
+
         Args:
             df: The frame to copy and annotate.
             columns: One column name, or several.
@@ -1947,7 +2505,9 @@ class SeqoutAPIClient(ShortNames):
                 "UBERON". Default keeps all sources.
             use_synonyms: Let labels with no identifiers borrow from synonyms.
             max_hops: How far to walk synonym links, 1 to 4.
+            min_score: Least word overlap, 0 to 1, for fuzzy name-search matches.
             num_workers: Threads for the lookups. One request per distinct label.
+            fuzzy: Match with `match_ontology()` and add the term's name.
 
         """
         names = [columns] if isinstance(columns, str) else list(columns)
@@ -1955,9 +2515,38 @@ class SeqoutAPIClient(ShortNames):
         if missing:
             msg = f"{', '.join(missing)} not in the frame"
             raise KeyError(msg)
+        ontology = check_ontology(ontology)
+
+        if fuzzy:
+            if use_synonyms:
+                msg = "use_synonyms is not read when fuzzy=True"
+                raise ValueError(msg)
+            values = [v for c in names for v in df[c].dropna()]
+            hits = self.match_ontology(
+                values,
+                ontology=ontology,
+                min_score=min_score,
+                num_workers=num_workers,
+            ).set_index("label")
+            out = df.copy()
+            for c in names:
+                key = (
+                    df[c]
+                    .astype("object")
+                    .map(lambda v: v if pd.isna(v) else str(v).strip())
+                )
+                out[f"{c}_ontology_id"] = key.map(hits["id"])
+                out[f"{c}_ontology_name"] = key.map(hits["name"])
+                out[f"{c}_ontology_match"] = key.map(hits["match"])
+            return out
 
         labels = sorted(
-            {text for c in names for text in df[c].dropna().astype(str) if text.strip()}
+            {
+                text.strip()
+                for c in names
+                for text in df[c].dropna().astype(str)
+                if text.strip()
+            }
         )
         with ThreadPoolExecutor(max_workers=_normalize_num_workers(num_workers)) as p:
             found = dict(
@@ -1978,18 +2567,20 @@ class SeqoutAPIClient(ShortNames):
         out = df.copy()
         for c in names:
             out[f"{c}_ontology_id"] = (
-                df[c].astype("object").map(lambda v: ids.get(str(v)))
+                df[c]
+                .astype("object")
+                .map(lambda v: None if pd.isna(v) else ids.get(str(v).strip()))
             )
         return out
 
     def download_project_supplementary_data(
         self,
         metadata: ProjectMetadataResult,
-        out_dir: Path,
+        out_dir: Path | str,
         *,
         num_workers: int | None = None,
         chunk_size: int = DEFAULT_DOWNLOAD_CHUNK_SIZE,
-        with_pbar: bool = False,
+        with_pbar: bool = True,
     ) -> None:
         """
         Download a project's supplementary files into out_dir.
@@ -1997,14 +2588,15 @@ class SeqoutAPIClient(ShortNames):
         Args:
             metadata: The project record, from fetch_project_metadata.
             out_dir: Created if it does not exist.
-            num_workers: Parallel downloads. Defaults to the core count less two.
+            num_workers: Parallel downloads. Defaults to the core count less two,
+                at most 8: the archives throttle on connection count.
             chunk_size: Bytes per read from the socket.
-            with_pbar: Show a per-file progress bar.
+            with_pbar: Show overall download progress. False suppresses it.
 
         """
         self.download_files(
             [url for url, _ in metadata.supplementary_data],
-            out_dir,
+            Path(out_dir),
             num_workers=num_workers,
             chunk_size=chunk_size,
             with_pbar=with_pbar,
@@ -2013,22 +2605,35 @@ class SeqoutAPIClient(ShortNames):
     def download_files(
         self,
         urls: list[str],
-        out_dir: Path,
+        out_dir: Path | str,
         *,
         names: list[str] | None = None,
+        md5s: list[str | None] | None = None,
         num_workers: int | None = None,
         chunk_size: int = DEFAULT_DOWNLOAD_CHUNK_SIZE,
-        with_pbar: bool = False,
+        with_pbar: bool = True,
     ) -> None:
-        """Download a bare list of URLs into out_dir, as `names` when given."""
+        """
+        Download a bare list of URLs into out_dir, as `names` when given.
+
+        A file whose checksum is not the one in `md5s` is deleted and raises.
+        """
+        out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         url_to_dest = _url_destinations(urls, out_dir, names)
-        self._download_many(url_to_dest, num_workers, chunk_size, with_pbar=with_pbar)
+        self._download_many(
+            url_to_dest,
+            num_workers,
+            chunk_size,
+            with_pbar=with_pbar,
+            # keyed by URL: two spellings of one URL are one download
+            md5s=_md5_by_url(urls, md5s),
+        )
 
     def download_study_runs_data(
         self,
         runs: StudyRunsResults,
-        out_dir: Path,
+        out_dir: Path | str,
         mode: StudyRunDownloadMode | None = None,
         *,
         num_workers: int | None = None,
@@ -2049,9 +2654,10 @@ class SeqoutAPIClient(ShortNames):
             mode: Which copy to take: "fastq", "sra" (NCBI's full-quality copy)
                 or "sra_lite" (binned quality scores). None takes the first each
                 run offers, in that order.
-            num_workers: Parallel downloads. Defaults to the core count less two.
+            num_workers: Parallel downloads. Defaults to the core count less two,
+                at most 8: the archives throttle on connection count.
             chunk_size: Bytes per read from the socket.
-            with_pbar: Show a per-file progress bar.
+            with_pbar: Show overall download progress. False suppresses it.
 
         Raises:
             ValueError: If no run is served in `mode`, or `mode` is not one.
@@ -2060,8 +2666,9 @@ class SeqoutAPIClient(ShortNames):
         files = _run_files_to_fetch(runs, mode)
         self.download_files(
             [f.url for f in files],
-            out_dir,
+            Path(out_dir),
             names=[f.name for f in files],
+            md5s=[f.md5 for f in files],
             num_workers=num_workers,
             chunk_size=chunk_size,
             with_pbar=with_pbar,

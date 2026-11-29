@@ -1,4 +1,4 @@
-# Query parameter validation; the API silently ignores unknown ones.
+# Query parameter validation. The API silently ignores unknown ones.
 
 test_that("an unknown parameter is refused, not passed on", {
   expect_error(
@@ -58,4 +58,26 @@ test_that("a call with no .accepts is left alone", {
     }
   )
   expect_true(seqout:::.api_get(fake_con(backend = "api"), "/x")$ok)
+})
+
+test_that(".api_get writes a logical in lowercase and drops NA and NULL", {
+  url <- NULL
+  local_mocked_bindings(
+    .perform = function(req, path) {
+      url <<- req$url
+      NULL
+    }
+  )
+  seqout:::.api_get(
+    rest_con(), "/x",
+    has_fastq = TRUE, is_long_read = FALSE, has_sra = NA, q = NULL, limit = 5
+  )
+  expect_match(url, "has_fastq=true", fixed = TRUE)
+  expect_match(url, "is_long_read=false", fixed = TRUE)
+  expect_match(url, "limit=5", fixed = TRUE)
+  expect_no_match(url, "has_sra|[?&]q=")
+  expect_equal(
+    seqout:::.encode_query(list(a = TRUE, b = "TRUE", c = NA, d = 1L)),
+    list(a = "true", b = "TRUE", d = 1L)
+  )
 })

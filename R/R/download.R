@@ -24,6 +24,10 @@
 
   paths <- if (is.null(names)) .dest_paths(urls, dest_dir) else file.path(dest_dir, names)
   missing <- if (overwrite) rep(TRUE, length(urls)) else !file.exists(paths)
+  if (overwrite) {
+    # or the download resumes from the bytes of the old copy
+    unlink(.partial_paths(paths))
+  }
 
   if (any(missing)) {
     if (!quiet) {
@@ -34,9 +38,20 @@
   invisible(paths)
 }
 
-#' Map urls to destination paths, keeping the names distinct
+#' Every partial or state file a downloader can leave beside `paths`
+#' @noRd
+.partial_paths <- function(paths) {
+  if (length(paths) == 0L) {
+    return(character(0))
+  }
+  scratch <- paste0(".", .accelerators)
+  suffixes <- c(".part", rbind(scratch, paste0(scratch, .state_suffix)))
+  paste0(rep(paths, each = length(suffixes)), suffixes)
+}
+
+#' Map urls to destination paths and keep the names distinct
 #'
-#' Duplicate basenames take parent path segments, preventing false cache hits.
+#' Duplicate basenames take parent path segments, to prevent false cache hits.
 #' @noRd
 .dest_paths <- function(urls, dest_dir) {
   parts <- strsplit(sub("^[a-z]+://", "", urls), "/", fixed = TRUE)
@@ -55,24 +70,28 @@
   file.path(dest_dir, out)
 }
 
-#' Fetch URLs to paths, retrying ftp:// over HTTPS
+#' Fetch URLs to paths and retry ftp:// over HTTPS
 #'
-#' NCBI serves the same paths over both schemes; blocked FTP can still succeed.
+#' NCBI serves the same paths over both schemes. Blocked FTP can still succeed.
 #' @noRd
 .curl_download <- function(urls, paths, md5 = NULL, quiet = FALSE) {
   urls <- .with_scheme(urls)
   parts <- paste0(paths, ".part")
-  reason <- .fetch_batched(urls, parts, resume = TRUE, quiet = quiet)
+  # curl takes what an accelerator leaves
+  fast <- .accelerate(urls, paths, parts, quiet = quiet)
+  reason <- rep(NA_character_, length(urls))
+  if (any(!fast)) {
+    reason[!fast] <- .fetch_batched(urls[!fast], parts[!fast], resume = TRUE, quiet = quiet)
+  }
 
   retry <- !is.na(reason) & startsWith(urls, "ftp://")
   if (any(retry)) {
     if (!quiet) {
       cli::cli_alert_info("FTP unavailable, retrying {sum(retry)} file{?s} over HTTPS")
     }
-    unlink(parts[retry])
-    # Retries reuse the URL that succeeded.
+    # both schemes serve the same bytes, so the .part is resumed
     urls[retry] <- sub("^ftp://", "https://", urls[retry])
-    reason[retry] <- .fetch_batched(urls[retry], parts[retry], resume = FALSE, quiet = quiet)
+    reason[retry] <- .fetch_batched(urls[retry], parts[retry], resume = TRUE, quiet = quiet)
   }
 
   for (attempt in seq_len(2)) {
@@ -83,7 +102,7 @@
     if (!quiet) {
       cli::cli_alert_info("Retrying {length(again)} file{?s} the archive did not serve")
     }
-    # resuming would append to the error page left in .part
+    # a resume appends to the error page left in .part
     unlink(parts[again][startsWith(reason[again], "HTTP ")])
     .retry_pause(attempt)
     reason[again] <- .fetch_batched(urls[again], parts[again], resume = TRUE, quiet = quiet)
@@ -91,7 +110,7 @@
 
   # Rename completed downloads to prevent partial-file cache hits.
   ok <- is.na(reason)
-  # a 200 body can be short and say nothing; the published checksum decides
+  # a 200 body can be short and say nothing. The published checksum decides
   if (!is.null(md5) && any(ok)) {
     at <- which(ok)
     want <- tolower(md5[at])
@@ -118,7 +137,153 @@
   invisible(paths)
 }
 
-#' Whether a failure may clear on its own
+#' Programs that open several connections to one file, best first, and their state files
+#' @noRd
+.state_suffix <- c(aria2c = ".aria2", axel = ".st")
+.accelerators <- names(.state_suffix)
+
+#' Connections split between the files in flight
+#'
+#' NCBI throttles on connection count.
+#' @noRd
+.max_connections <- 8L
+
+#' The download accelerator to use, or `NULL` for curl
+#'
+#' `SEQOUT_DOWNLOADER` picks one: `"aria2c"`, `"axel"`, `"builtin"`, or
+#' `"auto"` (the default) for the first of the two that is on the `PATH` or
+#' was put in place by `install_aria2c()`. With `SEQOUT_INSTALL_ARIA2C` set,
+#' `"auto"` installs aria2c on first use when there is none.
+#' @noRd
+.external_downloader <- function() {
+  want <- tolower(trimws(Sys.getenv("SEQOUT_DOWNLOADER", "auto")))
+  if (!nzchar(want)) want <- "auto"
+  if (identical(want, "builtin")) {
+    return(NULL)
+  }
+  if (!want %in% c("auto", .accelerators)) {
+    cli::cli_abort("{.envvar SEQOUT_DOWNLOADER} is {.val {want}}: use one of {.val {c('auto', .accelerators, 'builtin')}}.")
+  }
+  if (identical(want, "auto") && is.null(.tool_path("aria2c"))) .offer_aria2c()
+  for (tool in if (identical(want, "auto")) .accelerators else want) {
+    if (!is.null(.tool_path(tool))) {
+      return(tool)
+    }
+  }
+  if (!identical(want, "auto")) cli::cli_warn("{.val {want}} is not installed; using curl.")
+  NULL
+}
+
+#' Install aria2c when the user asked for that, once per session
+#'
+#' Software is installed only on request: `SEQOUT_INSTALL_ARIA2C=true` is the
+#' standing form of a call to `install_aria2c()`.
+#' @noRd
+.offer_aria2c <- function() {
+  if (isTRUE(.seqout_state$aria2c_offered)) {
+    return(invisible())
+  }
+  .seqout_state$aria2c_offered <- TRUE
+  if (tolower(Sys.getenv("SEQOUT_INSTALL_ARIA2C")) %in% c("1", "true", "yes")) {
+    # a machine that cannot reach the release pays for it on every session
+    if (.aria2_failed_recently()) {
+      return(invisible())
+    }
+    tryCatch(install_aria2c(), error = function(e) {
+      .note_aria2_failure()
+      cli::cli_warn(c(
+        "aria2c was not installed: {conditionMessage(e)}",
+        i = "It is not tried again today; {.fn InstallAria2c} tries at once."
+      ))
+    })
+  } else if (interactive()) {
+    cli::cli_inform(c(
+      i = "{.fn InstallAria2c} makes downloads faster; {.envvar SEQOUT_INSTALL_ARIA2C}=true installs it on first use."
+    ))
+  }
+  invisible()
+}
+
+#' Run aria2c or axel on the files it can take
+#'
+#' Each file is written beside its destination under the tool's own name
+#' (`x.gz.aria2c`), where the tool resumes it from its own state file, and
+#' becomes the `.part` only when whole: a `.part` is curl's and holds a plain
+#' prefix of the file, which a segmented download is not.
+#'
+#' @return Which files arrived whole and were renamed to `parts`.
+#' @noRd
+.accelerate <- function(urls, paths, parts, quiet = TRUE) {
+  done <- rep(FALSE, length(urls))
+  tool <- .external_downloader()
+  if (is.null(tool) || length(urls) == 0L) {
+    return(done)
+  }
+  # axel takes one file per process. Past a few files curl's parallel transfers win
+  if (identical(tool, "axel") && length(urls) > .max_connections) {
+    return(done)
+  }
+  state <- .state_suffix[[tool]]
+  scratch <- paste0(paths, ".", tool)
+  # without its state file a segmented download looks like a prefix
+  unlink(scratch[file.exists(scratch) & !file.exists(paste0(scratch, state))])
+  workers <- min(length(urls), .download_batch, .max_connections)
+  per_file <- max(1L, .max_connections %/% workers)
+  # the tools take ftp:// too. Where it is blocked, the same path over HTTPS
+  for (scheme in c("as given", "https")) {
+    todo <- which(!done & (scheme == "as given" | startsWith(urls, "ftp://")))
+    if (length(todo) == 0L) next
+    from <- if (scheme == "https") sub("^ftp://", "https://", urls[todo]) else urls[todo]
+    ok <- .run_accelerator(tool, from, scratch[todo], workers, per_file, quiet)
+    ok <- ok & file.exists(scratch[todo]) & !file.exists(paste0(scratch[todo], state))
+    file.rename(scratch[todo][ok], parts[todo][ok])
+    done[todo[ok]] <- TRUE
+  }
+  if (!quiet && any(!done)) {
+    cli::cli_alert_info("{tool} left {sum(!done)} of {length(urls)} file{?s}; curl takes {?it/them}")
+  }
+  done
+}
+
+#' One run of the tool, and which files it says it finished
+#' @noRd
+.run_accelerator <- function(tool, urls, scratch, workers, per_file, quiet) {
+  out <- if (quiet) FALSE else ""
+  tool_name <- tool
+  tool <- .tool_path(tool) %||% tool
+  if (identical(tool_name, "axel")) {
+    # one file per process, one after another: axel takes no list
+    return(vapply(seq_along(urls), function(i) {
+      args <- c(paste0("--num-connections=", workers * per_file), paste0("--output=", scratch[i]), if (quiet) "-q" else "--alternate", urls[i])
+      identical(suppressWarnings(system2(tool, shQuote(args), stdout = out, stderr = out)), 0L)
+    }, logical(1)))
+  }
+  listing <- tempfile(fileext = ".txt")
+  unfinished <- tempfile(fileext = ".txt")
+  on.exit(unlink(c(listing, unfinished)), add = TRUE)
+  writeLines(paste0(urls, "\n  dir=", dirname(scratch), "\n  out=", basename(scratch)), listing)
+  args <- c(
+    paste0("--input-file=", listing),
+    # what did not finish is written here on the way out
+    paste0("--save-session=", unfinished),
+    paste0("--max-concurrent-downloads=", workers),
+    paste0("--max-connection-per-server=", per_file), paste0("--split=", per_file),
+    "--min-split-size=1M", "--continue=true", "--auto-file-renaming=false",
+    "--file-allocation=none", "--auto-save-interval=5",
+    "--connect-timeout=30", "--timeout=60",
+    "--max-tries=5", "--retry-wait=5",
+    "--summary-interval=0", "--console-log-level=warn"
+  )
+  suppressWarnings(system2(tool, shQuote(args), stdout = out, stderr = out))
+  # no list of what is left means aria2c did not exit on its own
+  if (!file.exists(unfinished)) {
+    return(rep(FALSE, length(urls)))
+  }
+  left <- readLines(unfinished, warn = FALSE)
+  !urls %in% left
+}
+
+#' Whether a failure can clear on its own
 #'
 #' NCBI answers 503 when many files are requested at once.
 #' @noRd
@@ -143,7 +308,7 @@
   reason
 }
 
-#' Wait before asking a throttled archive again
+#' Wait before the next request to a throttled archive
 #' @noRd
 .retry_pause <- function(attempt) Sys.sleep(2 * attempt)
 
@@ -152,7 +317,7 @@
 
 #' How long to wait for a throttled archive to accept a connection
 #'
-#' Longer waits keep queued transfers from failing early.
+#' Longer waits keep queued transfers from early failure.
 #' @noRd
 .connect_timeout <- 60L
 
@@ -303,7 +468,7 @@ download_supplementary <- function(accession, dest_dir, quiet = FALSE, con = .co
       "i" = "Expected one of: {shapes}"
     ))
   }
-  # widening to the project would write the whole study under one record's name
+  # a wider scope writes the whole study under one record's name
   if (!kind %in% c(.root_entities, "sample")) {
     project <- tryCatch(seqout_get(accession, con = con)$project, error = function(e) NULL)
     cli::cli_abort(c(
@@ -374,7 +539,7 @@ download_supplementary <- function(accession, dest_dir, quiet = FALSE, con = .co
 #' List a project's supplementary files, with Excel gene-corruption scan results
 #'
 #' Only GEO, ArrayExpress and DDBJ GEA projects expose this endpoint. Each row's
-#' `gene_corruption` is `NULL` when the file has not been scanned yet for Excel's
+#' `gene_corruption` is `NULL` until the file is scanned for Excel's
 #' gene-symbol-to-date autocorrupt bug (e.g. "SEPT1" -> "1-Sep"). `NULL` means
 #' no data, not a clean result.
 #'
@@ -402,7 +567,7 @@ supplementary_files <- function(accession, con = .con()) {
 
 #' Download the read files of an accession
 #'
-#' Runs download their own files; larger accessions download all resolved runs.
+#' Runs download their own files. Larger accessions download all resolved runs.
 #' Default mode order is fastq, full SRA, then SRA lite.
 #' Published checksums are verified.
 #'
@@ -499,7 +664,7 @@ download_runs <- function(accession, dest_dir, mode = NULL,
 
 #' The three forms a run's reads come in, and where each is served
 #'
-#' Modes name read copies; columns under a mode name host choices, best first.
+#' Modes name read copies. Columns under a mode name host choices, best first.
 #' `ncbi_sra_url_aws` is anonymous and resumable.
 #' @noRd
 .run_modes <- list(
@@ -510,7 +675,7 @@ download_runs <- function(accession, dest_dir, mode = NULL,
 
 #' Preference order when the caller names no mode
 #'
-#' Fastq needs no conversion; SRA lite has binned quality scores.
+#' Fastq needs no conversion. SRA lite bins quality scores.
 #' @noRd
 .run_auto_order <- c("fastq", "sra", "sra_lite")
 
@@ -522,7 +687,7 @@ download_runs <- function(accession, dest_dir, mode = NULL,
 
 #' Checksums and sizes, by the column the URL came from
 #'
-#' Archive-owned copies publish checksums; NCBI SRA copies do not.
+#' Archive-owned copies publish checksums. NCBI SRA copies do not.
 #' @noRd
 .run_md5_of <- c(fastq_ftp = "fastq_md5", sra_ftp = "sra_md5")
 
@@ -583,7 +748,7 @@ download_runs <- function(accession, dest_dir, mode = NULL,
 }
 
 #' One `;`-joined per-run column split into one value per file, `NA` where the
-#' column is absent or its list doesn't line up with the `n` URLs
+#' column is absent or its list does not line up with the `n` URLs
 #' @noRd
 .run_per_file <- function(runs, i, column, n) {
   if (is.na(column) || !column %in% names(runs)) {
@@ -596,17 +761,17 @@ download_runs <- function(accession, dest_dir, mode = NULL,
   found
 }
 
-#' The files each run would download as, without downloading them
+#' The files each run downloads as, with no download
 #'
 #' One row per file: a paired run gives two. Uses the same choice of copy as
-#' [download_runs()], so this is what that call would fetch.
+#' [download_runs()], so this is what that call fetches.
 #'
 #' @param x A runs table (e.g. `seqout_get(acc)$runs`) or any accession
 #'   Seqout holds.
 #' @inheritParams download_runs
 #'
 #' @return A tibble with `run`, `mode`, `url`, `name` (the file name on disk),
-#'   `bytes` and `md5`; `bytes`/`md5` are `NA` where the archive publishes
+#'   `bytes` and `md5`. `bytes`/`md5` are `NA` where the archive publishes
 #'   none. Runs with no downloadable copy are left out.
 #'
 #' @export
@@ -675,7 +840,7 @@ run_files <- function(x, mode = NULL, con = .con()) {
 #' @return The paths of the downloaded files, invisibly.
 #'
 #' @seealso [download_runs()] for the reads, and `seqout_get(x)$bams` to see
-#'   what exists before fetching any of it.
+#'   what exists before you fetch any of it.
 #'
 #' @export
 #' @examples

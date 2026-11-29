@@ -12,15 +12,15 @@ TissueFacets(term, con = .con())
 \arguments{
 \item{term}{Character. A tissue name or UBERON term, e.g. \code{"liver"}.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A tibble with \code{facet}, \code{value} and \code{studies} columns.
 }
 \description{
 Study counts per organism, assay category, archive, journal, submitter
-country, year, and FASTQ/single-cell/long-read status for studies matching
+country, year, and FASTQ/single-cell/long-read status for studies that match
 \code{term}.
 }
 \examples{

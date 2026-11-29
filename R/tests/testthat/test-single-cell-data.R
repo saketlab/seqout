@@ -1,4 +1,4 @@
-# offset counts server rows; limit counts rows kept by the local filter.
+# offset counts server rows, and limit counts rows kept by the local filter.
 
 kinds <- c("matrix_and_reads", "matrix_reads_unscanned", "matrix_only", "reads_only")
 
@@ -66,7 +66,7 @@ test_that("data = 'matrix' asks the server to drop reads_only", {
 test_that("only the unrestricted default warns", {
   mock_studies(total = 40)
   expect_no_warning(single_cell_studies(con = api(), data = "matrix"))
-  # "fastq" selects reads_only, so warning about it would be noise
+  # "fastq" selects reads_only, so a warning about it is noise
   expect_no_warning(single_cell_studies(con = api(), data = "fastq"))
   expect_no_warning(single_cell_studies(con = api(), data = "both"))
 })
@@ -104,7 +104,7 @@ test_that("data = 'both' keeps only the studies confirmed to have each", {
 })
 
 test_that("limit counts rows that survive the filter, not rows fetched", {
-  # local filtering makes every page look short; a naive loop stops after one
+  # local filtering makes every page look short, and a naive loop stops after one
   mock_studies()
   out <- single_cell_studies(con = api(), data = "fastq", limit = 150)
   expect_equal(nrow(out), 150)

@@ -33,6 +33,27 @@ test_that("a lone characteristic is read as well as several", {
   expect_equal(seqout:::.characteristics_of(row), list(Sex = "female"))
 })
 
+test_that("a lone characteristic sent as the pair itself is read", {
+  # GSE166635: the API sends {"@tag": "tissue", "#text": "liver"}, not a list of one
+  row <- list(channels = channel_record(list(`@tag` = "tissue", `#text` = "liver")))
+  expect_equal(seqout:::.characteristics_of(row), list(tissue = "liver"))
+  samples <- tibble::tibble(
+    accession = c("GSM1", "GSM2"),
+    channels = list(
+      channel_record(list(`@tag` = "tissue", `#text` = "liver")),
+      channel_record(list(list(`@tag` = "tissue", `#text` = "blood"), list(`@tag` = "age", `#text` = "61")))
+    )
+  )
+  out <- seqout:::.unnest_characteristics(samples)
+  expect_equal(out$tissue, c("liver", "blood"))
+  expect_equal(out$age, c(NA, "61"))
+})
+
+test_that("a pair with no text is a missing value, not a dropped column", {
+  row <- list(channels = channel_record(list(`@tag` = "treatment")))
+  expect_equal(seqout:::.characteristics_of(row), list(treatment = NA_character_))
+})
+
 test_that("an already flat named list is taken as is", {
   row <- list(characteristics = list(tissue = "liver", age = "60"))
   expect_equal(

@@ -19,7 +19,7 @@ test_that("a curated collection is matched case-insensitively and hits /disease/
     }
   )
   disease_summary("RARE", con = rest_con())
-  # server lookup is exact-case; canonicalize before the URL too
+  # server lookup is exact-case, so canonicalize before the URL too
   expect_equal(seen, "/disease/rare/summary")
 })
 

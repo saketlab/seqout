@@ -1,12 +1,12 @@
 ---
-description: "Programmatic data access, filtered search, matrix parsing, and file downloading using the seqout Python library."
+description: "The seqout Python library: metadata, search with filters, counts matrices, and file downloads."
 ---
 
 # Python Library
 
 ## Connect to a backend
 
-The `connect()` function initializes a client connection. Specify the target backend using the `backend` argument:
+`connect()` opens a client. The `backend` argument selects the backend:
 
 ```python
 from seqout import connect
@@ -18,7 +18,7 @@ sq = connect()
 pq = connect(backend="parquet")
 ```
 
-The returned client behaves as a context manager. Use a `with` block to ensure that resources are released when the block exits:
+The client is a context manager. A `with` block closes it at the end of the block:
 
 ```python
 from seqout import connect
@@ -29,9 +29,9 @@ with connect() as sq:
 
 ## Retrieve study datasets
 
-To load study metadata, call `get()` and pass an accession ID from any supported archive (such as a study, experiment, sample, run, or BioSample). 
+To load study metadata, call `get()` with an accession from any archive: a study, an experiment, a sample, a run, or a BioSample.
 
-The client automatically maps the target accession to related records across archives and returns a `Dataset` object:
+The client finds the related records in the other archives and returns a `Dataset`:
 
 ```python
 with connect() as sq:
@@ -44,11 +44,17 @@ with connect() as sq:
     dataset.pubs          # Associated publication records
     dataset.links         # Resolved accession mappings in other archives
     dataset.enriched      # Harmonized cell-level and sample-level metadata
+    dataset.similar       # Nearest-neighbor studies in embedding space
+    dataset.single_cell   # Per-sample Pentimento metrics and microbial flags
+    dataset.fastqs        # One row for each FASTQ file, with its URL, size and checksum
+    dataset.sample_table  # samples, enriched and single_cell joined on the sample
 ```
+
+The columns of `sample_table` start with `submitted.`, `enriched.` or `pentimento.`, which names their source.
 
 `Dataset` fields load on first access and cache their results.
 
-You can inspect the mapped parent accessions and archive types directly:
+The `Dataset` gives the parent accessions and the archive types:
 
 ```python
 dataset.kind      # Accession classification (e.g., series, study, sample, run)
@@ -57,7 +63,7 @@ dataset.sra       # Parent SRA study accession
 dataset.geo       # Parent GEO series accession
 ```
 
-If you query a run, sample, or experiment accession, the `detail` field contains the specific record attributes:
+For a run, a sample, or an experiment accession, the `detail` field has the attributes of that record:
 
 ```python
 # Query detailed run metadata
@@ -67,9 +73,9 @@ run_detail = sq.get("SRR13927092").detail
 sample_detail = sq.get("GSM5155196").detail
 ```
 
-### Accession prefixes mapping
+### Accession prefixes
 
-The library resolves accessions from GEO, SRA, ENA, DDBJ, ArrayExpress, GEA, and GSA:
+The library accepts accessions from GEO, SRA, ENA, DDBJ, ArrayExpress, GEA, and GSA:
 
 | Query Accession | Accession Type | Resolved Study Accession |
 |---|---|---|
@@ -77,25 +83,25 @@ The library resolves accessions from GEO, SRA, ENA, DDBJ, ArrayExpress, GEA, and
 | `SRP310139`, `SRX10306523`, `SRS8447424`, `SRR13927092` | SRA Study, Experiment, Sample, Run | Mapped SRA Study |
 | `PRJNA1458007`, `SAMEA7015536` | ENA Study, BioSample | Mapped ENA Study |
 | `DRP016022`, `DRX817961`, `DRR839815` | DDBJ Study, Experiment, Run | Mapped DDBJ Study |
-| `CRA002740`, `CRX117570`, `CRR143507`, `HRA000925` | GSA Study, Experiment, Run, BioSample | Mapped GSA Study |
+| `CRA002740`, `CRX117570`, `CRR143507`, `HRA000925` | GSA Study, Experiment, Run, GSA-Human Study | Mapped GSA Study |
 | `E-MTAB-16863`, `E-GEAD-657` | ArrayExpress/GEA Series | The Series itself |
 
-Because microarrays do not contain sequencing runs, accessing `runs` on a microarray dataset returns an empty container.
+A microarray dataset has no sequencing runs, so its `runs` field is an empty container.
 
 ### Unmapped accessions
 
-If you query an accession that has no parent records in the archive index, the `project` property raises a `SeqoutError`:
+If an accession has no parent record in the index, the `project` property raises a `SeqoutError`:
 
 ```python
 sq.get("SAMD01591578").project
 # SeqoutError: could not find the study that SAMD01591578 (a biosample) belongs to.
 ```
 
-If you query an invalid or unrecognized accession format, `get()` raises an error immediately without making an API request.
+If the accession format is not valid, `get()` raises an error and sends no API request.
 
 ## Search for studies
 
-To search for studies, call `search()` and pass a text query along with metadata filters:
+To search for studies, call `search()` with a text query, metadata filters, or both:
 
 ```python
 with connect() as sq:
@@ -104,7 +110,7 @@ with connect() as sq:
         print(r.accession, r.title, r.citation_count)
 ```
 
-Alternatively, you can pass a `SearchParams` object to construct queries dynamically:
+You can also pass a `SearchParams` object:
 
 ```python
 from seqout import SearchParams
@@ -113,7 +119,7 @@ params = SearchParams(q="lung cancer", db="geo", organism="Homo sapiens")
 results = sq.search(params)
 ```
 
-The `search()` function automatically pages through results and returns all matches. To limit the number of records retrieved, specify the `limit` argument:
+`search()` reads all the pages and returns all the matches. To get fewer records, set `limit`:
 
 ```python
 # Retrieve all matches
@@ -125,34 +131,38 @@ results_limited = sq.search("lung cancer", db="geo", limit=25)
 
 ### Search filters
 
-You can combine any of the following keyword arguments to filter search results:
+You can combine these keyword arguments:
 
-*   `db` or `source`: Limits the search to a specific archive (e.g., `geo`, `sra`).
+*   `db` or `source`: Limits the search to one archive (e.g., `geo`, `sra`).
 *   `organism`: Filters by scientific name (e.g., `Homo sapiens`).
-*   `library_strategy`, `library_source`, `platform`, `instrument_model`: Filters by experimental parameters.
-*   `assay_l1`, `assay_l2`: Filters by high-level assay category and specific protocol.
-*   `country`, `geo_country`, `geo_city`, `geo_state`, `geo_lat`, `geo_lng`, `geo_radius_km`: Filters by geographic origin.
-*   `journal`: Filters by publishing journal.
-*   `multi_platform`: If `True`, returns studies that used multiple platforms.
-*   `date_from`, `date_to`: Filters by database update dates.
-*   `published_after`, `published_before`: Filters by study release dates.
-*   `pub_date_after`, `pub_date_before`: Filters by paper publication dates.
-*   `sample_tissue`, `sample_disease`, `sample_cell_type`: Filters for studies containing matching samples.
+*   `library_strategy`, `library_source`, `platform`, `instrument_model`: Filters by library and sequencer.
+*   `assay_l1`, `assay_l2`: Filters by assay class and by assay.
+*   `country`, `geo_country`, `geo_city`, `geo_state`, `geo_lat`, `geo_lng`, `geo_radius_km`: Filters by location.
+*   `journal`: Filters by journal.
+*   `multi_platform`: If `True`, returns studies that used more than one platform.
+*   `date_from`, `date_to`: Filters by the update date in the archive.
+*   `published_after`, `published_before`: Filters by the release date of the study.
+*   `pub_date_after`, `pub_date_before`: Filters by the publication date of the paper.
+*   `sample_tissue`, `sample_disease`, `sample_cell_type`: Keeps studies that have a sample with that value.
+*   `single_cell`: If `True`, keeps the studies that seqout calls single-cell.
+*   `microbes`: `"found"` keeps the screened studies with a detection. `"none"` keeps the screened studies with no detection.
+
+The `microbes` filter makes one lookup for each result. It reads the first 200 results and gives a warning when there are more.
 
 > [!WARNING]
-> You cannot combine the `library_source` filter with `assay_l1`, `assay_l2`, or any `geo_*` filters because the underlying indexes are incompatible.
+> You cannot combine the `library_source` filter with `assay_l1`, `assay_l2`, or a `geo_*` filter. They use different indexes.
 
 ### Structured searches
 
-To run exact queries using boolean logic, supply a query string containing uppercase operators (`AND`, `OR`, `NOT`), grouping parentheses `()`, or wildcard prefixes `*`:
+A query with uppercase operators (`AND`, `OR`, `NOT`), parentheses `()`, or a `*` wildcard at the end of a word is a structured search:
 
 ```python
 results = sq.search('("aging" OR "aged") (gut OR colon) immun*')
 ```
 
-Structured searches match terms exactly with no synonym expansion or spelling correction. 
+A structured search matches the terms as typed. It adds no synonyms and corrects no spelling.
 
-To run an exact match query without using boolean operators, set `structured=True`:
+For the same match on a query without operators, set `structured=True`:
 
 ```python
 # Standard search with synonym expansion
@@ -164,7 +174,7 @@ sq.search("liver cancer", structured=True)
 
 ### Term expansion
 
-Every query expands before it runs: the server adds each term's synonyms from eight ontologies (`MONDO`, `MeSH`, `HGNC`, `CHEBI`, `UBERON`, `CL`, `EFO`, `CVCL`), so a search for `masld` also finds `nafld`.
+The server expands a query before it runs. It adds the synonyms of each term from eight ontologies (`MONDO`, `MeSH`, `HGNC`, `CHEBI`, `UBERON`, `CL`, `EFO`, `CVCL`), so a search for `masld` also finds `nafld`.
 
 ```python
 # The words as typed; same request as structured=True
@@ -174,7 +184,7 @@ sq.search("spinal muscular atrophy", expand=False)
 sq.search("spinal muscular atrophy", exclude_ontology=["MeSH", "CVCL"])
 ```
 
-A term known to two ontologies stays available while either ontology is enabled. An unknown ontology name is refused before the request. `search/structured` filters (`assay_l1`, `geo_*`, ...) never expand, and naming an ontology with them is an error.
+A term that is in two ontologies stays in the expansion while one of them is enabled. The client refuses an unknown ontology name before the request. `search/structured` filters (`assay_l1`, `geo_*`, ...) do not expand, and an ontology name with them is an error.
 
 ### Case-sensitive search
 
@@ -184,11 +194,11 @@ Search ignores case, so `"LINE"` also finds every "cell line". Set `case_sensiti
 sq.search("LINE", case_sensitive=True)
 ```
 
-The words still follow the query's `OR`, `AND` and `NOT`, and a trailing `*` still matches a prefix. Spelling correction is off. `search/structured` filters (`assay_l1`, `geo_*`, ...) have no case-sensitive match, and combining them with `case_sensitive` is an error.
+The words still follow the `OR`, `AND` and `NOT` of the query, and a `*` at the end of a word still matches a prefix. Spelling correction is off. `search/structured` filters (`assay_l1`, `geo_*`, ...) have no case-sensitive match, and a combination of them with `case_sensitive` is an error.
 
 ### Sort search results
 
-To sort results, specify `sortby` (`"citations"`, `"journal"`, or `"year"`) and `order` (`"desc"` or `"asc"`):
+To sort the results, set `sortby` (`"citations"`, `"journal"`, or `"year"`) and `order` (`"desc"` or `"asc"`):
 
 ```python
 results = sq.search("hepatocellular carcinoma", sortby="citations", order="desc")
@@ -199,7 +209,7 @@ results = sq.search("hepatocellular carcinoma", sortby="citations", order="desc"
 `search_facets()` counts a query's whole match set per organism, country,
 library strategy and source, instrument, platform and journal, without paging
 through it. Rows are `facet`, `value`, `count` and `score` (the summed match
-rank); `total` and `max_rank` ride on the result. Filters narrow the set
+rank). `total` and `max_rank` ride on the result. Filters narrow the set
 counted: `db`, `organism`, `country`, `library_strategy`, `library_source`,
 `instrument_model`, `platform`, `journal`, `multi_platform`, `year_from` and
 `year_to`. `search_suggest()` corrects a query that returned nothing.
@@ -216,13 +226,19 @@ with connect() as sq:
 The discovery lists enumerate the values a filter will match, each with a
 count: `list_organisms(common_names=False)`, `list_assays(country=None)` (both
 assay levels, in a `level` column), `list_platforms()` (per-archive counts),
-`list_library_strategies()`, `list_instrument_models()`, `list_journals(limit=500)`
-and `list_centers(limit=500)`; `limit` runs 1 to 5000. Each returns a container
-with `to_df()`. Like the search itself, these read the REST API only.
+`list_library_strategies()`, `list_instrument_models()`, `list_journals(limit=500)`,
+`list_centers(limit=500)` (`limit` runs 1 to 5000), and
+`list_sample_values(column=None, limit=50)` (the 17 harmonised sample columns
+for `sample_search()` and their top values). `search_investigators()` ranks
+senior (or all) authors behind a search query, and `similar()` finds nearest
+neighbors in embedding space. `convert()` batch-resolves accessions across
+archives, `tissue_microbes()` returns corpus-wide microbial detection rates by
+tissue, and `last_updated()` reports archive freshness timestamps. Each returns
+a container with `to_df()`. Like the search itself, these read the REST API only.
 
 ## Explore ontology mappings
 
-The search engine uses an ontology graph to resolve synonyms (e.g., mapping `"masld"` to `"nonalcoholic fatty liver disease"`). To inspect mapped terms, synonyms, and identifiers, call `ontology()`:
+The search engine finds synonyms in an ontology graph: `"masld"` and `"nonalcoholic fatty liver disease"` are one concept. To see the synonyms and identifiers of a term, call `ontology()`:
 
 ```python
 with connect() as sq:
@@ -232,11 +248,14 @@ with connect() as sq:
     print(term.sources)        # Source ontologies (e.g., UBERON, MeSH)
     print(term.synonyms)       # Synonym terms matched by the search
     print(term.children)       # Child terms in the ontology hierarchy
+
+    # The identifiers of a term and of the terms below it
+    sq.ontology_descendants("plasma cell", depth=1, ontology="CL")
 ```
 
-If a term is not present in the ontology graph, the function returns `None`.
+If a term is not in the ontology graph, the function returns `None`.
 
-The `max_hops` argument (values 1 to 4, default 2) bounds the synonym search depth. To skip child node lookups and speed up queries, set `children=False`:
+The `max_hops` argument (1 to 4, default 2) sets how far the synonym search goes. `children=False` skips the child node lookups, which is faster:
 
 ```python
 sq.ontology("breast cancer", children=False)
@@ -264,9 +283,29 @@ sq.map_to_ontology(meta, "celltype", use_synonyms=True)
 
 Unknown labels and empty cells become NA. Labels use their own identifiers by default. `use_synonyms=True` fills missing identifiers from synonyms within `max_hops` (default 1). Synonym links can join narrower concepts, such as `"t cell"` and `"immature t cell"`. Each distinct label requires one request.
 
+### Match deposited labels to an ontology
+
+`map_to_ontology()` needs a label the graph already knows. Deposited cell-type labels rarely are: `"CD14 Mono"`, `"CD4 TCM"`, `"12_B cells"`. `match_ontology()` tries each label as typed, then rewritten towards the ontology's wording, then searched for by name, and reports which step found it:
+
+```python
+sq.match_ontology(
+    ["CD14 Mono", "CD4 TCM", "B cells", "Memory CD8 T GZMB+", "Doublet"], ontology="CL"
+)
+#                 label                      query          id                                            name       match  score
+# 0           CD14 Mono              cd14 monocyte  CL:0001054                          cd14 positive monocyte       fuzzy    1.0
+# 1             CD4 TCM  cd4 central memory t cell  CL:0000904  central cd4 positive, alpha beta memory t cell       fuzzy    1.0
+# 2             B cells                     b cell  CL:0000236                                          b cell  normalised    1.0
+# 3  Memory CD8 T GZMB+     memory cd8 t gzmb cell  CL:0000909          cd8 positive, alpha beta memory t cell     partial    0.8
+# 4             Doublet               doublet cell         NaN                                             NaN         NaN    NaN
+```
+
+`match` says how the term was found. `"exact"` and `"normalised"` are names the graph holds, and `"fuzzy"` is the closest name the search returned. `"partial"` is a term found after words the ontology has no term for (`GZMB` above) were set aside. `score` is the share of words the label and the term have in common. A closest name is not always the right cell, so read the `"fuzzy"` and `"partial"` rows before you use them.
+
+Name the `ontology`: without it a gene symbol can claim a label (`"HSPC"` is a heat shock protein to HGNC). The API allows 100 requests a minute and a label costs three or more, so a few hundred labels take some minutes. `search_ontology("plasmacytoid dendritc", ontology="CL")` is the name search on its own.
+
 ## Find publications and authors
 
-Use these helper methods to query publications, authors, and metadata classes:
+These methods look up publications, authors, and metadata classes:
 
 ```python
 with connect() as sq:
@@ -281,6 +320,9 @@ with connect() as sq:
 
     # Retrieve short summaries for multiple projects
     summaries = sq.summaries(["GSE168652", "GSE100379"])
+
+    # Export BibTeX citations ("original" or "all" including reanalyses)
+    bibtex = sq.citations("GSE151530", type="original")
 ```
 
 ## Corpus-wide collections
@@ -303,8 +345,9 @@ with connect() as sq:
     # PacBio / Oxford Nanopore studies
     sq.longread_projects(technology="Oxford Nanopore")
 
-    # Studies submitted from one country (ISO2 code)
+    # Studies submitted from one country (alpha-2, alpha-3, or country name)
     sq.country_projects("IN", organism="Homo sapiens")
+    sq.country_projects("India", organism="Homo sapiens")
 
     # Free-text UBERON tissue or MONDO disease terms
     sq.tissue_projects("liver")
@@ -313,7 +356,7 @@ with connect() as sq:
 
 ## Construct sample cohorts
 
-To compile a cohort of individual samples across all studies, use `sample_search()`. You must supply at least one filter argument.
+To collect samples from all studies into a cohort, use `sample_search()`. It needs one filter or more.
 
 ```python
 with connect() as sq:
@@ -323,17 +366,25 @@ with connect() as sq:
     print(f"Matches found: {cohort.total}")
 ```
 
-You can pass CURIEs to filter by ontology terms. The search automatically includes samples mapped to descendant subtypes unless you set `include_descendants=False`:
+A filter accepts a CURIE for an ontology term. The search also returns the samples of the descendant terms unless you set `include_descendants=False`:
 
 ```python
 sq.sample_search(disease_ontology_id="MONDO:0005061", include_descendants=False)
 ```
 
-Specify the `microbe` argument to filter for samples containing specific read-derived microbial sequences:
+The `microbe` argument keeps the samples whose reads contain that microbe:
 
 ```python
 # Find cervix samples containing HPV sequences
 hpv_samples = sq.sample_search(tissue="cervix", microbe="HPV")
+```
+
+`microbe_tier` (`"any"`, `"low_breadth"` or `"high_breadth"`) and `microbe_exclude_background=True` narrow which detections count.
+
+`single_cell` chooses how a sample counts as single-cell. `"flag"` reads `assay_is_single_cell`, which is missing for most samples. `"assay"` reads the assay text. `"either"` accepts both:
+
+```python
+sq.sample_search(tissue="lung", single_cell="either", limit=100)
 ```
 
 ### A worked cohort: HPV16 in single-cell cervical cancer
@@ -360,8 +411,11 @@ with connect() as sq:
         print(s.sample, s.study_accession, s.cells, s.hpv_top_type)
 ```
 
-`hpv_type` selects one strain. `microbe="HPV"` includes all strains and attaches
-detections, including k-mer mass, breadth, and source run, to each row:
+`single_cell_only` filters on the server, so `total` counts only flagged samples.
+It logs a warning that unscored samples are absent.
+
+`hpv_type` selects one strain. `microbe="HPV"` accepts all strains and attaches
+the detections to each row, with k-mer mass, breadth, and source run:
 
 ```python
 cohort = sq.sample_search(
@@ -371,7 +425,7 @@ for s in cohort:
     print(s.sample, [(d["organism"], d["breadth_frac"]) for d in s.microbes])
 ```
 
-Age filters exclude samples without recorded ages. Check age coverage before filtering:
+An age filter drops the samples that have no age. Check the age coverage before you filter:
 
 ```python
 with connect() as sq:
@@ -384,7 +438,7 @@ with connect() as sq:
     ).total
 ```
 
-Ages come back harmonised as `age_days`; `age` is the submitter's own string,
+Ages come back harmonised as `age_days`. `age` is the submitter's own string,
 in whatever unit they used.
 
 ### The distribution of HPV types across cervical cancer
@@ -422,7 +476,7 @@ dist.sort_values("any detection").plot.barh()  # needs matplotlib
 
 `microbe_detections()` flattens the same detections into one row per (sample,
 organism, run), with `organism`, `class`, `kingdom`, `breadth_frac` and
-`kmer_mass` columns; `validated_only=True` keeps the gated ones:
+`kmer_mass` columns. `validated_only=True` keeps the gated ones:
 
 ```python
 from seqout import microbe_detections
@@ -432,21 +486,21 @@ d["organism"].value_counts()
 ```
 
 A detection is a k-mer hit against the reference, down to a few unitigs
-against a mostly uncovered genome, which is why the two tables differ.
-`is_viral_evidence` is the screen's gate; `breadth_frac` and `kmer_mass` are the
+against a mostly uncovered genome. This is why the two tables differ.
+`is_viral_evidence` is the screen's gate. `breadth_frac` and `kmer_mass` are the
 inputs for custom thresholds.
 
 `hpv_top_type` covers samples processed by the Pentimento single-cell pass.
 `microbes` holds strain detections beyond that coverage.
 
-The denominator includes only screened samples with detections, so these counts cannot estimate HPV prevalence.
+The denominator has only the screened samples with detections, so these counts cannot estimate HPV prevalence.
 
 From here, `sq.get(s.study_accession)` opens the study behind any row, and
 `SeqoutListCounts` reads its matrices.
 
 ## Query read-derived quality metrics
 
-To query quality metrics generated by screening raw sequencing reads, use `single_cell()` and `microbes()`:
+`single_cell()` and `microbes()` return the quality metrics that the screen of the raw reads measured:
 
 ```python
 with connect() as sq:
@@ -456,7 +510,7 @@ with connect() as sq:
         print(sample.sample_accession, sample.cells, sample.sex_verdict)
 ```
 
-To list all microbial detections (including those below reporting thresholds), call `microbes()`:
+To list all the microbial detections, also those below the report thresholds, call `microbes()`:
 
 ```python
 with connect() as sq:
@@ -465,8 +519,8 @@ with connect() as sq:
         print(d.organism, d.n_unitigs, d.max_breadth_frac)
 ```
 
-Whether a study is single-cell at all, and on what evidence, is
-`single_cell_status()`; `single_cell_summary()` is the study-level rollup
+`single_cell_status()` says whether a study is single-cell at all, and on
+what evidence. `single_cell_summary()` is the study-level rollup
 (cells, runs scanned, microbes measured). Both return one row, or none for an
 accession the Pentimento does not know. `single_cell_studies()` lists every
 study with single-cell evidence. `data` picks what a study must carry, by its
@@ -482,9 +536,9 @@ with connect() as sq:
 
 ## Read counts matrices
 
-Use `SeqoutListCounts` to resolve, download, and parse processed supplementary files into matrices. This feature requires the `counts` installation extra.
+`SeqoutListCounts` finds the processed supplementary files of a study, downloads them, and reads them into matrices. It needs the `counts` extra.
 
-Query the file manifest without downloading files:
+The manifest lists the files and downloads nothing:
 
 ```python
 from seqout import SeqoutListCounts
@@ -493,25 +547,49 @@ counts = SeqoutListCounts("GSE297547")
 manifest = counts.manifest()
 ```
 
-To download and parse a specific sample unit into an `AnnData` object, call `matrix()`:
+`matrix()` downloads one unit and reads it into a `CountMatrix` (`X`, `obs`, `var`). `anndata()` returns an `AnnData`. Pass `sample="first"` to read the first preferred unit:
 
 ```python
-# Parse a specific sample matrix (cells by genes)
-adata_sample = counts.matrix(sample="GSM8994520")
+# Parse a specific sample unit into a CountMatrix (cells by genes)
+mat_sample = counts.matrix(sample="GSM8994520")
+
+# Or read directly as an AnnData object (pass sample="first" for the first preferred unit)
+adata_sample = counts.anndata(sample="GSM8994520")
 
 # Download and concatenate all preferred matrices in the study
 adata_cohort = counts.anndata()
+
+# Name the features by gene name. The identifier stays in .var["gene_id"]
+adata_named = counts.anndata(sample="GSM8994520", gene_names=True)
+```
+
+`gene_names=True` uses the `gene_name` column of the files. When the files give one name for each feature, the names do not change. `modalities()` and `pool_counts()` take the same argument.
+
+A multimodal study has paired RNA/ADT/HTO GSM units, 10x Multiome feature classes, or a MuData `.h5mu` file. `modalities()` returns `{modality: AnnData}` on the shared cells. `native()` returns the native object of the container when there is one:
+
+```python
+mods = counts.modalities(sample="GSM8994520")   # {"rna": AnnData, "adt": AnnData}
+raw_obj = counts.native(sample="GSM8994520:rna_C001")
 ```
 
 ATAC and multiome studies deposit fragments files. `fragments()` lists them and
-downloads them only with `download=True`:
+downloads them (plus any deposited `.tbi`/`.tbi.gz` index) with `download=True`, or pass `fragments=True` to `anndata()`:
 
 ```python
 frags = SeqoutListCounts("GSE156478").fragments(sample="GSM5065524", download=True)
 frags.loc[0, "path"]
 ```
 
-The study's sample-level covariates are available as `design`, indexed by accession. Reading it costs no extra request, and the same values are broadcast onto `obs`:
+When a Visium or SpaceRanger sample deposits `tissue_positions*`,
+`scalefactors_json.json` and `tissue_lowres_image.png`, `anndata()` populates
+both `adata.obsm["spatial"]` and `adata.uns["spatial"][library_id]`:
+
+```python
+vis = SeqoutListCounts("GSM8881930").anndata()
+vis.obsm["spatial"].shape, list(vis.uns["spatial"])
+```
+
+The study's sample-level covariates are available as `design`, indexed by accession. A read of it costs no extra request, and the same values are broadcast onto `obs`:
 
 ```python
 counts.design
@@ -523,7 +601,7 @@ download: `file_role("GSM1_barcodes.tsv.gz")` is `"barcodes"`.
 
 ### Filter samples within a study
 
-To filter samples in a study using harmonized metadata before loading them, call `samples()`:
+To select the samples of a study by harmonized metadata before you load them, call `samples()`:
 
 ```python
 # Identify liver samples with at least 1000 cells
@@ -535,7 +613,7 @@ adata_liver = counts.matrix(sample=liver_samples["unit"].iloc[0])
 
 ### Concatenate sample matrices
 
-To merge multiple matrices on shared genes, use `bind_counts()`. You can cap the cells kept per matrix using `max_cells` and specify a random `seed` for reproducibility:
+To join matrices on their shared genes, use `bind_counts()`. `max_cells` sets the maximum number of cells from each matrix, and `seed` makes the sample repeatable:
 
 ```python
 from seqout import bind_counts
@@ -555,7 +633,7 @@ adata.obs[["group in paper", "fibrosis stage", "nas score"]].head()
 ```
 
 `counts.design` returns the same characteristics as a DataFrame, one row per sample,
-without reading a matrix. That is the design table a differential-expression model needs:
+and reads no matrix. That is the design table a differential-expression model needs:
 
 ```python
 from pydeseq2.dds import DeseqDataSet
@@ -572,11 +650,11 @@ res.summary()
 ```
 
 htseq and STAR summary rows (`__no_feature`, `N_unmapped`, and the rest) are dropped
-while reading, so they never reach the library-size estimate.
+during the read, so they never reach the library-size estimate.
 
 ### Annotate cell clusters
 
-Use `quick_annotation()` to assign cluster labels based on a dictionary of cell-type marker genes:
+`quick_annotation()` labels clusters from a dictionary of marker genes for each cell type:
 
 ```python
 from seqout import quick_annotation
@@ -593,11 +671,11 @@ labels = quick_annotation(adata, adata.obs["leiden"], markers)
 adata.obs["celltype"] = labels[adata.obs["leiden"].astype(str)].to_numpy()
 ```
 
-The raw scores are stored in `labels.attrs["scores"]`.
+`labels.attrs["scores"]` keeps the raw scores.
 
 ## Download supplementary and alignment files
 
-To download processed study files, inspect the list and call `download_project_supplementary_data()`:
+To download the processed files of a study, look at the list and call `download_project_supplementary_data()`:
 
 ```python
 with connect() as sq:
@@ -608,7 +686,7 @@ with connect() as sq:
     sq.download_project_supplementary_data(dataset.meta, Path("downloads/"))
 ```
 
-To list and download submitted BAM alignment files, query the `bams` property and call `download_bams()`:
+The `bams` property lists the submitted BAM files, and `download_bams()` downloads them:
 
 ```python
 with connect() as sq:
@@ -621,7 +699,7 @@ with connect() as sq:
 
 ## Lower-level API methods
 
-The `Dataset` class wraps lower-level API methods. You can call these methods directly if you need to query specific endpoints:
+The `Dataset` class calls lower-level API methods. You can also call them yourself, one endpoint each:
 
 ```python
 with connect() as sq:
@@ -635,7 +713,7 @@ with connect() as sq:
 
 ## Work with the Parquet backend
 
-The Parquet backend shares the same method names and model definitions as the REST API backend. You can switch to Parquet mode without changing your data manipulation code:
+The Parquet backend has the same method names and returns the same models as the REST API backend. The code that uses the results does not change:
 
 ```python
 from seqout import connect
@@ -646,14 +724,14 @@ with connect(backend="parquet") as pq:
     runs = dataset.runs
 ```
 
-`pq.tables()` lists the dump's tables; `registered` is
+`pq.tables()` lists the dump's tables. `registered` is
 `True` only for tables created in the DuckDB session itself.
 
-For Parquet backend limitations and configuration details, see [Parquet Backend](parquet.md).
+For the limits and the setup of the Parquet backend, see [Parquet Backend](parquet.md).
 
 ## Output formats and containers
 
-API methods return Pydantic models. Lists of records are wrapped in a `BaseContainer` object, which provides methods for data conversion:
+API methods return Pydantic models. A list of records comes in a `BaseContainer`, which converts it to other formats:
 
 ```python
 runs = sq.fetch_study_runs("SRP123456", full=True)
@@ -670,7 +748,7 @@ runs.to_csv("runs.csv")
 
 ## Direct imports
 
-The client classes can also be imported directly:
+You can also import the client classes:
 
 ```python
 from seqout.clients.api import SeqoutAPIClient

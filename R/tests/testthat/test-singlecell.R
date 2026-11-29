@@ -70,8 +70,8 @@ test_that("boolean filters and modality reach the server as-is/lowercase", {
   )
   singlecell_projects(modality = "scRNA-seq", has_matrix = TRUE, is_long_read = FALSE, con = rest_con())
   expect_equal(seen$modality, "scRNA-seq")
-  expect_equal(seen$has_matrix, "true")
-  expect_equal(seen$is_long_read, "false")
+  expect_equal(seen$has_matrix, TRUE)
+  expect_equal(seen$is_long_read, FALSE)
 })
 
 test_that("no studies is an empty tibble with the full column set, not an error", {

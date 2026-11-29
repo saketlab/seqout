@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import bz2
 import csv
 import logging
+import lzma
 import re
 import shutil
 from typing import TYPE_CHECKING, Any
@@ -76,17 +78,30 @@ except ImportError:  # pragma: no cover
     import gzip as _gzip
 
 
-def _is_gzip(path: Path) -> bool:
+def _compression(path: Path) -> str | None:
+    """Sniff gzip, bzip2 or xz magic bytes, regardless of file suffix."""
     with path.open("rb") as f:
-        return f.read(2) == b"\x1f\x8b"
+        magic = f.read(6)
+    if magic.startswith(b"\x1f\x8b"):
+        return "gz"
+    if magic.startswith(b"BZh"):
+        return "bz2"
+    if magic.startswith(b"\xfd7zXZ\x00"):
+        return "xz"
+    return None
 
 
 def _open(path: Path, mode: str = "rt") -> Any:
-    """Open a possibly-gzipped file transparently."""
-    # text mode reads UTF-8 on every OS; Windows would default to cp1252
+    """Open a possibly-compressed (gzip, bzip2, xz) file transparently."""
+    # text mode reads UTF-8 on every OS. Windows defaults to cp1252.
     encoding = None if "b" in mode else "utf-8"
-    if _is_gzip(path):
+    kind = _compression(path)
+    if kind == "gz":
         return _gzip.open(path, mode, encoding=encoding)
+    if kind == "bz2":
+        return bz2.open(path, mode, encoding=encoding)
+    if kind == "xz":
+        return lzma.open(path, mode, encoding=encoding)
     return path.open(mode, encoding=encoding)
 
 
@@ -113,15 +128,34 @@ def _first_column(path: Path) -> list[str]:
     return [row[0] for row in _read_rows(path)]
 
 
+_ARCHIVE_EXTS = frozenset({".gz", ".bgz", ".bz2", ".xz"})
+
+
 def _gunzip_beside(path: Path) -> Path:
-    """Decompress to a sibling without the .gz suffix, reusing it if present."""
-    if not _is_gzip(path):
-        return path
-    plain = path.with_suffix("")
-    if not plain.exists():
-        with _open(path, "rb") as src, plain.open("wb") as dst:
-            shutil.copyfileobj(src, dst)
-    return plain
+    """
+    Decompress to a sibling without the compression suffix, or reuse it if present.
+
+    Peels stacked layers (such as an .rds or .RData gzipped by saveRDS/save and
+    gzipped a second time by GEO) until the uncompressed stream is reached.
+    """
+    current = path
+    for _ in range(3):
+        if _compression(current) is None:
+            return current
+        # saveRDS() gzips without a .gz suffix, so x.rds and x.rda both become x
+        plain = (
+            current.with_suffix("")
+            if current.suffix.lower() in _ARCHIVE_EXTS
+            else current.with_name(current.name + ".plain")
+        )
+        if not plain.exists():
+            # write to scratch and rename. An interrupted copy must not look complete
+            tmp = plain.with_name(plain.name + ".part")
+            with _open(current, "rb") as src, tmp.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+            tmp.replace(plain)
+        current = plain
+    return current
 
 
 def _match_field(col: str, hints: tuple[str, ...]) -> bool:

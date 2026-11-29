@@ -17,13 +17,13 @@ GSE.}
 \code{tissue = "liver"}. \code{study_accession} comes from \code{counts}.}
 
 \item{min_cell_count}{Smallest cell count to keep. Samples with no recorded
-count go too; \code{NULL} keeps everything.}
+count go too. \code{NULL} keeps everything.}
 }
 \value{
 Matching samples, sorted by cells, with \code{unit} and \code{format}.
 }
 \description{
-Keeps samples matching \code{\link[=sample_search]{sample_search()}} with a readable unit.
+Keeps samples that match \code{\link[=sample_search]{sample_search()}} with a readable unit.
 }
 \examples{
 \dontrun{

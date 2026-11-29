@@ -12,8 +12,8 @@ project(accession, transpose = FALSE, con = .con())
 
 \item{transpose}{Return one row per field. A project record is wide.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A tibble with project metadata, or a \code{field}/\code{value} tibble when

@@ -47,7 +47,7 @@ class TestOntology:
         term = sq.ontology("Liver")
         assert term.name == "liver"
         assert term.xrefs == ["UBERON:0002107", "MeSH:D008099"]
-        # synonym_total is the true count; the list is capped by the server.
+        # synonym_total is the true count. The server caps the list.
         assert term.synonym_total == 3
         assert len(term.synonyms) == 1
         assert term.children[0].has_children is True
@@ -63,7 +63,7 @@ class TestOntology:
         sq, seen = _client()
         sq.ontology("liver", 3, children=False)
         assert seen["url"].endswith("/ontology/term")
-        assert seen["params"] == {"term": "liver", "max_hops": 3, "children": False}
+        assert seen["params"] == {"term": "liver", "max_hops": 3, "children": "false"}
 
     def test_a_term_the_graph_lacks_is_none_not_an_error(self):
         sq, _ = _client(status=404)
@@ -79,7 +79,7 @@ class TestOntology:
             SeqoutParquetClient().ontology("liver")
 
 
-# "t cell" carries its own CL id; "nbc" carries none and has to borrow from a
+# "t cell" carries its own CL id. "nbc" carries none and has to borrow from a
 # synonym one hop away.
 GRAPH = {
     "t cell": {
@@ -137,8 +137,8 @@ class TestMapToOntology:
         assert sorted(asked) == ["T cell", "nbc", "zzz"]
 
     def test_a_synonym_never_overrides_an_id_the_label_has_itself(self):
-        # The synonym edge joins a narrower concept, so borrowing CL:0002420
-        # here would map "T cell" to immature T cells.
+        # The synonym edge joins a narrower concept, so a borrowed CL:0002420
+        # here maps "T cell" to immature T cells.
         sq, _ = _graph_client()
         out = sq.map_to_ontology(self._frame(), "celltype", use_synonyms=True)
         assert "CL:0002420" not in out["celltype_ontology_id"][0]
@@ -162,3 +162,33 @@ class TestMapToOntology:
         sq, _ = _graph_client()
         with pytest.raises(KeyError, match="nope"):
             sq.map_to_ontology(self._frame(), "nope")
+
+
+def test_descendants_walk_down_and_keep_one_ontology():
+    graph = {
+        "t cell": {
+            "name": "t cell",
+            "xrefs": ["CL:1", "MeSH:D1"],
+            "children": [
+                {"name": "cd4 t cell", "xrefs": ["CL:2"], "has_children": True},
+                {"name": "jurkat", "xrefs": ["CVCL_0065"], "has_children": True},
+            ],
+        },
+        "cd4 t cell": {
+            "name": "cd4 t cell",
+            "xrefs": ["CL:2"],
+            "children": [{"name": "th1 cell", "xrefs": ["CL:3"]}],
+        },
+    }
+    asked = []
+
+    def fake(url, params, response_model):
+        asked.append(params["term"])
+        return response_model.model_validate(graph[params["term"]])
+
+    sq = SeqoutAPIClient()
+    sq._sender = fake
+    assert sq.ontology_descendants("t cell", ontology="CL") == ["CL:1", "CL:2", "CL:3"]
+    # the cell line has no CL identifier, so its children are not read
+    assert asked == ["t cell", "cd4 t cell"]
+    assert sq.ontology_descendants("t cell", depth=1, ontology="CL") == ["CL:1", "CL:2"]

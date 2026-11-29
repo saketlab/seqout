@@ -3,7 +3,7 @@
 \name{seqout_sex}
 \alias{seqout_sex}
 \alias{SeqoutSex}
-\title{Infer sample sex directly from a Seqout counts matrix}
+\title{Infer sample sex from a Seqout counts matrix}
 \usage{
 seqout_sex(
   x,
@@ -11,7 +11,8 @@ seqout_sex(
   species = NULL,
   model = "ratio",
   symbol_index = NULL,
-  ...
+  ...,
+  con = .con()
 )
 
 SeqoutSex(
@@ -20,12 +21,13 @@ SeqoutSex(
   species = NULL,
   model = "ratio",
   symbol_index = NULL,
-  ...
+  ...,
+  con = .con()
 )
 }
 \arguments{
-\item{x}{A \code{seqout_matrix}, numeric matrix, \code{seqout_counts} table, or one
-GSE/GSM accession.}
+\item{x}{A \code{seqout_matrix}, dense or sparse numeric matrix (\code{dgCMatrix}),
+\code{seqout_counts} table, or one GEO/ArrayExpress/GEA accession.}
 
 \item{sample}{Unit/sample to read when \code{x} is an accession or counts table.}
 
@@ -36,6 +38,9 @@ GSE/GSM accession.}
 \item{symbol_index}{Optional genevintage symbol index for standalone symbol matrices.}
 
 \item{...}{Other arguments passed to \code{SexSeek::EstimateSex()}.}
+
+\item{con}{A \code{seqout_connection}, used when \code{x} is an accession. Defaults
+to the shared connection.}
 }
 \value{
 A data frame of per-unit calls with inferred species and evidence
@@ -49,7 +54,7 @@ SexSeek. The returned table contains the dual-evidence coordinates
 }
 \examples{
 \dontshow{if (requireNamespace("SexSeek", quietly = TRUE)) withAutoprint(\{ # examplesIf}
-path <- system.file("extdata", "sex", "GSE135251-liver-excerpt.tsv.gz", package = "seqout")
+path <- SeqoutExample("sex/GSE135251-liver-excerpt.tsv.gz")
 liver <- as.matrix(read.delim(path, row.names = 1, check.names = FALSE))
 calls <- SeqoutSex(liver, group = colnames(liver), species = "human")
 calls[, c("unit", "verdict", "confidence")]

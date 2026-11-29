@@ -43,7 +43,7 @@ template:
         "url": "https://seqout.org/cli/R",
         "codeRepository": "https://github.com/saketlab/seqout",
         "license": "https://opensource.org/licenses/BSD-3-Clause",
-        "softwareVersion": "0.2.2",
+        "softwareVersion": "0.3.0",
         "programmingLanguage": "R"
       }
       </script>
@@ -98,6 +98,8 @@ articles:
   - articles/search
   - articles/metadata
   - articles/counts
+  # Not committed yet. A pattern, because a name with no file fails the build.
+  - matches("articles/(celltypes|sex-estimation)$")
   - articles/downloads
   - articles/citations
 
@@ -119,11 +121,17 @@ reference:
   desc: Free-text and structured search across every archive
   contents:
   - seqout_search
+  - seqout_search_nl
   - search_facets
   - search_suggest
+  - search_investigators
   - filter_values
+  - list_sample_values
   - ontology
+  - ontology_descendants
   - map_to_ontology
+  - ontology_search
+  - ontology_match
   - sample_search
   - project_single_cell
   - project_single_cell_status
@@ -131,6 +139,7 @@ reference:
   - single_cell_studies
   - sample_microbes
   - microbe_detections
+  - tissue_microbes
 
 - title: Long reads
   desc: PacBio and Oxford Nanopore studies, across every archive
@@ -175,11 +184,14 @@ reference:
   - seqout_get
   - accession_kind
   - summaries
+  - project_similar
+  - convert_accessions
   - resolve_study
   - gsm_series
   - linked_study
   - linked_geo
   - country_code_to_name
+  - last_updated
 
 - title: Counts matrices
   desc: Read GEO supplementary files as a counts matrix
@@ -193,7 +205,9 @@ reference:
   - seqout_sce
   - matrices
   - bind_counts
+  - pool_counts
   - quick_annotation
+  - neighbor_agreement
   - seqout_counts_files
   - seqout_fragments
   - seqout_gene_names
@@ -202,6 +216,7 @@ reference:
   - seqout_sex
   - seqout_sex_plot
   - file_role
+  - install_aria2c
   - group_key
   - is_filtered
 
@@ -225,6 +240,7 @@ reference:
 - title: Package
   contents:
   - seqout-package
+  - seqout_example
 
 authors:
   Saket Choudhary:

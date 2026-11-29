@@ -38,7 +38,7 @@ CountryProjects(
 )
 }
 \arguments{
-\item{code}{Character. A two-letter country code.}
+\item{code}{Character. A country code (alpha-2 or alpha-3) or country name.}
 
 \item{organism, assay_l1, source}{Character. Filter to one value from
 \code{\link[=country_facets]{country_facets()}}.}
@@ -53,12 +53,11 @@ study_accession.}
 
 \item{order}{\code{"desc"}, the default, or \code{"asc"}.}
 
-\item{limit}{Maximum studies; \code{NULL} reads all, in pages of up to 200.}
+\item{limit}{Maximum studies. \code{NULL} reads all, in pages of up to 200.}
 
 \item{offset}{Number of studies to skip.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A study tibble, with a \code{total} attribute for the filtered count

@@ -3,8 +3,8 @@
 #' @param accession Project accession, e.g. `"GSE1234"`,
 #'   `"SRP012345"`, `"E-MTAB-1234"`, `"PRJNA123456"`.
 #' @param transpose Return one row per field. A project record is wide.
-#' @param con A `seqout_connection`. Defaults to the shared REST connection;
-#'   a Parquet connection reads the dump.
+#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#'   A Parquet connection reads the dump.
 #' @return A tibble with project metadata, or a `field`/`value` tibble when
 #'   `transpose = TRUE`.
 #' @keywords internal
@@ -81,7 +81,7 @@ project_samples <- function(accession, con = .con()) {
     accession <- .resolve_to_sra_study(con, accession)
   }
 
-  # GEO lacks a series column; samples_ref avoids a sample-table scan
+  # GEO lacks a series column. samples_ref avoids a sample-table scan
   sql <- if (identical(row$child, "geo_series_samples")) {
     paste(
       "SELECT s.* FROM geo_samples s WHERE s.accession IN",
@@ -147,7 +147,7 @@ project_runs <- function(study, full = FALSE, con = .con()) {
 
 #' Get cross-references for a project
 #'
-#' REST only; the dump lacks cross-references.
+#' REST only: the dump lacks cross-references.
 #'
 #' @inheritParams project
 #' @return A tibble with cross-reference entries.
@@ -161,7 +161,7 @@ project_xref <- function(accession, con = .con()) {
 
 #' Get the harmonised sample metadata
 #'
-#' REST only; enrichment is absent from the dump.
+#' REST only: enrichment is absent from the dump.
 #'
 #' @inheritParams project
 #' @return A tibble with enriched sample metadata (v3 if available, else v1).
@@ -205,7 +205,7 @@ project_citations <- function(accession, type = "original",
   }
 
   if (identical(con$backend, "parquet")) {
-    # BibTeX is API-only; the dump answers tibble form
+    # BibTeX is API-only. The dump answers tibble form
     if (format == "bibtex") {
       return(from_api())
     }

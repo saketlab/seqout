@@ -14,7 +14,7 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-# sampled values catch normalized matrices without scanning all entries
+# sampled values catch normalized matrices without a scan of all entries
 _SAMPLED_VALUES = 10_000
 
 
@@ -52,7 +52,7 @@ def quick_annotation(
     Scores each marker set per cell, averages by cluster, then labels by the
     best set. Marker sets absent from `x` are dropped.
 
-    Scores are unscaled across sets; broad housekeeping sets can win.
+    Scores are unscaled across sets, so broad housekeeping sets can win.
 
     Args:
         x: A cells by genes matrix: an AnnData, a CountMatrix, or a DataFrame.
@@ -89,19 +89,32 @@ def quick_annotation(
     if normalize == "auto":
         normalize = _looks_like_counts(matrix)
 
-    # library size needs every gene; only marker columns are densified
+    # library size needs every gene. Only marker columns are sliced
     total = np.asarray(matrix.sum(axis=1)).ravel().astype(float)
     keep = position[sorted({g for v in found.values() for g in v})]
     sub = matrix[:, keep.to_numpy()]
-    sub = np.asarray(sub.todense() if hasattr(sub, "todense") else sub, dtype=float)
-    if normalize:
-        total[total == 0] = 1.0
-        sub = np.log1p(sub * (1e4 / total)[:, None])
-
     at = pd.Series(np.arange(len(keep)), index=keep.index)
-    scores = pd.DataFrame(
-        {k: sub[:, at[v].to_numpy()].mean(axis=1) for k, v in found.items()}
-    )
+    if hasattr(sub, "nnz"):
+        sub = sub.tocsr().astype(np.float32, copy=True)
+        if normalize:
+            total[total == 0] = 1.0
+            scale = np.repeat((1e4 / total).astype(np.float32), np.diff(sub.indptr))
+            sub.data *= scale
+            np.log1p(sub.data, out=sub.data)
+        scores = pd.DataFrame(
+            {
+                k: np.asarray(sub[:, at[v].to_numpy()].mean(axis=1)).ravel()
+                for k, v in found.items()
+            }
+        )
+    else:
+        sub = np.asarray(sub, dtype=float)
+        if normalize:
+            total[total == 0] = 1.0
+            sub = np.log1p(sub * (1e4 / total)[:, None])
+        scores = pd.DataFrame(
+            {k: sub[:, at[v].to_numpy()].mean(axis=1) for k, v in found.items()}
+        )
     by_cluster = scores.groupby(clusters, observed=True).mean()
 
     labels = pd.Series(
@@ -111,3 +124,42 @@ def quick_annotation(
     )
     labels.attrs["scores"] = by_cluster
     return labels
+
+
+def neighbor_agreement(neighbors: Any, labels: Any, batch: Any = None) -> pd.Series:
+    """
+    Give the share of neighbours that have the same label as their cell.
+
+    With `batch`, only the neighbours from a different batch count. This shows
+    whether labels agree across studies after an integration. A pair with a
+    missing label is not counted.
+
+    Args:
+        neighbors: Integer array with one row for each cell. A row holds the
+            positions of the nearest neighbours of the cell, without the cell
+            itself.
+        labels: One label for each cell, or a data frame with one column for
+            each set of labels.
+        batch: The batch of each cell, for example the study.
+
+    Returns:
+        One share for each set of labels. With `batch`, the first entry
+        `other_batch` is the share of neighbours from a different batch.
+
+    """
+    neighbors = np.asarray(neighbors)
+    sets = (
+        labels if isinstance(labels, pd.DataFrame) else pd.DataFrame({"labels": labels})
+    )
+    other, shares = np.True_, {}
+    if batch is not None:
+        code = pd.factorize(np.asarray(batch, dtype=object))[0]
+        other = code[neighbors] != code[:, None]
+        shares["other_batch"] = other.mean()
+    for name in sets.columns:
+        # integer codes compare faster than labels; -1 marks a missing label
+        code = pd.factorize(sets[name])[0]
+        near = code[neighbors]
+        counted = other & (near >= 0) & (code >= 0)[:, None]
+        shares[name] = ((near == code[:, None]) & counted).sum() / counted.sum()
+    return pd.Series(shares)

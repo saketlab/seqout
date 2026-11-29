@@ -20,7 +20,7 @@ RegisterTables(con = .con(), tables = NULL, progress = interactive())
 The names of every registered view, invisibly.
 }
 \description{
-Views are lazy; catalog reads need them registered first.
+Views are lazy. Catalog reads need them registered first.
 }
 \examples{
 \dontrun{

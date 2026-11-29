@@ -5,15 +5,22 @@
 \alias{Matrices}
 \title{Read every preferred unit}
 \usage{
-matrices(counts, sample = NULL)
+matrices(counts, sample = NULL, progress = NULL, genes = NULL)
 
-Matrices(counts, sample = NULL)
+Matrices(counts, sample = NULL, progress = NULL, genes = NULL)
 }
 \arguments{
 \item{counts}{A \code{seqout_counts} tibble from \code{\link[=seqout_counts]{seqout_counts()}}.}
 
 \item{sample}{Unit labels or sample accessions to read. \code{NULL} reads every
 preferred unit.}
+
+\item{progress}{Show download progress. \code{NULL} inherits from \code{counts}.}
+
+\item{genes}{Keep only these features, named by row name or by any text
+column of \code{var} (a symbol where the row names are Ensembl ids). The whole
+file is still downloaded and read. \code{\link[=matrices]{matrices()}} and \code{\link[=pool_counts]{pool_counts()}} skip a
+unit that has none of them, with a warning.}
 }
 \value{
 A named list of \code{seqout_matrix} objects, keyed by unit label.

@@ -4,7 +4,7 @@ sample_records <- list(
     cells = 14220L, genes = 33694L, nnz = 32645492,
     file_format = "mtx", unfiltered = FALSE,
     n_runs = 1L, n_runs_measurable = 1L,
-    has_viral_reads = FALSE, has_bacterial_reads = FALSE,
+    hpv_ambiguous = FALSE,
     species_called = "human", species_hit_reads = 12000L,
     species_hit_fraction = 0.03, species_margin = 0.9,
     sex_verdict = "female", y_hits = 0L, xist_hits = 800L,
@@ -51,9 +51,9 @@ test_that("cells and genes come back as integers", {
 
 test_that("an unscreened sample keeps NA", {
   out <- sample_tbl
-  expect_type(out$has_viral_reads, "logical")
-  expect_false(out$has_viral_reads[1])
-  expect_true(is.na(out$has_viral_reads[2]))
+  expect_type(out$hpv_ambiguous, "logical")
+  expect_false(out$hpv_ambiguous[1])
+  expect_true(is.na(out$hpv_ambiguous[2]))
   expect_true(is.na(out$assay[1]))
   expect_equal(out$assay[2], "Drop-seq")
 })
@@ -76,7 +76,7 @@ test_that("no records still gives the full set of typed columns", {
   expect_equal(nrow(out), 0)
   expect_named(out, names(seqout:::.pnt_sample_spec))
   expect_type(out$cells, "integer")
-  expect_type(out$has_viral_reads, "logical")
+  expect_type(out$hpv_ambiguous, "logical")
 })
 
 test_that("organism rows carry the kingdom and the evidence numbers", {
@@ -127,7 +127,7 @@ test_that("a populated flag list survives as characters", {
 })
 
 test_that("the columns match the shared contract the Python client also reads", {
-  # Source checkouts have the root contract; R CMD check tarballs do not.
+  # Source checkouts have the root contract, but R CMD check tarballs do not.
   skip_if_not_installed("jsonlite")
   path <- testthat::test_path("..", "..", "..", "schema", "pentimento-fields.json")
   skip_if(!file.exists(path), "shared schema is outside the built package")

@@ -2,8 +2,8 @@
 Models for the corpus-wide perturbation collection (`/perturbation/*`).
 
 One row per single-cell study with genetic or chemical perturbation
-evidence. Detection is rule-based; `confidence` is `"high"`, `"medium"` or
-`"low"`; start from `min_confidence="medium"` for studies to rely on.
+evidence. Detection is rule-based. `confidence` is `"high"`, `"medium"` or
+`"low"`. Start from `min_confidence="medium"` for studies to rely on.
 """
 
 from __future__ import annotations
@@ -80,4 +80,4 @@ PerturbationProjectsResponse = OffsetPage[PerturbationProject]
 
 
 class PerturbationProjects(TotalContainer[PerturbationProject]):
-    """Studies matching `fetch_perturbation_projects`, with the server's total."""
+    """Studies that match `fetch_perturbation_projects`, with the server's total."""

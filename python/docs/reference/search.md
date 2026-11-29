@@ -5,11 +5,11 @@ description: SearchParams, StructuredSearchParams, SearchResults and the plan th
 # Search
 
 [`plan_search`][seqout.search_plan.plan_search] selects the endpoint from the
-filters and identifies filtering or sorting that the client must apply locally.
+filters and names the filters and the sort that the client must apply locally.
 See [Search](../library.md#search-for-studies) for filters and examples.
 
-Both parameter models reject undeclared fields to prevent typos from
-producing unfiltered searches.
+Both parameter models reject undeclared fields, so a typo cannot become an
+unfiltered search.
 
 ::: seqout.models.api_models.SearchParams
 
@@ -41,6 +41,14 @@ producing unfiltered searches.
 
 ::: seqout.models.search_models.SearchSuggestions
 
+::: seqout.models.search_models.SearchInvestigator
+
+::: seqout.models.search_models.SearchInvestigators
+
+::: seqout.models.search_models.EnrichedColumn
+
+::: seqout.models.search_models.EnrichedColumns
+
 ::: seqout.models.search_models.FilterValues
 
 ::: seqout.models.pentimento_models.SingleCellStatus
@@ -48,6 +56,10 @@ producing unfiltered searches.
 ::: seqout.models.pentimento_models.SingleCellStudySummary
 
 ::: seqout.models.pentimento_models.SingleCellCorpusStudy
+
+::: seqout.models.pentimento_models.TissueMicrobeRate
+
+::: seqout.models.pentimento_models.TissueMicrobeRates
 
 ::: seqout.models.api_models.OntologyTerm
 

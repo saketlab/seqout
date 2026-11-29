@@ -20,7 +20,7 @@ from seqout.models.models import BaseContainer
 class CohortSample(BaseModel):
     """One sample in a cohort: its harmonised fields and its read-derived calls."""
 
-    model_config = ConfigDict(extra="allow")  # the server may add fields
+    model_config = ConfigDict(extra="allow")  # the server can add fields
 
     sample: str | None = None
     study_accession: str | None = None
@@ -64,13 +64,13 @@ class CohortSample(BaseModel):
     cell_count_estimated: int | None = None
     unfiltered: bool | None = None
 
-    # read-derived. None means unscreened; False means screened with no gated hit.
+    # read-derived. None means unscreened. False means screened with no gated hit.
+    pentimento_screened: bool | None = None
     pentimento_assay: str | None = None
     assay_is_single_cell: bool | None = None
     hpv_top_type: str | None = None
     hpv_ambiguous: bool | None = None
-    has_viral_reads: bool | None = None
-    has_bacterial_reads: bool | None = None
+    has_viral_evidence: bool | None = None
     viral_kmer_mass: float | None = None
     bacterial_kmer_mass: float | None = None
     microbe_n_detections: int | None = None
@@ -82,11 +82,11 @@ class CohortSample(BaseModel):
 
 
 class Cohort(BaseContainer[CohortSample]):
-    """Samples matching a cohort search, with what the server said about it."""
+    """Samples that match a cohort search, with what the server said about it."""
 
     def __init__(self, root: list[CohortSample], /, **kwargs: Any) -> None:
         super().__init__(root)
-        # total is pre-limit size; filters are the server-applied names
+        # total is pre-limit size, and filters are the server-applied names
         self.__dict__["total"] = kwargs.get("total", len(root))
         self.__dict__["filters"] = kwargs.get("filters") or {}
 
@@ -113,6 +113,10 @@ class CohortResponse(BaseModel):
     offset: int | None = None
     next_offset: int | None = None
     filters: dict[str, Any] = {}
+
+
+# what SingleCellSample calls two fields of CohortSample: one thing, two names
+SINGLE_CELL_FIELD_NAMES = {"sample": "sample_accession", "microbes": "detections"}
 
 
 class SingleCellSample(BaseModel):
@@ -146,16 +150,20 @@ class SingleCellSample(BaseModel):
     assay_display: str | None = None
     assay_is_single_cell: bool | None = None
     calls_ambiguous: bool | None = None
+    library_strategies: list[str] | None = None
+    library_sources: list[str] | None = None
     flags: list[str] | None = None
     n_flags: int | None = None
     hpv_top_type: str | None = None
     hpv_ambiguous: bool | None = None
-    has_viral_reads: bool | None = None
-    has_bacterial_reads: bool | None = None
     viral_kmer_mass: float | None = None
     bacterial_kmer_mass: float | None = None
     title: str | None = None
     tissue: str | None = None
+    screened: bool | None = None
+    detections: list[dict[str, Any]] | None = None
+    sc_stats: list[dict[str, Any]] | dict[str, Any] | None = None
+    sc_stats_scanned: bool | None = None
 
 
 class SingleCellStudy(BaseModel):
@@ -250,9 +258,12 @@ class MicrobeDetection(BaseModel):
     study_accession: str | None = None
     organism: str | None = None
     kingdom: str | None = None
+    tier: str | None = None
     n_unitigs: int | None = None
     kmer_mass: float | None = None
+    total_reads: float | None = None
     reads: float | None = None
+    ref_bp: float | None = None
     covered_bp: float | None = None
     breadth_frac: float | None = None
     measurable: bool | None = None

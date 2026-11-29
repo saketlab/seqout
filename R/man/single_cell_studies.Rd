@@ -22,8 +22,8 @@ SingleCellStudies(
 )
 }
 \arguments{
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 
 \item{min_evidence}{Minimum independent measurements, 1 to 3.}
 
@@ -33,7 +33,7 @@ a Parquet connection reads the dump.}
 \code{"matrix"} filters server-side. Other choices read every page before
 \code{limit} counts.}
 
-\item{limit}{Maximum studies; \code{NULL} reads all, in pages of up to 1000.}
+\item{limit}{Maximum studies. \code{NULL} reads all, in pages of up to 1000.}
 
 \item{offset}{Number of studies to skip.}
 }
@@ -47,7 +47,7 @@ A study tibble, one row per study.
 \describe{
 \item{\code{matrix_and_reads}}{counts and reads, both confirmed}
 \item{\code{matrix_reads_unscanned}}{counts plus linked FASTQ no read-derived
-call has confirmed yet}
+call confirmed yet}
 \item{\code{matrix_only}}{counts, no linked reads}
 \item{\code{reads_only}}{no parsed matrix}
 }
@@ -55,7 +55,7 @@ call has confirmed yet}
 \code{"any"} includes reads-only studies and warns when rows lack matrices.
 
 \code{reads_only} means Pentimento parsed no matrix. GEO supplementary files
-may contain a matrix readable by \code{\link[=seqout_counts]{seqout_counts()}}.
+can contain a matrix readable by \code{\link[=seqout_counts]{seqout_counts()}}.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

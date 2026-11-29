@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
+
+import pandas as pd
 
 from seqout.exception import SeqoutError
 from seqout.models.api_models import StudyExperimentsResults, StudyRunsResults
@@ -20,7 +23,7 @@ if TYPE_CHECKING:
         PublicationLookupResult,
     )
 
-# Mirrors the backend classifier; E-GEAD-N and PRJC/SAMC overlap broader shapes.
+# Mirrors the backend classifier. E-GEAD-N and PRJC/SAMC overlap broader shapes.
 _ENTITY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^GSE\d+$"), "series"),
     (re.compile(r"^GSM\d+$"), "sample"),
@@ -36,20 +39,40 @@ _ENTITY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^(CRA|HRA)\d+$"), "study"),
     (re.compile(r"^(CRR|HRR)\d+$"), "run"),
     (re.compile(r"^(CRX|HRX)\d+$"), "experiment"),
-    (re.compile(r"^HRS\d+$"), "sample"),
+    (re.compile(r"^(CRS|HRS)\d+$"), "sample"),
 )
 
 _SHAPES = (
     "GSE/GSM (GEO), SRP/SRX/SRS/SRR (SRA), ERP/DRP (ENA, DDBJ), "
-    "CRA/HRA/CRX/HRX/CRR/HRR/HRS (GSA), E-MTAB-N and E-GEAD-N "
+    "CRA/HRA/CRX/HRX/CRR/HRR/CRS/HRS (GSA), E-MTAB-N and E-GEAD-N "
     "(ArrayExpress, GEA), PRJ and SAM (BioProject, BioSample)"
 )
 
-_STUDY_PREFIXES = ("SRP", "ERP", "DRP", "CRA", "HRA", "PRJ")
-_GEO_PREFIXES = ("GSE", "E-")
-_RUN_PREFIXES = ("SRR", "ERR", "DRR", "CRR", "HRR")
-_EXP_PREFIXES = ("SRX", "ERX", "DRX", "CRX", "HRX")
-_SAMPLE_PREFIXES = ("GSM", "SRS", "ERS", "DRS", "HRS", "SAM")
+# (prefixes, entity, database) as the backend classifier answers. First match wins
+_ACCESSION_TABLE: tuple[tuple[tuple[str, ...], str, str], ...] = (
+    (("GSE",), "series", "geo"),
+    (("E-",), "experiment", "arrayexpress"),
+    (("PRJ", "CRA", "HRA"), "bioproject", "bioproject"),
+    (("SRP", "ERP", "DRP"), "study", "sra"),
+    (("SRX", "ERX", "DRX", "CRX", "HRX"), "experiment", "sra"),
+    (("SRR", "ERR", "DRR", "CRR", "HRR"), "run", "sra"),
+    (("GSM",), "sample", "geo"),
+    (("SRS", "ERS", "DRS", "CRS", "HRS", "SAM"), "sample", "sra"),
+)
+
+
+def _prefixes(*rows: tuple[str, str]) -> tuple[str, ...]:
+    """Prefixes of the named (entity, database) rows of the table."""
+    return tuple(p for ps, e, d in _ACCESSION_TABLE if (e, d) in rows for p in ps)
+
+
+_STUDY_PREFIXES = _prefixes(("study", "sra"), ("bioproject", "bioproject"))
+_GEO_PREFIXES = _prefixes(("series", "geo"), ("experiment", "arrayexpress"))
+_RUN_PREFIXES = _prefixes(("run", "sra"))
+_EXP_PREFIXES = _prefixes(("experiment", "sra"))
+# the Parquet dump resolves a GSM elsewhere, so its sample set leaves GEO out
+_ARCHIVE_SAMPLE_PREFIXES = _prefixes(("sample", "sra"))
+_SAMPLE_PREFIXES = _prefixes(("sample", "geo"), ("sample", "sra"))
 _ROOT_ENTITIES = ("series", "study")
 
 
@@ -74,6 +97,85 @@ def _kind(accession: str) -> str | None:
         if pattern.match(up):
             return entity
     return None
+
+
+def dump_records(records: Any) -> list[dict[str, Any]]:
+    """Give the rows of a result container; an empty result has no rows."""
+    return records.model_dump(mode="json") if records else []
+
+
+def _unwrap(value: Any) -> Any:
+    """Read a list of one mapping as that mapping (a one-channel GEO sample)."""
+    if isinstance(value, list) and len(value) == 1 and isinstance(value[0], dict):
+        value = value[0]
+    if isinstance(value, dict):
+        return {k: _unwrap(v) for k, v in value.items()}
+    return value
+
+
+def _lift(value: dict[str, Any], prefix: str = "") -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, inner in value.items():
+        if isinstance(inner, dict):
+            out |= _lift(inner, f"{prefix}{key}.")
+        else:
+            out[f"{prefix}{key}"] = inner
+    return out
+
+
+def flatten_records(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Lift each nested mapping into outer.inner columns; other lists stay whole."""
+    # pandas makes an integer column with a missing value float
+    flat = [_lift(_unwrap(r)) for r in rows]
+    columns = dict.fromkeys(k for r in flat for k in r)
+    return [{c: r.get(c) for c in columns} for r in flat]
+
+
+def _sample_key(row: dict[str, Any]) -> Any:
+    """
+    Name the sample of one row of any of the three sources.
+
+    A sequence archive lists experiments, each with the one sample it reads.
+    """
+    for column in ("sample", "sample_accession"):
+        if row.get(column):
+            return row[column]
+    samples = row.get("samples")
+    if isinstance(samples, list) and len(samples) == 1:
+        return samples[0]
+    return row.get("accession")
+
+
+def join_samples(
+    dataset: Dataset, *, enriched: bool = True, pentimento: bool = True
+) -> pd.DataFrame:
+    """Join the submitted sample fields with the wanted sources on the sample."""
+    # a GEO series names its samples alike in all three sources
+    geo = dataset.geo
+    switch = geo and geo != dataset.project
+    ds = Dataset(dataset._sq, geo) if switch else dataset  # noqa: SLF001
+    # column prefix: the Dataset field that gives the rows
+    sources = {"submitted": "samples"}
+    if enriched:
+        sources["enriched"] = "enriched"
+    if pentimento:
+        sources["pentimento"] = "single_cell"
+    ds.project  # noqa: B018 - resolve once, before the threads need it
+    with ThreadPoolExecutor(max_workers=len(sources)) as pool:
+        fetched = list(pool.map(lambda name: getattr(ds, name), sources.values()))
+    out = pd.DataFrame({"sample": pd.Series(dtype=object)})
+    for prefix, records in zip(sources, fetched, strict=True):
+        part = pd.DataFrame(
+            [
+                {"sample": _sample_key(r)} | {f"{prefix}.{k}": v for k, v in r.items()}
+                for r in flatten_records(dump_records(records))
+            ],
+            dtype=object,
+        )
+        if not part.empty:
+            out = out.merge(part, on="sample", how="outer", sort=False)
+    # None, not NaN, marks a sample that a source does not have
+    return out.astype(object).where(out.notna(), None)
 
 
 class Dataset:
@@ -111,7 +213,7 @@ class Dataset:
         The study / series this accession belongs to (itself, if it is one).
 
         Raises when the archive exposes no path from this accession to its
-        study; the message says what was tried.
+        study. The message says what was tried.
         """
         if self.kind in _ROOT_ENTITIES:
             return self.accession
@@ -132,7 +234,7 @@ class Dataset:
 
     @cached_property
     def sra(self) -> str | None:
-        """The archive study holding the sequencing runs (SRP/ERP/PRJ)."""
+        """The archive study that holds the sequencing runs (SRP/ERP/PRJ)."""
         project = self.project
         if project.upper().startswith(_STUDY_PREFIXES):
             return project
@@ -140,7 +242,7 @@ class Dataset:
 
     @cached_property
     def geo(self) -> str | None:
-        """The series holding the processed and supplementary files (GSE, E-)."""
+        """The series that holds the processed and supplementary files (GSE, E-)."""
         project = self.project
         if project.upper().startswith(_GEO_PREFIXES):
             return project
@@ -152,7 +254,7 @@ class Dataset:
         return self._sq.fetch_project_metadata(self.project)
 
     def _samples_of(self, accession: str) -> Any:
-        # GEO/AE/GEA list channel samples; other archives list experiments
+        # GEO/AE/GEA list channel samples. Other archives list experiments.
         if accession.upper().startswith(_GEO_PREFIXES):
             return self._sq.fetch_samples(accession)
         return self._sq.fetch_study_experiments(accession)
@@ -162,7 +264,7 @@ class Dataset:
         """
         Per-sample records from the native archive or linked archive.
 
-        GEO and ArrayExpress list channel samples; sequence archives list
+        GEO and ArrayExpress list channel samples. Sequence archives list
         experiments. Empty native results fall back to the linked archive.
         """
         native = self._samples_of(self.project)
@@ -188,6 +290,22 @@ class Dataset:
         if not study:
             return StudyRunsResults([])
         return self._sq.fetch_study_runs(study, full=True)
+
+    @cached_property
+    def sample_table(self) -> pd.DataFrame:
+        """
+        One row per sample: submitted, enriched and Pentimento fields together.
+
+        Columns carry the prefix of their source (`submitted.`, `enriched.`,
+        `pentimento.`), because the three reuse names such as tissue and sex.
+        A source with no record of a sample leaves its columns empty.
+        """
+        return join_samples(self)
+
+    @cached_property
+    def fastqs(self) -> list[Any]:
+        """One `RunFile` per FASTQ file of the runs: URL, name, size, md5."""
+        return self.runs.files("fastq")
 
     @cached_property
     def supplementary(self) -> Any:
@@ -240,21 +358,35 @@ class Dataset:
             return BamFiles([])
         try:
             files = self._call("fetch_bams", study)
+        except SeqoutError:
+            raise
         except Exception:
             return BamFiles([])
 
-        # endpoint answers per study; narrow by run or experiment accession
-        want = self.accession.upper()
-        mine = [
-            b
-            for b in files.root
-            if want
-            in {
-                (b.run_accession or "").upper(),
-                (b.experiment_accession or "").upper(),
-            }
-        ]
-        return BamFiles(mine) if mine else files
+        # endpoint answers per study. Narrow when opened from a run or experiment
+        if self.kind in ("run", "experiment"):
+            want = self.accession.upper()
+            mine = [
+                b
+                for b in files.root
+                if want
+                in {
+                    (b.run_accession or "").upper(),
+                    (b.experiment_accession or "").upper(),
+                }
+            ]
+            return BamFiles(mine)
+        return files
+
+    @cached_property
+    def similar(self) -> Any:
+        """Studies closest to this dataset in embedding space."""
+        return self._call("fetch_similar", self.project)
+
+    @cached_property
+    def single_cell(self) -> Any:
+        """Per-sample Pentimento single-cell dimensions and read-derived calls."""
+        return self._call("fetch_single_cell", self.project)
 
     @cached_property
     def links(self) -> ProjectCrossReferenceList:
@@ -307,7 +439,7 @@ class ShortNames:
     def paper(
         self, *, pmid: str | None = None, doi: str | None = None
     ) -> PublicationLookupResult:
-        """Reverse lookup: a publication -> the projects that back it."""
+        """Reverse lookup: the projects that back a publication."""
         return _call(self, "find_publication", pmid=pmid, doi=doi)
 
     def author(self, name: str, limit: int = 200) -> AuthorProjectsResponse:
@@ -323,10 +455,22 @@ class ShortNames:
         return _call(self, "sample_search", **kwargs)
 
     def single_cell(
-        self, accession: str, limit: int | None = None, offset: int = 0
+        self,
+        accession: str,
+        limit: int | None = None,
+        offset: int = 0,
+        *,
+        all_rows: bool = False,
     ) -> Any:
         """Per-sample matrix dimensions and read-derived calls for a study."""
-        return _call(self, "fetch_single_cell", accession, limit=limit, offset=offset)
+        return _call(
+            self,
+            "fetch_single_cell",
+            accession,
+            limit=limit,
+            offset=offset,
+            all_rows=all_rows,
+        )
 
     def microbes(self, accession: str, kind: str = "all", **kwargs: Any) -> Any:
         """Report the microbial sequence in one sample's reads, by organism."""
@@ -405,7 +549,7 @@ class ShortNames:
         return _call(self, "fetch_disease_facets", collection)
 
     def disease_projects(self, collection: str, **kwargs: Any) -> Any:
-        """Studies with a sample in a disease collection, or matching a MONDO term."""
+        """Studies with a sample in a disease collection, or that match a MONDO term."""
         return _call(self, "fetch_disease_projects", collection, **kwargs)
 
     def disease_aliases(self, q: str, limit: int = 20) -> Any:
@@ -421,11 +565,11 @@ class ShortNames:
         return _call(self, "fetch_tissue_facets", term)
 
     def tissue_projects(self, term: str, **kwargs: Any) -> Any:
-        """Studies with a sample in a tissue matching `term`."""
+        """Studies with a sample in a tissue that matches `term`."""
         return _call(self, "fetch_tissue_projects", term, **kwargs)
 
     def search_suggest(self, query: str) -> Any:
-        """Suggest spelling corrections for a query; empty when it needs none."""
+        """Suggest spelling corrections for a query. Empty when it needs none."""
         return _call(self, "fetch_search_suggest", query)
 
     def search_facets(self, query: str, **kwargs: Any) -> Any:
@@ -487,3 +631,27 @@ class ShortNames:
     def summaries(self, accessions: list[str]) -> ProjectSummaryResultList:
         """Title / description / organisms for many projects in one request."""
         return _call(self, "bulk_fetch_project_summary", accessions)
+
+    def similar(self, accession: str, limit: int = 10) -> Any:
+        """Studies closest to `accession` in embedding space."""
+        return _call(self, "fetch_similar", accession, limit=limit)
+
+    def convert(self, accessions: Any, db: str | None = None) -> Any:
+        """Resolve and cross-reference one or more accessions across archives."""
+        return _call(self, "convert_accessions", accessions, db=db)
+
+    def tissue_microbes(self, **kwargs: Any) -> Any:
+        """Microbial detection rates per (cohort, tissue, organism) from Pentimento."""
+        return _call(self, "fetch_tissue_microbes", **kwargs)
+
+    def list_sample_values(self, column: str | None = None, limit: int = 50) -> Any:
+        """List harmonised sample columns, or the top values for one column."""
+        return _call(self, "fetch_sample_values", column=column, limit=limit)
+
+    def last_updated(self, db: str | None = None) -> Any:
+        """Latest indexed release timestamp per archive and backend version."""
+        return _call(self, "fetch_last_updated", db=db)
+
+    def search_investigators(self, query: str, **kwargs: Any) -> Any:
+        """Rank investigators (PIs or all authors) behind a search query."""
+        return _call(self, "fetch_search_investigators", query, **kwargs)

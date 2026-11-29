@@ -26,7 +26,7 @@
 #' Totals for studies flagged single-cell modality "Spatial Transcriptomics",
 #' the same population [spatial_projects()] lists. `studies_named_platform`
 #' counts studies whose own text names a specific platform (Visium, Xenium,
-#' MERFISH, ...); the rest only say "spatial transcriptomics" generically.
+#' MERFISH, ...). The rest only say "spatial transcriptomics" generically.
 #'
 #' @inheritParams project
 #' @return A one-row tibble of totals.
@@ -73,7 +73,7 @@ spatial_facets <- function(con = .con()) {
 #' Spatial transcriptomics studies
 #'
 #' One row per study the modality classifier flags "Spatial Transcriptomics".
-#' The platform is named by regex over the study's own text (Visium, Xenium,
+#' A regex over the study's own text names the platform (Visium, Xenium,
 #' MERFISH, CosMx, Slide-seq, Slide-seqV2, Curio Seeker, Stereo-seq, GeoMx DSP,
 #' DBiT-seq, STARmap, osmFISH, HDST, Tomo-seq, Pixel-seq, Molecular
 #' Cartography).
@@ -85,13 +85,13 @@ spatial_facets <- function(con = .con()) {
 #' CosMx, seqFISH, STARmap, osmFISH, Molecular Cartography), `"spot"`
 #' (coarser than single-cell: Visium, Slide-seq, Curio Seeker, Stereo-seq,
 #' DBiT-seq, HDST, Tomo-seq, Pixel-seq) or `"roi"` (GeoMx DSP,
-#' region-of-interest, not single-cell resolution despite reaching this
+#' region-of-interest, not single-cell resolution although it reaches this
 #' population). `technology` is `"imaging"`, `"sequencing"` or `"hybrid"`
-#' (GeoMx DSP: optical ROI selection, sequencing/nCounter readout); it
-#' currently tracks `resolution` one-to-one but is stored separately. A study
-#' naming platforms from two groups (e.g. a GeoMx-vs-Xenium
+#' (GeoMx DSP: optical ROI selection, sequencing/nCounter readout). It
+#' tracks `resolution` one-to-one today but is stored separately. A study
+#' that names platforms from two groups (e.g. a GeoMx-vs-Xenium
 #' comparison) collapses both columns to whichever group is checked first
-#' (single-cell/imaging, then spot/sequencing, then roi/hybrid);
+#' (single-cell/imaging, then spot/sequencing, then roi/hybrid).
 #' `platforms` still lists every name found. `data_availability` is
 #' `"both"`, `"matrix_only"`, `"fastq_only"` or `"neither"`, from
 #' `has_matrix` and `has_fastq`. Filter values come from [spatial_facets()].
@@ -111,7 +111,7 @@ spatial_facets <- function(con = .con()) {
 #' @param sort One of `"year"`, the default, `"n_samples"`, `"n_cells"`,
 #'   `"title"`, `"study_accession"`, `"organism"`.
 #' @param order `"desc"`, the default, or `"asc"`.
-#' @param limit Maximum studies; `NULL` reads all, in pages of up to 200.
+#' @param limit Maximum studies. `NULL` reads all, in pages of up to 200.
 #' @param offset Number of studies to skip.
 #' @inheritParams project
 #'
@@ -145,7 +145,7 @@ spatial_projects <- function(platform = NULL, resolution = NULL,
   .need_api(con, "spatial_projects",
     why = "There is no spatial collection table in the dump."
   )
-  params <- .lower_bools(list(
+  params <- list(
     platform = platform, resolution = resolution, technology = technology,
     data_availability = data_availability,
     organism = organism, tissue = tissue, readout_assay = readout_assay,
@@ -153,6 +153,6 @@ spatial_projects <- function(platform = NULL, resolution = NULL,
     has_matrix = has_matrix, has_fastq = has_fastq,
     is_long_read = is_long_read,
     q = q, sort = sort, order = order
-  ))
+  )
   .walk_pages(con, "/spatial/projects", params, .spt_project_spec(), limit, offset)
 }

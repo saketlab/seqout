@@ -1,8 +1,8 @@
 import contextlib
 import datetime
 import json
+import re
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal, NoReturn, Self, get_args
@@ -18,9 +18,19 @@ from seqout.constants import (
     DEFAULT_REQ_TIMEOUT,
     PARQUET_DUMP_BASE_URL,
 )
-from seqout.dataset import ShortNames
+from seqout.dataset import (
+    _ARCHIVE_SAMPLE_PREFIXES,
+    _EXP_PREFIXES,
+    _RUN_PREFIXES,
+    _STUDY_PREFIXES,
+    ShortNames,
+)
 from seqout.exception import SeqoutError
-from seqout.helpers import _USER_AGENT, _download_file
+from seqout.helpers import (
+    _USER_AGENT,
+    _download_file,
+    download_all,
+)
 from seqout.models.api_models import (
     AuthorProjectsResponse,
     BamFiles,
@@ -47,15 +57,16 @@ from seqout.models.parquet_models import (
 )
 from seqout.utils import (
     StudyRunDownloadMode,
-    _normalize_num_workers,
+    _md5_by_url,
     _run_files_to_fetch,
     _url_destinations,
 )
 
-_STUDY_PREFIXES = ("SRP", "ERP", "DRP", "CRA", "HRA", "PRJ")
-_RUN_PREFIXES = ("SRR", "ERR", "DRR", "CRR", "HRR")
-_EXP_PREFIXES = ("SRX", "ERX", "DRX", "CRX", "HRX")
-_SAMPLE_PREFIXES = ("SRS", "ERS", "DRS", "CRS", "HRS", "SAM")
+
+def _json_list(value: Any) -> list:
+    """Read a list column that arrives as JSON text or as a list already."""
+    return json.loads(value) if isinstance(value, str) and value else list(value or [])
+
 
 # columns of run_download_links that map onto StudyRunsResult.
 _RUN_COLS = (
@@ -99,6 +110,11 @@ ParquetFile = Literal[
 ]
 
 _ALL_PARQUET_FILES: list[ParquetFile] = list(get_args(ParquetFile))
+_PARQUET_TABLE_RE = re.compile(
+    r"(?<![A-Za-z0-9_/.])("
+    + "|".join(sorted(_ALL_PARQUET_FILES, key=len, reverse=True))
+    + r")(?![A-Za-z0-9_/.])"
+)
 
 
 def _rest_only(method: str, reason: str) -> NoReturn:
@@ -154,7 +170,7 @@ class SeqoutParquetClient(ShortNames):
 
     def download_parquet_files(
         self,
-        output_dir: Path,
+        output_dir: Path | str,
         files: list[ParquetFile] = _ALL_PARQUET_FILES,
         num_workers: int | None = None,
         chunk_size: int = DEFAULT_DOWNLOAD_CHUNK_SIZE,
@@ -167,33 +183,18 @@ class SeqoutParquetClient(ShortNames):
         Args:
             output_dir: Created if it does not exist.
             files: Which tables to fetch. Defaults to every table.
-            num_workers: Parallel downloads. Defaults to the core count less two.
+            num_workers: Parallel downloads. Defaults to the core count less two,
+                at most 8: the archives throttle on connection count.
             chunk_size: Bytes per read from the socket.
-            with_pbar: Show a per-file progress bar.
+            with_pbar: Show overall download progress. False suppresses it.
 
         """
-        num_workers = _normalize_num_workers(num_workers)
-        url_to_dest: dict[str, Path] = {}
-        for f in files:
-            url_to_dest[f"{self._base_url}/{f}.parquet"] = output_dir / f"{f}.parquet"
-
-        with ThreadPoolExecutor(num_workers) as pool:
-            futures = {
-                pool.submit(
-                    _download_file,
-                    url=url,
-                    dest_path=dest_path,
-                    chunk_size=chunk_size,
-                    num_retries=self._num_retries,
-                    timeout=self._timeout,
-                    max_wait=self._max_wait,
-                    with_pbar=with_pbar,
-                ): url
-                for url, dest_path in url_to_dest.items()
-            }
-
-            for f in as_completed(futures):
-                f.result()
+        out = Path(output_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        url_to_dest = {
+            f"{self._base_url}/{f}.parquet": out / f"{f}.parquet" for f in files
+        }
+        self._download_many(url_to_dest, num_workers, chunk_size, with_pbar=with_pbar)
 
     def _datasource_from_study_accession(self, study_accession: str) -> _Datasource:
         if study_accession.startswith(("SRP", "ERP", "DRP")):
@@ -210,9 +211,9 @@ class SeqoutParquetClient(ShortNames):
         self, query: str, params: list | None = None
     ) -> DuckDBPyConnection:
         """
-        Run SQL through DuckDB after replacing table names with Parquet scans.
+        Replace table names with Parquet scans, then run the SQL through DuckDB.
 
-        Textual replacement also catches column aliases; choose aliases distinct
+        Textual replacement also catches column aliases, so choose aliases distinct
         from table names.
 
         Args:
@@ -220,11 +221,10 @@ class SeqoutParquetClient(ShortNames):
             params: Values for the query's placeholders.
 
         """
-        for f in _ALL_PARQUET_FILES:
-            if f in query:
-                query = query.replace(
-                    f, f'read_parquet("{self._source}/{f}.parquet")', 1
-                )
+        query = _PARQUET_TABLE_RE.sub(
+            lambda m: f'read_parquet("{self._source}/{m.group(1)}.parquet")',
+            query,
+        )
 
         return self._conn.execute(query, params or [])
 
@@ -276,26 +276,35 @@ class SeqoutParquetClient(ShortNames):
             if result:
                 (overall_design,) = result
 
+        parsed_aliases = (
+            list(dict(json.loads(aliases)).values())
+            if isinstance(aliases, str) and aliases
+            else list(aliases or [])
+        )
+        parsed_centers = _json_list(center_names)
+        parsed_date = (
+            datetime.date.fromisoformat(str(published_at)[:10])
+            if published_at
+            else None
+        )
         return Study(
             accession=accession,
             title=title,
             description=description,
             overall_design=overall_design,
-            aliases=list(dict(json.loads(aliases)).values()),
+            aliases=parsed_aliases,
             organisms=_flatten_json_str_keys(organisms),
             library_strategies=_flatten_json_str_keys(library_strategies),
             assay_l1=_flatten_json_str_keys(assay_l1),
             assay_l2=_flatten_json_str_keys(assay_l2),
             num_experiments=int(num_experiments or 0),
             num_samples=int(num_samples or 0),
-            center_names=json.loads(center_names),
+            center_names=parsed_centers,
             pubmed_id=pubmed_id,
             journal=journal,
             citation_count=int(citation_count or 0),
-            published_at=datetime.datetime.strptime(published_at, "%Y-%m-%d").replace(
-                tzinfo=datetime.UTC
-            ),
-            is_single_cell=is_single_cell,
+            published_at=parsed_date,
+            is_single_cell=bool(is_single_cell),
             single_cell_modality=single_cell_modality,
         )
 
@@ -316,7 +325,7 @@ class SeqoutParquetClient(ShortNames):
 
             for r in rel.fetchall():
                 d = dict(zip(cols, r, strict=False))
-                d["samples"] = json.loads(d["samples"])
+                d["samples"] = _json_list(d["samples"])
                 experiments.append(SraExperiment.model_validate(d))
             return BaseContainer(experiments)
 
@@ -372,7 +381,7 @@ class SeqoutParquetClient(ShortNames):
                     f"failed to fetch samples for {study_accession} study"
                 )
 
-            # samples_ref may be a plain GSM list or a list of @ref objects.
+            # samples_ref can be a plain GSM list or a list of @ref objects.
             samples = [
                 str(v["@ref"] if isinstance(v, dict) else v)
                 for v in json.loads(result[0])
@@ -423,7 +432,33 @@ class SeqoutParquetClient(ShortNames):
                 geo_samples.append(GeoSample.model_validate(d))
 
             return BaseContainer(geo_samples)
+        rows = self._query_rows(
+            "SELECT source_name, sample_title AS title, "
+            "sample_description AS description, organism, organism_part, "
+            "cell_type, genotype, library_strategy, library_source, "
+            "library_selection, attributes_json "
+            "FROM arrayexpress_samples WHERE experiment_accession = ?",
+            [study_accession],
+        )
         ae_samples: list[AeSample] = []
+        for d in rows:
+            raw_attrs = d.pop("attributes_json", None)
+            attrs = (
+                json.loads(raw_attrs)
+                if isinstance(raw_attrs, str) and raw_attrs
+                else {}
+            )
+            ae_samples.append(
+                AeSample.model_validate(
+                    {
+                        **d,
+                        "accession": d.get("source_name") or "",
+                        "source_name": d.get("source_name") or "",
+                        "supplementary_data": [],
+                        "attributes": attrs if isinstance(attrs, dict) else {},
+                    }
+                )
+            )
         return BaseContainer(ae_samples)
 
     def fetch_samples(
@@ -496,18 +531,66 @@ class SeqoutParquetClient(ShortNames):
 
     def fetch_study_experiments(self, study_id: str) -> StudyExperimentsResults:
         """Fetch the library preparations of a study."""
-        rows = self._query_rows(
-            "SELECT accession, title, design_description, library_layout, "
-            "library_name, library_selection, library_source, library_strategy, "
-            "samples, platform, instrument_model, submission "
-            "FROM sra_experiments WHERE study = ?",
-            [study_id],
-        )
-        exps: list[StudyExperimentsResult] = []
-        for d in rows:
-            d["samples"] = json.loads(d["samples"]) if d.get("samples") else []
-            exps.append(StudyExperimentsResult.model_validate(d))
-        return StudyExperimentsResults(exps)
+        up = study_id.upper()
+        if up.startswith(("ERP", "PRJ")):
+            rows = self._query_rows(
+                "SELECT DISTINCT experiment_accession AS accession, "
+                "experiment_title AS title, library_layout, library_name, "
+                "library_selection, library_source, library_strategy, "
+                "sample_accession, instrument_platform AS platform, "
+                "instrument_model "
+                "FROM ena_experiments WHERE study_accession = ?",
+                [study_id],
+            )
+            exps = [
+                StudyExperimentsResult.model_validate(
+                    {
+                        **d,
+                        "samples": [d["sample_accession"]]
+                        if d.get("sample_accession")
+                        else [],
+                    }
+                )
+                for d in rows
+            ]
+            if exps:
+                return StudyExperimentsResults(exps)
+
+        def by_study(table: str) -> list[StudyExperimentsResult]:
+            found = self._query_rows(
+                "SELECT accession, title, design_description, library_layout, "  # noqa: S608
+                "library_name, library_selection, library_source, library_strategy, "
+                "samples, platform, instrument_model, submission "
+                f"FROM {table} WHERE study = ?",
+                [study_id],
+            )
+            parsed = []
+            for d in found:
+                d["samples"] = _json_list(d.get("samples"))
+                parsed.append(StudyExperimentsResult.model_validate(d))
+            return parsed
+
+        # a dump without the table raises IOException. A bad query must surface
+        if up.startswith("DRP"):
+            with contextlib.suppress(duckdb.IOException):
+                exps = by_study("dra_experiments")
+                if exps:
+                    return StudyExperimentsResults(exps)
+        if up.startswith(("CRA", "HRA")):
+            with contextlib.suppress(duckdb.IOException):
+                rows = self._query_rows(
+                    "SELECT accession, title, library_layout, library_name, "
+                    "library_selection, library_source, library_strategy, "
+                    "platform, instrument_model "
+                    "FROM gsa_experiments WHERE study_accession = ?",
+                    [study_id],
+                )
+                if rows:
+                    return StudyExperimentsResults(
+                        [StudyExperimentsResult.model_validate(d) for d in rows]
+                    )
+
+        return StudyExperimentsResults(by_study("sra_experiments"))
 
     def find_publication(
         self, *, pmid: str | None = None, doi: str | None = None
@@ -557,7 +640,7 @@ class SeqoutParquetClient(ShortNames):
         """
         List GEO datasets whose contributor names contain the given name.
 
-        Parquet has GEO contributors only; API searches publication authors
+        Parquet has GEO contributors only. API searches publication authors
         across sources.
 
         Args:
@@ -708,7 +791,7 @@ class SeqoutParquetClient(ShortNames):
                 [accession],
             )
             return rows[0].get("study") if rows else None
-        if up.startswith(_SAMPLE_PREFIXES):
+        if up.startswith(_ARCHIVE_SAMPLE_PREFIXES):
             rows = self._query_rows(
                 "SELECT study FROM sra_experiments "
                 "WHERE samples LIKE '%' || ? || '%' LIMIT 1",
@@ -756,39 +839,50 @@ class SeqoutParquetClient(ShortNames):
         chunk_size: int,
         *,
         with_pbar: bool,
+        md5s: dict[str, str] | None = None,
     ) -> None:
-        num_workers = _normalize_num_workers(num_workers)
-        with ThreadPoolExecutor(num_workers) as pool:
-            futures = {
-                pool.submit(
-                    _download_file,
-                    url=url,
-                    dest_path=dest_path,
-                    chunk_size=chunk_size,
-                    num_retries=self._num_retries,
-                    timeout=self._timeout,
-                    max_wait=self._max_wait,
-                    with_pbar=with_pbar,
-                ): url
-                for url, dest_path in url_to_dest.items()
-            }
-            for f in as_completed(futures):
-                f.result()
+        def fetch(url: str, dest_path: Path) -> None:
+            _download_file(
+                url=url,
+                dest_path=dest_path,
+                chunk_size=chunk_size,
+                num_retries=self._num_retries,
+                timeout=self._timeout,
+                max_wait=self._max_wait,
+                with_pbar=with_pbar,
+            )
+
+        download_all(
+            url_to_dest, fetch, num_workers=num_workers, with_pbar=with_pbar, md5s=md5s
+        )
 
     def download_files(
         self,
         urls: list[str],
-        out_dir: Path,
+        out_dir: Path | str,
         *,
         names: list[str] | None = None,
+        md5s: list[str | None] | None = None,
         num_workers: int | None = None,
         chunk_size: int = DEFAULT_DOWNLOAD_CHUNK_SIZE,
-        with_pbar: bool = False,
+        with_pbar: bool = True,
     ) -> None:
-        """Download a bare list of URLs into out_dir, as `names` when given."""
+        """
+        Download a bare list of URLs into out_dir, as `names` when given.
+
+        A file whose checksum is not the one in `md5s` is deleted and raises.
+        """
+        out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         url_to_dest = _url_destinations(urls, out_dir, names)
-        self._download_many(url_to_dest, num_workers, chunk_size, with_pbar=with_pbar)
+        self._download_many(
+            url_to_dest,
+            num_workers,
+            chunk_size,
+            with_pbar=with_pbar,
+            # keyed by URL: two spellings of one URL are one download
+            md5s=_md5_by_url(urls, md5s),
+        )
 
     def tables(self) -> pd.DataFrame:
         """
@@ -817,8 +911,8 @@ class SeqoutParquetClient(ShortNames):
         """
         Raise because complete alignment metadata lives behind the REST API.
 
-        `run_download_links` lacks the ArrayExpress side, so Parquet would be
-        partial.
+        `run_download_links` lacks the ArrayExpress side, so a Parquet
+        answer is partial.
         """
         _rest_only("fetch_bams", "Open an API client for it: connect().get(...).bams")
 
@@ -830,23 +924,23 @@ class SeqoutParquetClient(ShortNames):
         """
         Raise because complete BibTeX rendering lives behind the REST API.
 
-        The dump lacks reanalysis-paper records, so Parquet would be partial.
+        The dump lacks reanalysis-paper records, so a Parquet answer is partial.
         """
         _rest_only("citations", "Open an API client for it: connect().citations(...)")
 
     def download_project_supplementary_data(
         self,
         metadata: ProjectMetadataResult,
-        out_dir: Path,
+        out_dir: Path | str,
         *,
         num_workers: int | None = None,
         chunk_size: int = DEFAULT_DOWNLOAD_CHUNK_SIZE,
-        with_pbar: bool = False,
+        with_pbar: bool = True,
     ) -> None:
         """Download a project's supplementary files into out_dir."""
         self.download_files(
             [url for url, _ in metadata.supplementary_data],
-            out_dir,
+            Path(out_dir),
             num_workers=num_workers,
             chunk_size=chunk_size,
             with_pbar=with_pbar,
@@ -855,7 +949,7 @@ class SeqoutParquetClient(ShortNames):
     def download_study_runs_data(
         self,
         runs: StudyRunsResults,
-        out_dir: Path,
+        out_dir: Path | str,
         mode: StudyRunDownloadMode | None = None,
         *,
         num_workers: int | None = None,
@@ -876,9 +970,10 @@ class SeqoutParquetClient(ShortNames):
             mode: Which copy to take: "fastq", "sra" (NCBI's full-quality copy)
                 or "sra_lite" (binned quality scores). None takes the first each
                 run offers, in that order.
-            num_workers: Parallel downloads. Defaults to the core count less two.
+            num_workers: Parallel downloads. Defaults to the core count less two,
+                at most 8: the archives throttle on connection count.
             chunk_size: Bytes per read from the socket.
-            with_pbar: Show a per-file progress bar.
+            with_pbar: Show overall download progress. False suppresses it.
 
         Raises:
             ValueError: If no run is served in `mode`, or `mode` is not one.
@@ -887,15 +982,18 @@ class SeqoutParquetClient(ShortNames):
         files = _run_files_to_fetch(runs, mode)
         self.download_files(
             [f.url for f in files],
-            out_dir,
+            Path(out_dir),
             names=[f.name for f in files],
+            md5s=[f.md5 for f in files],
             num_workers=num_workers,
             chunk_size=chunk_size,
             with_pbar=with_pbar,
         )
 
     def close(self) -> None:
-        """Release client resources. The DuckDB connection is closed on exit."""
+        """Release client resources and close the DuckDB connection."""
+        with contextlib.suppress(Exception):
+            self._conn.close()
 
     def __enter__(self) -> Self:
         return self
@@ -910,13 +1008,22 @@ def _collection(name: str) -> tuple[str, ...]:
 
 # REST-only methods, keyed by the message to raise
 _REST_ONLY_BY_REASON: dict[str, tuple[str, ...]] = {
-    "The harmonised sample table is not in the dump.": ("sample_search",),
+    "The harmonised sample table is not in the dump.": (
+        "sample_search",
+        "fetch_project_enriched_metadata",
+        "fetch_sample_values",
+    ),
+    "The parser that reads the sentence runs on the server.": ("search_nl",),
+    "There is no supplementary-file scan table in the dump.": (
+        "fetch_supplementary_files",
+    ),
     "There is no Pentimento table in the dump.": (
         "fetch_single_cell",
         "fetch_microbes",
         "fetch_single_cell_studies",
         "fetch_single_cell_status",
         "fetch_single_cell_summary",
+        "fetch_tissue_microbes",
     ),
     "There is no long-read collection table in the dump.": _collection("longread"),
     "There is no long-read chemistry table in the dump.": ("fetch_longread_chemistry",),
@@ -929,7 +1036,12 @@ _REST_ONLY_BY_REASON: dict[str, tuple[str, ...]] = {
     "There is no disease collection table in the dump.": _collection("disease"),
     "There is no disease alias table in the dump.": ("fetch_disease_aliases",),
     "There is no tissue collection table in the dump.": _collection("tissue"),
-    "The search index is not in the dump.": ("fetch_search_suggest",),
+    "The search index is not in the dump; use execute_query() for SQL over it.": (
+        "search",
+        "bulk_search",
+        "fetch_search_suggest",
+        "fetch_search_investigators",
+    ),
     "The search index is not in the dump; group with execute_query instead.": (
         "fetch_search_facets",
     ),
@@ -944,7 +1056,26 @@ _REST_ONLY_BY_REASON: dict[str, tuple[str, ...]] = {
     ),
     "The ontology graph is a separate database and is not in the dump.": (
         "fetch_ontology_term",
+        "search_ontology",
+        "match_ontology",
+        "ontology_descendants",
+        "map_to_ontology",
     ),
+    "Precomputed embedding neighbors are not in the dump.": ("fetch_similar",),
+    "Batch cross-archive conversion runs on the server.": (
+        "convert_accessions",
+        "classify_accession",
+        "fetch_cross_references",
+    ),
+    "Use execute_query() over unified_metadata for summaries or metadata.": (
+        "fetch_project_summary",
+        "bulk_fetch_project_summary",
+        "fetch_experiment_runs",
+        "fetch_sample_metadata",
+        "fetch_sample_detailed_metadata",
+    ),
+    "Index freshness metadata is served by the REST API.": ("fetch_last_updated",),
+    "Open an API client for it: connect().download_bams(...).": ("download_bams",),
 }
 _REST_ONLY = {m: why for why, methods in _REST_ONLY_BY_REASON.items() for m in methods}
 

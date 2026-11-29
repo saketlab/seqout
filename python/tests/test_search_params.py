@@ -110,7 +110,7 @@ def test_the_cli_builds_a_params_object_that_validates():
 
 
 class TestPlan:
-    """Filters pick the endpoint; the client applies what the server cannot."""
+    """Filters pick the endpoint. The client applies what the server cannot."""
 
     def test_a_shared_filter_stays_on_the_full_text_search(self):
         plan = plan_search("liver", country=["Japan"], journal=["Nature"])
@@ -126,7 +126,7 @@ class TestPlan:
         assert plan_search("liver", db="geo", assay_l1="X").params.source == "geo"
 
     def test_the_day_bounds_are_kept_back_rather_than_dropped(self):
-        # The structured endpoint has no date_from; FastAPI would drop it silently.
+        # The structured endpoint has no date_from, and FastAPI drops it silently.
         plan = plan_search("liver", assay_l1="X", date_from="2024-01-01")
         assert "date_from" not in plan.params.model_dump(exclude_none=True)
         assert plan.date_from == "2024-01-01"
@@ -295,7 +295,7 @@ class TestCitations:
 
 
 class TestBams:
-    """Alignment files: list before fetching, flag requester-pays."""
+    """Alignment files: list before a fetch, flag requester-pays."""
 
     def _files(self):
         from seqout.models.api_models import BamFile, BamFiles
@@ -351,7 +351,7 @@ class TestBams:
         assert sq.download_bams("SRP071083", tmp_path) == []
 
     def test_a_checksum_mismatch_deletes_the_file(self, tmp_path):
-        from seqout.clients.api import _md5_matches
+        from seqout.helpers import _md5_matches
 
         f = tmp_path / "x.bam"
         f.write_bytes(b"hello")
@@ -459,7 +459,7 @@ class TestPager:
         assert "412 files" in seen[0][0]
 
     def test_the_page_count_firms_up_once_the_rows_run_out(self):
-        # "+" while more may be coming, "/N" once the iterator is exhausted.
+        # "+" while more rows can come, "/N" once the iterator is exhausted.
         seen = self._run(["right", "right", "q"], self._rows(), total=7)
         assert "page 1+" in seen[0][0]
         assert "page 3/3" in seen[-1][0]
@@ -593,7 +593,7 @@ class TestBamsNarrowing:
 
 
 def test_expansion_off_asks_for_the_words_as_typed():
-    # `expand` is the website's term-expansion switch; the server calls it
+    # `expand` is the website's term-expansion switch. The server calls it
     # `structured`.
     sent = plan_search("liver cancer", expand=False).params.model_dump(
         exclude_none=True
@@ -607,7 +607,7 @@ def test_expansion_off_asks_for_the_words_as_typed():
 def test_case_sensitive_is_a_full_text_switch():
     sent = plan_search("LINE", case_sensitive=True).params.model_dump(exclude_none=True)
     assert sent["case_sensitive"] is True
-    # /search/structured has no case-sensitive match; refuse rather than drop it.
+    # /search/structured has no case-sensitive match, so refuse rather than drop it.
     with pytest.raises(ValueError, match="case_sensitive"):
         plan_search("LINE", assay_l1="Transcriptomic", case_sensitive=True)
 
@@ -620,7 +620,7 @@ def test_an_ontology_is_switched_off_by_name_whatever_the_capitals():
 
 
 def test_an_unknown_ontology_is_refused():
-    # The server ignores unknown ids, so a typo would silently filter nothing.
+    # The server ignores unknown ids, so a typo silently filters nothing.
     with pytest.raises(ValidationError) as excinfo:
         SearchParams(q="liver", exclude_ontology=["MESHY"])
     assert "MESHY" in str(excinfo.value)

@@ -78,3 +78,29 @@ test_that("sparse input works", {
 
   expect_identical(as.character(out), c("neuron", "microglia"))
 })
+
+test_that("neighbor_agreement counts only the other batch", {
+  neighbors <- matrix(c(2L, 1L, 4L, 3L))
+  labels <- c("T", "T", "B", NA)
+  expect_equal(neighbor_agreement(neighbors, labels), c(labels = 1))
+  # cells 1 and 2 are in different batches and agree; 3 and 4 share a batch
+  expect_equal(
+    neighbor_agreement(neighbors, labels, batch = c("a", "b", "a", "a")),
+    c(other_batch = 0.5, labels = 1)
+  )
+  both <- neighbor_agreement(neighbors, data.frame(x = labels, y = c("m", "n", "m", "m")))
+  expect_equal(both, c(x = 1, y = 0.5))
+})
+
+test_that("gene names come from the symbol column when the files give one", {
+  m <- list(
+    X = matrix(1:6, 3, dimnames = list(c("ENSG01", "ENSG02", "ENSG03"), c("a", "b"))),
+    var = data.frame(symbol = c("TP53", "TP53", NA), row.names = c("ENSG01", "ENSG02", "ENSG03"))
+  )
+  out <- seqout:::.name_by_gene(m)
+  expect_equal(rownames(out$X), c("TP53", "TP53.1", "ENSG03"))
+  expect_equal(rownames(out$var), rownames(out$X))
+  # row names that are not identifiers stay
+  rownames(m$X) <- rownames(m$var) <- c("A", "B", "C")
+  expect_equal(rownames(seqout:::.name_by_gene(m)$X), c("A", "B", "C"))
+})

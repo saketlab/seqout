@@ -88,11 +88,11 @@ test_that("an empty page stops the walk rather than looping", {
   expect_equal(page, 1)
 })
 
-test_that("single_cell filters locally and reads every page", {
+test_that("is_single_cell filters locally and reads every page", {
   testthat::local_mocked_bindings(
     .api_get = function(con, path, ...) {
       dots <- list(...)
-      expect_null(dots$single_cell) # no such server-side parameter
+      expect_null(dots$is_single_cell) # no such server-side parameter
       if (identical(dots$offset, 0)) {
         list(
           total = 2, count = 1, offset = 0,
@@ -106,11 +106,11 @@ test_that("single_cell filters locally and reads every page", {
       }
     }
   )
-  out <- longread_projects(single_cell = TRUE, con = rest_con())
+  out <- longread_projects(is_single_cell = TRUE, con = rest_con())
   expect_equal(out$study_accession, "GSE2")
 })
 
-test_that("single_cell with limit stops once limit is met", {
+test_that("is_single_cell with limit stops once limit is met", {
   # Stop once enough sorted rows survive the local filter.
   calls <- 0
   testthat::local_mocked_bindings(
@@ -125,7 +125,7 @@ test_that("single_cell with limit stops once limit is met", {
       )
     }
   )
-  out <- longread_projects(single_cell = TRUE, limit = 2, con = rest_con())
+  out <- longread_projects(is_single_cell = TRUE, limit = 2, con = rest_con())
   expect_equal(out$study_accession, c("GSE1", "GSE2"))
   expect_equal(calls, 1)
 })
@@ -159,8 +159,8 @@ test_that("boolean filters reach the server as lowercase strings", {
     }
   )
   longread_projects(long_read_only = TRUE, has_fastq = FALSE, con = rest_con())
-  expect_equal(seen$long_read_only, "true")
-  expect_equal(seen$has_fastq, "false")
+  expect_equal(seen$long_read_only, TRUE)
+  expect_equal(seen$has_fastq, FALSE)
 })
 
 test_that("project_longread_chemistry reads the resolved study's runs", {
@@ -191,5 +191,5 @@ test_that("seqout_search accepts long_read as a filter", {
     }
   )
   seqout_search("liver fibrosis", long_read = TRUE, con = rest_con())
-  expect_equal(seen[[1]]$long_read, "true")
+  expect_equal(seen[[1]]$long_read, TRUE)
 })

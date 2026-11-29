@@ -19,7 +19,7 @@ class Study(BaseModel):
     citation_count: int
     aliases: list[str]
     organisms: list[str]
-    # None means the backend cannot answer; [] would read as "has none"
+    # None means the backend cannot answer. [] reads as "has none".
     library_strategies: list[str] | None = None
     assay_l1: list[str] | None = None
     assay_l2: list[str] | None = None
@@ -109,11 +109,11 @@ class GeoSample(_Sample):
 
 class AeSample(_Sample):
     source_name: str
-    library_strategy: str
-    library_source: str
-    library_selection: str
+    library_strategy: str | None = None
+    library_source: str | None = None
+    library_selection: str | None = None
     organism: str | None = None
     organism_part: str | None = None
     cell_type: str | None = None
     genotype: str | None = None
-    attributes: dict
+    attributes: dict = {}

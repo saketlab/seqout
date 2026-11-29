@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from seqout.clients.api import SeqoutAPIClient
-from seqout.cohort import COHORT_FILTERS, check_filters
+from seqout.cohort import COHORT_FILTERS, check_filters, is_single_cell
 from seqout.models.cohort_models import (
     Cohort,
     CohortSample,
@@ -33,22 +33,25 @@ class TestFilters:
             "age_min_years",
             "min_cell_count",  # range
             "microbe",
-            "has_viral_reads",  # read-derived
+            "hpv_type",  # read-derived
         ):
             assert name in COHORT_FILTERS
 
 
+class TestSingleCellAssay:
+    def test_sc_inside_a_word_is_not_a_single_cell_assay(self):
+        bulk = CohortSample(
+            assay="RNA-Seq",
+            assay_ontology_name="transcription profiling by high throughput sequencing",
+        )
+        assert not is_single_cell(bulk, "assay")
+        assert is_single_cell(CohortSample(assay="snATAC-seq"), "assay")
+
+
 class TestSampleSearch:
-    def _client(self, pages):
-        sq = SeqoutAPIClient()
-        seen = []
-
-        def fake(url, params, response_model):
-            seen.append(params)
-            return response_model.model_validate(pages[len(seen) - 1])
-
-        sq._sender = fake
-        return sq, seen
+    @pytest.fixture(autouse=True)
+    def _pages(self, mock_paginated_client):
+        self._client = mock_paginated_client
 
     def test_a_filter_is_required(self):
         with pytest.raises(ValueError, match="at least one filter"):
@@ -84,7 +87,7 @@ class TestSampleSearch:
         assert seen[1]["offset"] == 1
 
     def test_a_page_with_no_rows_stops_the_walk(self):
-        # A stale next_offset would otherwise page forever.
+        # A stale next_offset otherwise pages forever.
         sq, seen = self._client([{"samples": [], "total": 9, "next_offset": 500}])
         assert len(sq.sample_search(tissue="liver")) == 0
         assert len(seen) == 1
@@ -97,10 +100,61 @@ class TestSampleSearch:
         assert len(out) == 3
         assert seen[0]["limit"] == 3
 
+    def test_the_microbe_tier_filters_are_forwarded(self):
+        sq, seen = self._client([{"samples": [], "total": 0}])
+        sq.sample_search(
+            microbe="HSV1", microbe_tier="any", microbe_exclude_background=True
+        )
+        assert seen[0]["microbe_tier"] == "any"
+        assert seen[0]["microbe_exclude_background"] == "true"
+
+    def test_single_cell_reads_full_pages_until_limit_rows_match(self):
+        sq, seen = self._client(
+            [
+                {
+                    "samples": [
+                        {"sample": "B1", "assay": "RNA-Seq"},
+                        {"sample": "S1", "assay": "scRNA-Seq"},
+                    ],
+                    "total": 4,
+                    "next_offset": 2,
+                },
+                {
+                    "samples": [
+                        {"sample": "S2", "assay": "10x 3' v3"},
+                        {"sample": "S3", "assay_is_single_cell": True},
+                    ],
+                    "total": 4,
+                },
+            ]
+        )
+        out = sq.sample_search(tissue="lung", single_cell="either", limit=2)
+        assert [s.sample for s in out] == ["S1", "S2"]
+        assert out.total == 4
+        # the first page's hit rate sizes the second page
+        assert [p["limit"] for p in seen] == [8, 3]
+
+    def test_the_flag_route_filters_on_the_server_and_warns(self, caplog):
+        sq, seen = self._client([{"samples": [], "total": 0}])
+        with caplog.at_level("WARNING"):
+            sq.sample_search(tissue="liver", single_cell="flag")
+        assert seen[0]["single_cell_only"] == "true"
+        assert "assay_is_single_cell" in caplog.text
+
+    def test_the_two_ways_of_asking_cannot_be_combined(self):
+        with pytest.raises(ValueError, match="not both"):
+            SeqoutAPIClient().sample_search(
+                tissue="liver", single_cell="assay", single_cell_only=True
+            )
+
+    def test_an_unknown_single_cell_route_is_refused(self):
+        with pytest.raises(ValueError, match="single_cell must be"):
+            SeqoutAPIClient().sample_search(tissue="liver", single_cell="assays")
+
     def test_descendants_are_expanded_unless_told_otherwise(self):
         sq, seen = self._client([{"samples": [], "total": 0}])
         sq.sample_search(disease_ontology_id="MONDO:0005061")
-        assert seen[0]["include_descendants"] is True
+        assert seen[0]["include_descendants"] == "true"
 
 
 class TestContainers:
@@ -203,7 +257,7 @@ class TestSupplementary:
         assert len(d.supplementary) == 0
 
     def test_a_sample_lists_only_its_own(self):
-        # Reading them through the series would answer with the whole series.
+        # A read through the series answers with the whole series.
         d = self._dataset(
             "GSM1",
             detail=self._record(

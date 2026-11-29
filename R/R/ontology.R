@@ -70,7 +70,7 @@ ontology <- function(term, max_hops = 2, children = TRUE, con = .con()) {
     con, "/ontology/term",
     term = term,
     max_hops = max_hops,
-    # httr2 writes a logical as TRUE/FALSE; the API reads the JSON spelling.
+    # httr2 writes a logical as TRUE/FALSE. The API reads the JSON spelling.
     children = tolower(as.character(isTRUE(children))),
     null_on = 404L
   )
@@ -91,13 +91,55 @@ ontology <- function(term, max_hops = 2, children = TRUE, con = .con()) {
   out
 }
 
+#' The identifiers of a term and of the terms below it
+#'
+#' Walks the hierarchy down from `term` and makes one request for each term
+#' that has children.
+#'
+#' Reads REST. The ontology graph is absent from the dump.
+#'
+#' @param term The name of the term to start from.
+#' @param depth How many levels to walk down.
+#' @param ontology Keep the identifiers of one source, for example `"CL"`. A
+#'   child with no identifier from it is not followed.
+#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#'
+#' @return A character vector of CURIEs.
+#'
+#' @seealso [ontology()], which gives the direct children of a term.
+#'
+#' @export
+#' @examplesIf SeqoutOnline()
+#' \donttest{
+#' OntologyDescendants("plasma cell", depth = 1, ontology = "CL")
+#' }
+ontology_descendants <- function(term, depth = 4, ontology = NULL, con = .con()) {
+  top <- ontology(term, max_hops = 1, con = con)
+  ids <- unlist(top$xrefs[top$relation == "term"])
+  seen <- term
+  kids <- top[top$relation == "child", ]
+  for (d in seq_len(depth)) {
+    own <- vapply(kids$xrefs, function(x) length(.onto_ids_in(x, ontology)) > 0L, logical(1))
+    kids <- kids[!kids$name %in% seen & own, ]
+    ids <- c(ids, unlist(kids$xrefs))
+    seen <- c(seen, kids$name)
+    parents <- unique(kids$name[kids$has_children])
+    if (!length(parents) || d == depth) break
+    kids <- do.call(rbind, lapply(parents, function(name) {
+      below <- ontology(name, max_hops = 1, con = con)
+      below[below$relation == "child", ]
+    }))
+  }
+  unique(.onto_ids_in(ids, ontology))
+}
+
 #' Map a column of labels to ontology identifiers
 #'
 #' Adds `<column>_ontology_id` columns with comma-separated CURIEs.
 #' Missing or empty labels become `NA`.
 #'
 #' Only the identifiers of the label itself are read. Under `use_synonyms`,
-#' synonym IDs can be narrower; own IDs win.
+#' synonym IDs can be narrower. Own IDs win.
 #'
 #' Reads REST. The ontology graph is absent from the dump.
 #'
@@ -109,9 +151,19 @@ ontology <- function(term, max_hops = 2, children = TRUE, con = .con()) {
 #'   identifiers of its synonyms. `FALSE` by default.
 #' @param max_hops How far to walk the synonym links, 1 to 4. Read only when
 #'   `use_synonyms` is `TRUE`.
+#' @param min_score Least word overlap, 0 to 1, for fuzzy name-search matches.
+#'   Read only when `fuzzy` is `TRUE`.
+#' @param fuzzy Match with [ontology_match()] instead of an exact lookup, so
+#'   that `"CD14 Mono"` finds its term, and add `<column>_ontology_name` and
+#'   `<column>_ontology_match` (`"exact"`, `"normalised"`, `"fuzzy"`,
+#'   `"partial"`) beside the identifier. Read the rows that are not `"exact"`:
+#'   the nearest name is not always the correct cell. Cannot be combined with
+#'   `use_synonyms`.
 #' @inheritParams ontology
 #'
-#' @return `x` with one new character column for each column that you named.
+#' @return `x` with one new character column for each column that you named,
+#'   and two more (the name of the term and the kind of match) when `fuzzy`
+#'   is `TRUE`.
 #'
 #' @seealso [ontology()] for what the graph holds about one term.
 #'
@@ -126,9 +178,13 @@ ontology <- function(term, max_hops = 2, children = TRUE, con = .con()) {
 #'
 #' # allow synonym IDs
 #' MapToOntology(meta, "celltype", use_synonyms = TRUE)
+#'
+#' # abbreviations as authors deposit them
+#' MapToOntology(data.frame(label = c("CD14 Mono", "CD4 TCM")), "label", ontology = "CL", fuzzy = TRUE)
 #' }
 map_to_ontology <- function(x, columns, ontology = NULL, use_synonyms = FALSE,
-                            max_hops = 1, con = .con()) {
+                            max_hops = 1, min_score = 0.7, fuzzy = FALSE,
+                            con = .con()) {
   .need_api(
     con, "map_to_ontology",
     why = "The ontology graph is a separate database and is not in the dump."
@@ -141,25 +197,40 @@ map_to_ontology <- function(x, columns, ontology = NULL, use_synonyms = FALSE,
   if (length(bad)) {
     cli::cli_abort("{.arg {bad}} {?is/are} not a column of {.arg x}.")
   }
+  ontology <- .onto_source(ontology)
 
-  labels <- unique(unlist(lapply(x[columns], function(v) trimws(as.character(v)))))
+  # trimmed as ontology_match() trims, or a padded label misses its own row
+  keys <- lapply(x[columns], function(v) .onto_trim(as.character(v)))
+  labels <- unique(unlist(keys, use.names = FALSE))
   labels <- labels[!is.na(labels) & nzchar(labels)]
-  # call position resolves to ontology(); the argument filters IDs
+  if (isTRUE(fuzzy)) {
+    if (isTRUE(use_synonyms)) {
+      cli::cli_abort("{.arg use_synonyms} is not read when {.arg fuzzy} is {.code TRUE}.")
+    }
+    hits <- ontology_match(labels, ontology = ontology, min_score = min_score, con = con)
+    for (column in columns) {
+      at <- match(keys[[column]], hits$label)
+      x[[paste0(column, "_ontology_id")]] <- hits$id[at]
+      x[[paste0(column, "_ontology_name")]] <- hits$name[at]
+      x[[paste0(column, "_ontology_match")]] <- hits$match[at]
+    }
+    return(x)
+  }
+  # call position resolves to ontology(). The argument filters IDs
   found <- vapply(labels, function(l) {
     onto <- ontology(l, max_hops = max_hops, children = FALSE, con = con)
     .ontology_ids(onto, ontology, use_synonyms)
   }, character(1))
 
   for (column in columns) {
-    key <- trimws(as.character(x[[column]]))
-    x[[paste0(column, "_ontology_id")]] <- unname(found[key])
+    x[[paste0(column, "_ontology_id")]] <- unname(found[keys[[column]]])
   }
   x
 }
 
 #' CURIEs for one label
 #'
-#' Term CURIEs win; synonym CURIEs fill gaps when requested.
+#' Term CURIEs win. Synonym CURIEs fill gaps when requested.
 #' @noRd
 .ontology_ids <- function(onto, ontology = NULL, use_synonyms = FALSE) {
   if (nrow(onto) == 0) {
@@ -169,10 +240,7 @@ map_to_ontology <- function(x, columns, ontology = NULL, use_synonyms = FALSE,
   if (!length(xrefs) && isTRUE(use_synonyms)) {
     xrefs <- unlist(onto$xrefs[onto$relation == "synonym"], use.names = FALSE)
   }
-  if (!is.null(ontology)) {
-    # CVCL_0030 has no colon, so prefix ends at colon or underscore
-    xrefs <- xrefs[sub("[:_].*$", "", xrefs) == ontology]
-  }
+  xrefs <- .onto_ids_in(xrefs, ontology)
   if (!length(xrefs)) {
     return(NA_character_)
   }

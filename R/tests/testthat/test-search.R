@@ -18,8 +18,8 @@ test_that("filters must be named", {
 })
 
 test_that("the filter set is the API's, less the names that meant two things", {
-  # Date filters use updated_at consistently across endpoints; center_name is
-  # returned on each row for local filtering.
+  # Date filters use updated_at consistently across endpoints. Each row
+  # returns center_name for local filtering.
   expect_setequal(seqout:::.search_filters, c(
     "db", "source", "organism", "library_strategy", "library_source",
     "platform", "country", "journal", "instrument_model", "multi_platform",
@@ -85,7 +85,7 @@ test_that("the endpoint is chosen from the filters, not by the caller", {
   # Route to /search to preserve study-country semantics.
   expect_equal(seen[[2]]$path, "/search")
 
-  # db and source name the same thing; each endpoint gets its own spelling.
+  # db and source name the same thing, and each endpoint gets its own spelling.
   expect_equal(seen[[3]]$path, "/search")
   expect_equal(seen[[3]]$params$db, "geo")
 
@@ -115,7 +115,7 @@ test_that("the day bounds survive a structured search, applied in R", {
     con = rest_con()
   )
 
-  # Not sent: the endpoint would silently drop it.
+  # Not sent: the endpoint silently drops it.
   expect_null(seen[[1]]$params$date_from)
   expect_equal(seen[[1]]$path, "/search/structured")
   expect_equal(out$accession, c("B", "C"))
@@ -154,8 +154,8 @@ test_that("limit asks for only the pages it needs; no limit asks for all", {
 })
 
 test_that("paging maps the response's cursor names onto the request's", {
-  # The server answers with rank/accession (or sort_value/accession); the
-  # request spells them cursor_rank/cursor_acc/cursor_sort. Getting this wrong
+  # The server answers with rank/accession (or sort_value/accession). The
+  # request spells them cursor_rank/cursor_acc/cursor_sort. A wrong mapping
   # leaves the cursor NULL and re-fetches page 1 forever.
   seen <- list()
   page <- 0
@@ -211,8 +211,8 @@ test_that("paging stops on an empty page rather than looping", {
 })
 
 test_that("the rank cursor keeps full float8 precision", {
-  # httr2 would format a bare double with getOption("digits") = 7 sig digits.
-  # Rounded up that re-returns the boundary row; rounded down it skips rows.
+  # httr2 formats a bare double with getOption("digits") = 7 sig digits.
+  # Rounded up, that re-returns the boundary row. Rounded down, it skips rows.
   rank <- 0.57102183997631073
   seen <- list()
   page <- 0
@@ -273,7 +273,7 @@ test_that("case_sensitive is sent to the full-text search only", {
   )
 
   seqout_search("LINE", case_sensitive = TRUE, con = rest_con())
-  expect_equal(seen[[1]]$case_sensitive, "true")
+  expect_equal(seen[[1]]$case_sensitive, TRUE)
 
   # /search/structured has no case-sensitive match, so it must not be dropped silently.
   expect_error(
@@ -283,8 +283,8 @@ test_that("case_sensitive is sent to the full-text search only", {
 })
 
 test_that("a boolean query is refused rather than flattened into words", {
-  # The structured endpoint has no boolean parser, so liver NOT mouse would
-  # come back as everything matching liver, not and mouse.
+  # The structured endpoint has no boolean parser, so liver NOT mouse
+  # comes back as everything that matches liver, not and mouse.
   expect_error(
     seqout_search("liver NOT mouse", assay_l1 = "Transcriptomic", con = rest_con()),
     "boolean"
@@ -318,7 +318,7 @@ test_that("term expansion is switched off with one flag, and off by name", {
   expect_null(seen[[1]]$exclude_ontology)
   expect_equal(seen[[2]]$structured, "true")
 
-  # One comma-joined parameter with server-spelled ids; an unknown name
+  # One comma-joined parameter with server-spelled ids. An unknown name
   # silently keeps every synonym.
   expect_equal(seen[[3]]$exclude_ontology, "MeSH,CVCL")
 })
@@ -378,7 +378,7 @@ test_that("facets flatten to one row per value, with numeric counts", {
 })
 
 test_that("no facets is an empty tibble of the right shape, not an error", {
-  # A response without the key gives NULL; both must type the same.
+  # A response without the key gives NULL. Both must type the same.
   for (empty in list(list(), NULL)) {
     out <- seqout:::.facets_to_tibble(empty)
     expect_equal(nrow(out), 0)
@@ -417,4 +417,41 @@ test_that("the empty shape is the shape a correction actually comes back in", {
   expect_named(filled, c("corrected_query", "corrections"))
   # A correction retains its fields.
   expect_equal(filled$corrections[[1]][[1]]$suggested, "liver")
+})
+
+test_that("a sentence goes to the natural-language endpoint, and its reading comes back", {
+  seen <- mock_pages(list(list(
+    results = list(list(accession = "GSE1", title = "PBMC")),
+    total = 7L,
+    parsed = list(q = "pbmc", filters = list(organism = "Homo sapiens"), warnings = list("ignored: soon"))
+  )))
+  expect_warning(out <- seqout_search_nl("human PBMC soon", limit = 500), "ignored: soon")
+  expect_equal(out$accession, "GSE1")
+  expect_equal(attr(out, "parsed")$filters$organism, "Homo sapiens")
+  expect_equal(attr(out, "total"), 7L)
+  # the server caps a page at 200
+  expect_equal(seen()[[1]], list(q = "human PBMC soon", limit = 200))
+  expect_error(seqout_search_nl("x", con = fake_con()), "REST")
+})
+
+test_that("single_cell and microbes filter the returned rows", {
+  mock_pages(list(list(
+    results = list(
+      list(accession = "GSE1", is_single_cell = TRUE),
+      list(accession = "GSE2", is_single_cell = TRUE),
+      list(accession = "GSE3", is_single_cell = FALSE),
+      list(accession = "GSE4", is_single_cell = TRUE)
+    ),
+    total = 4L
+  )))
+  # GSE4 is unscreened: it is neither "found" nor "none"
+  state <- c(GSE1 = "found", GSE2 = "none", GSE3 = "none", GSE4 = NA)
+  local_mocked_bindings(.microbe_state = function(accession, con) state[[accession]])
+
+  expect_equal(seqout_search("x", single_cell = TRUE, con = rest_con())$accession, c("GSE1", "GSE2", "GSE4"))
+  expect_equal(seqout_search("x", microbes = "none", con = rest_con())$accession, c("GSE2", "GSE3"))
+  expect_equal(
+    seqout_search("x", single_cell = TRUE, microbes = "none", con = rest_con())$accession, "GSE2"
+  )
+  expect_error(seqout_search("x", microbes = "some", con = rest_con()), "should be one of")
 })

@@ -69,6 +69,69 @@ test_that("a multiome study ships fragments beside its peak matrix", {
   expect_gte(nrow(frags), 4L)
 })
 
+test_that("a deposited index is downloaded beside its fragments file", {
+  ftp <- "ftp://ftp.ncbi.nlm.nih.gov/geo/samples/x"
+  files <- tibble::tibble(
+    name = c("GSM1_fragments.tsv.gz", "GSM2_atac_fragments.tsv.gz", "GSM2_atac_fragments.tsv.gz.tbi"),
+    sample = c("GSM1", "GSM2", "GSM2")
+  )
+  files$url <- file.path(ftp, files$name)
+  asked <- NULL
+  local_mocked_bindings(
+    .counts_files = function(x) files,
+    .download_files = function(urls, dest_dir, ...) asked <<- urls
+  )
+
+  frags <- seqout_fragments(mock_counts(), download = TRUE)
+
+  expect_equal(frags$indexed, c(FALSE, TRUE))
+  expect_equal(basename(asked), c(files$name[1:2], files$name[3]))
+  expect_equal(basename(frags$path), files$name[1:2])
+})
+
 test_that("fragments needs a counts table, not an accession", {
   expect_error(seqout_fragments("GSE156478"), "seqout_counts")
+})
+
+test_that("a gzipped tabix index (.tbi.gz) marks indexed TRUE and unzips beside fragments", {
+  dir <- withr::local_tempdir()
+  frag_p <- file.path(dir, "GSM1_atac_fragments.tsv.gz")
+  tbi_gz <- file.path(dir, "GSM1_atac_fragments.tsv.gz.tbi.gz")
+  con_f <- gzfile(frag_p, "wt")
+  writeLines("chr1\t100\t200\tAAAC-1\t1", con_f)
+  close(con_f)
+  con_i <- gzfile(tbi_gz, "wb")
+  writeBin(charToRaw("TBI_MOCK"), con_i)
+  close(con_i)
+
+  ftp <- "ftp://ftp.ncbi.nlm.nih.gov/geo/samples/x"
+  files <- tibble::tibble(
+    name = c(basename(frag_p), basename(tbi_gz)),
+    sample = c("GSM1", "GSM1"),
+    url = file.path(ftp, c(basename(frag_p), basename(tbi_gz)))
+  )
+  counts <- mock_counts()
+  attr(counts, ".counts_handle")$cache_dir <- dir
+  local_mocked_bindings(
+    .counts_files = function(x) files,
+    .download_files = function(urls, dest_dir, ...) invisible(NULL)
+  )
+
+  frags_meta <- seqout_fragments(counts, download = FALSE)
+  expect_equal(frags_meta$indexed, TRUE)
+
+  frags_dl <- seqout_fragments(counts, download = TRUE)
+  expect_equal(frags_dl$path, frag_p)
+  tbi_plain <- file.path(dir, "GSM1_atac_fragments.tsv.gz.tbi")
+  expect_true(file.exists(tbi_plain))
+  expect_equal(rawToChar(readBin(tbi_plain, "raw", 8L)), "TBI_MOCK")
+})
+
+test_that("real GEO series GSE279314 with .tbi.gz reports indexed fragments", {
+  skip_unless_live()
+
+  counts <- live(seqout_counts("GSE279314", assay = NULL))
+  frags <- seqout_fragments(counts)
+  expect_equal(nrow(frags), 1L)
+  expect_true(frags$indexed[[1]])
 })

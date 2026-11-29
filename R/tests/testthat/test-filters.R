@@ -22,7 +22,7 @@ test_that("common_names must be a flag", {
 })
 
 test_that("a filter list comes back with a numeric count", {
-  # The endpoints answer {total, values:[{value, count}]}; a count that stays
+  # The endpoints answer {total, values:[{value, count}]}. A count that stays
   # text sorts "9" after "10" for anyone who reorders the result.
   local_mocked_bindings(
     .api_get = function(...) {
@@ -46,7 +46,7 @@ test_that("an empty filter list is a typed empty tibble", {
 
 test_that("organisms arrive as bare strings without common_names", {
   # The endpoint answers a list of strings there and a list of records with it.
-  # Passing the strings to .records_to_tibble() would make a column per name.
+  # The strings passed to .records_to_tibble() make a column per name.
   local_mocked_bindings(
     .api_get = function(...) {
       list(organisms = list("Homo sapiens", "Mus musculus"), total = 2)
@@ -86,7 +86,7 @@ test_that("assays come back as both levels, labelled", {
   expect_equal(nrow(out), 3)
   expect_equal(unique(out$level), c("assay_l1", "assay_l2"))
   expect_type(out$count, "double")
-  # organisms shares this endpoint; list_organisms() exposes it.
+  # organisms shares this endpoint, and list_organisms() exposes it.
   expect_false("organisms" %in% out$level)
 })
 

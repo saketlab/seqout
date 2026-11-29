@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pandas as pd
 import pytest
 
 from seqout.clients.api import SeqoutAPIClient
@@ -99,12 +100,12 @@ class TestSearchFacets:
             _client(self.PAYLOAD).fetch_search_facets("liver", organsm="x")
 
     def test_date_filters_are_not_facet_filters(self):
-        # /search/facets ignores date_*; sending it would count the wrong set
+        # /search/facets ignores date_*, so a request with it counts the wrong set
         with pytest.raises(ValueError, match="unknown facet filter"):
             _client(self.PAYLOAD).fetch_search_facets("liver", date_from="2020-01-01")
 
     def test_an_unknown_ontology_is_refused(self):
-        with pytest.raises(ValueError, match="unknown ontology"):
+        with pytest.raises(ValueError, match="'GO' is not an ontology"):
             _client(self.PAYLOAD).fetch_search_facets("liver", exclude_ontology=["GO"])
 
 
@@ -244,9 +245,62 @@ class TestTables:
         ("fetch_assays", ()),
         ("list_journals", ()),
         ("search_facets", ("liver",)),
+        ("search_nl", ("human liver",)),
+        ("fetch_supplementary_files", ("E-MTAB-1",)),
     ],
 )
 def test_parquet_refuses_rest_only_methods(method, args):
     pq = SeqoutParquetClient.__new__(SeqoutParquetClient)
     with pytest.raises(SeqoutError, match="REST API"):
         getattr(pq, method)(*args)
+
+
+def test_a_sentence_goes_to_the_nl_endpoint_and_its_warnings_surface():
+    seen = []
+    sq = _client(
+        {
+            "results": [],
+            "total": 7,
+            "took_ms": 1.0,
+            "parsed": {"q": "pbmc", "warnings": ["ignored: soon"]},
+        },
+        seen,
+    )
+    with pytest.warns(UserWarning, match="ignored: soon"):
+        found = sq.search_nl("human PBMC soon", limit=500)
+    assert len(found) == 0
+    assert found.parsed["q"] == "pbmc"
+    # the server caps a page at 200
+    assert seen == [
+        (f"{sq._base_url}/search/nl", {"q": "human PBMC soon", "limit": 200})
+    ]
+
+
+def test_map_to_ontology_fuzzy_takes_the_term_that_match_ontology_finds(monkeypatch):
+    sq = SeqoutAPIClient()
+    hit = pd.DataFrame(
+        {
+            "label": ["CD14 Mono"],
+            "id": ["CL:0001054"],
+            "name": ["cd14 positive monocyte"],
+            "match": ["fuzzy"],
+        }
+    )
+    monkeypatch.setattr(sq, "match_ontology", lambda *_, **__: hit)
+    out = sq.map_to_ontology(
+        pd.DataFrame({"label": [" CD14 Mono", "Doublet", None]}), "label", fuzzy=True
+    )
+    assert out["label_ontology_id"].tolist()[0] == "CL:0001054"
+    assert out["label_ontology_id"].isna().tolist() == [False, True, True]
+    assert out["label_ontology_name"].tolist()[0] == "cd14 positive monocyte"
+    assert out["label_ontology_match"].tolist()[0] == "fuzzy"
+    with pytest.raises(ValueError, match="use_synonyms"):
+        sq.map_to_ontology(out, "label", fuzzy=True, use_synonyms=True)
+
+
+def test_query_values_are_encoded_in_one_place_before_the_sender():
+    sq = SeqoutAPIClient()
+    seen = []
+    sq._sender = lambda url, params: seen.append((url, params))
+    sq._get(url="u", params={"a": True, "b": False, "c": None, "d": 3})
+    assert seen == [("u", {"a": "true", "b": "false", "d": 3})]

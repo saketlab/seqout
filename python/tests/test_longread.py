@@ -47,7 +47,7 @@ class TestLongreadProjects:
         assert seen[1]["offset"] == 1
 
     def test_an_empty_page_stops_the_walk(self, mock_paginated_client):
-        # A stale total would otherwise page forever.
+        # A stale total otherwise pages forever.
         sq, seen = mock_paginated_client(
             [{"total": 9, "count": 0, "offset": 0, "results": []}]
         )
@@ -73,10 +73,10 @@ class TestLongreadProjects:
                 },
             ]
         )
-        out = sq.fetch_longread_projects(single_cell=True)
+        out = sq.fetch_longread_projects(is_single_cell=True)
         assert [r.study_accession for r in out] == ["GSE2"]
-        # single_cell has no server-side parameter
-        assert "single_cell" not in seen[0]
+        # the filter has no server-side parameter
+        assert "is_single_cell" not in seen[0]
 
     def test_single_cell_with_limit_stops_once_limit_is_met(
         self, mock_paginated_client
@@ -95,7 +95,7 @@ class TestLongreadProjects:
                 }
             ]
         )
-        out = sq.fetch_longread_projects(single_cell=True, limit=2)
+        out = sq.fetch_longread_projects(is_single_cell=True, limit=2)
         assert [r.study_accession for r in out] == ["GSE1", "GSE2"]
         assert len(seen) == 1
 
@@ -176,3 +176,9 @@ class TestParquetRefuses:
 class TestContainer:
     def test_a_container_defaults_its_total_to_the_rows(self):
         assert LongreadProjects([LongreadProject(study_accession="GSE1")]).total == 1
+
+
+def test_a_null_list_field_reads_as_empty():
+    from seqout.models.longread_models import LongreadProject
+
+    assert LongreadProject(study_accession="GSE1", organisms=None).organisms == []

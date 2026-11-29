@@ -28,13 +28,20 @@ The fields are:
 \item{\code{samples}}{one record per sample}
 \item{\code{experiments}}{one record per library preparation}
 \item{\code{runs}}{one record per sequencing run, with its file URLs}
+\item{\code{fastqs}}{one row per FASTQ file of the runs: URL, name, size, md5}
 \item{\code{supplementary}}{one row per supplementary file, series and sample
-alike; \code{sample} is \code{NA} on the ones the series carries itself}
+alike. \code{sample} is \code{NA} on the ones the series carries itself}
 \item{\code{bams}}{the alignment files a submitter sent, where there are any}
 \item{\code{pubs}}{the publications linked to the dataset}
 \item{\code{links}}{the same data in other archives}
 \item{\code{enriched}}{the harmonised data for the samples: the submitter's free
 text read into one vocabulary, with ontology IDs}
+\item{\code{similar}}{studies closest to this project in embedding space}
+\item{\code{single_cell}}{per-sample Pentimento cell counts, species/sex/assay
+calls, and microbial flags for this project}
+\item{\code{sample_table}}{one row per sample: the submitted, enriched and
+Pentimento fields together. Each column has the prefix of its source
+(\code{submitted.}, \code{enriched.}, \code{pentimento.})}
 \item{\code{detail}}{the record for a sample or run accession}
 }
 }

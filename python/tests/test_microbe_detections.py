@@ -61,6 +61,15 @@ class TestMicrobeDetections:
         c = Cohort([CohortSample(sample="S1", microbes=[_det("X", breadth=[1, 2])])])
         assert pd.isna(seqout.microbe_detections(c).loc[0, "breadth_frac"])
 
+    def test_typed_fields_come_back_typed(self):
+        det = _det("HSV1", reads=429, n_unitigs=42, is_viral_evidence=False)
+        c = Cohort([CohortSample(sample="S1", microbes=[det])])
+        out = seqout.microbe_detections(
+            c, columns=["reads", "n_unitigs", "is_viral_evidence"]
+        )
+        assert [str(t) for t in out.dtypes[1:]] == ["float64", "Int64", "boolean"]
+        assert out.loc[0, "n_unitigs"] == 42
+
     def test_no_detections_is_an_empty_frame_with_the_columns(self):
         out = seqout.microbe_detections(Cohort([CohortSample(sample="S", microbes=[])]))
         assert out.empty
@@ -91,3 +100,18 @@ def test_file_name_rules_are_exported():
     assert seqout.group_key("GSM1_barcodes.tsv.gz") == seqout.group_key(
         "GSM1_matrix.mtx.gz"
     )
+
+
+def test_single_cell_rows_flatten_as_cohort_rows_do_in_every_shape():
+    from seqout.models.cohort_models import SingleCellSample, SingleCellSamples
+
+    rows = SingleCellSamples(
+        [SingleCellSample(sample_accession="S1", detections=[_det("HPV18")])]
+    )
+    want = seqout.microbe_detections(
+        Cohort([CohortSample(sample="S1", microbes=[_det("HPV18")])])
+    )
+    for shape in (rows, rows.to_df(), [r.model_dump() for r in rows]):
+        pd.testing.assert_frame_equal(seqout.microbe_detections(shape), want)
+    # a frame without either column has no detections to list
+    assert seqout.microbe_detections(pd.DataFrame({"sample": ["S1"]})).empty

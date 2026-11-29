@@ -61,8 +61,8 @@ SeqoutDefault(con) # or make it the default for the session
 ## From a GEO accession to a counts matrix
 
 Supplementary files are grouped into units that read as one matrix: a 10x triplet, a
-CellRanger `.h5`, an `.h5ad`, an `.rds` or a table. `SeqoutListCounts()` lists them without
-downloading anything.
+CellRanger `.h5`, an `.h5ad`, an `.rds` or a table. `SeqoutListCounts()` lists them and
+downloads nothing.
 
 ```r
 counts <- SeqoutListCounts("GSE297547")

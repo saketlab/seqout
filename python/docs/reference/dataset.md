@@ -15,3 +15,15 @@ description: "Dataset: one accession, with its project record, samples, experime
 ::: seqout.models.api_models.BamFile
 
 ::: seqout.models.api_models.BamFiles
+
+::: seqout.models.api_models.SimilarStudy
+
+::: seqout.models.api_models.SimilarStudies
+
+::: seqout.models.api_models.ConvertedAccession
+
+::: seqout.models.api_models.ConvertedAccessions
+
+::: seqout.models.api_models.LastUpdatedSource
+
+::: seqout.models.api_models.LastUpdated

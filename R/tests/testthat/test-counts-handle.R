@@ -46,6 +46,13 @@ test_that("a tar unit reads when the table has an assay column", {
 
   out <- seqout:::.read_unit(cn, unit)
   expect_identical(dim(out$X), c(3L, 4L))
+
+  # the cap is an argument, carried through the tar expansion, and leaves no state
+  capped <- seqout:::.read_unit(cn, unit, stream_cap = 2L)
+  expect_identical(dim(capped$X), c(3L, 2L))
+  expect_identical(rownames(capped$obs), colnames(capped$X))
+  expect_true(all(colnames(capped$X) %in% colnames(out$X)))
+  expect_identical(dim(seqout:::.read_unit(cn, unit)$X), c(3L, 4L))
 })
 
 test_that("an rds unit reads when the table has an assay column", {
@@ -76,4 +83,52 @@ test_that("GSE192693 tar units read end to end", {
   out <- seqout_matrix(seqout_counts("GSE192693"), sample = "GSM5761209")
   expect_gt(nrow(out$X), 20000)
   expect_gt(ncol(out$X), 10000)
+})
+
+test_that("the modalities of an .h5mu are finished as any unit is", {
+  skip_if_not_installed("hdf5r")
+  skip_if_not_installed("Matrix")
+  dir <- withr::local_tempdir()
+  cells <- paste0("AAACCTGAGAAACC", c("AT", "GC", "TT"), "-1")
+  path <- file.path(dir, "GSM1_multi.h5mu")
+  h5 <- hdf5r::H5File$new(path, mode = "w")
+  mod <- h5$create_group("mod")
+  write_mod <- function(name, mat, genes, cells) {
+    g <- mod$create_group(name)
+    g[["X"]] <- t(mat)
+    go <- g$create_group("obs")
+    go[["_index"]] <- cells
+    gv <- g$create_group("var")
+    gv[["_index"]] <- genes
+  }
+  write_mod("rna", matrix(1:6, nrow = 3), c("G1", "G2"), cells)
+  # the protein modality lacks the last cell
+  write_mod("prot", matrix(c(7, 8), nrow = 2), "CD45", cells[1:2])
+  h5$close_all()
+  writeLines(
+    c("barcode\tcelltype", paste0(cells, "\t", c("T", "B", "NK"))),
+    file.path(dir, "GSM1_annotation.tsv")
+  )
+  unit <- list(
+    label = "GSM1", fmt = "h5mu", sample = "GSM1",
+    files = list(list(url = path, role = "h5mu", name = basename(path))),
+    metadata_files = list(list(
+      url = file.path(dir, "GSM1_annotation.tsv"), name = "GSM1_annotation.tsv"
+    ))
+  )
+
+  mods <- seqout:::.read_h5mu_unit_modalities(counts_table(dir), unit)
+  expect_named(mods, c("rna", "adt"))
+  expect_identical(colnames(mods$rna$X), cells[1:2])
+  expect_identical(colnames(mods$adt$X), cells[1:2])
+  expect_identical(dim(mods$rna$X), c(2L, 2L))
+  expect_equal(unname(as.matrix(mods$rna$X)), rbind(c(1, 2), c(4, 5)))
+  expect_identical(mods$rna$obs$celltype, c("T", "B"))
+  expect_identical(mods$rna$obs$sample, c("GSM1", "GSM1"))
+  expect_identical(mods$rna$fmt, "h5mu")
+  expect_identical(mods$rna$kind, "single_cell")
+
+  one <- seqout:::.read_h5mu_unit_modalities(counts_table(dir), unit, max_cells = 1L, genes = "G2")
+  expect_identical(dim(one$rna$X), c(1L, 1L))
+  expect_identical(colnames(one$rna$X), colnames(one$adt$X))
 })

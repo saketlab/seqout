@@ -19,7 +19,8 @@ longread_projects(
   has_sra = NULL,
   long_read_only = NULL,
   has_exact_chemistry = NULL,
-  single_cell = NULL,
+  is_single_cell = NULL,
+  q = NULL,
   sort = "n_experiments",
   order = "desc",
   limit = NULL,
@@ -41,7 +42,8 @@ LongreadProjects(
   has_sra = NULL,
   long_read_only = NULL,
   has_exact_chemistry = NULL,
-  single_cell = NULL,
+  is_single_cell = NULL,
+  q = NULL,
   sort = "n_experiments",
   order = "desc",
   limit = NULL,
@@ -56,35 +58,36 @@ LongreadProjects(
 
 \item{has_fastq, has_sra, long_read_only, has_exact_chemistry}{Logical filters.}
 
-\item{single_cell}{\code{TRUE}/\code{FALSE} to keep only studies with (or without) a
-single-cell assay; \code{NULL} (default) leaves both in.}
+\item{is_single_cell}{\code{TRUE}/\code{FALSE} to keep only studies with (or without) a
+single-cell assay. \code{NULL} (default) leaves both in.}
+
+\item{q}{Character. Case-insensitive substring match on title or
+study_accession.}
 
 \item{sort}{One of \code{"n_experiments"}, \code{"n_samples"}, \code{"n_runs"},
 \code{"first_published"}, \code{"title"}, \code{"study_accession"}, \code{"organism"}.}
 
 \item{order}{\code{"desc"}, the default, or \code{"asc"}.}
 
-\item{limit}{Maximum studies; \code{NULL} reads all, in pages of up to 200.}
+\item{limit}{Maximum studies. \code{NULL} reads all, in pages of up to 200.}
 
 \item{offset}{Number of studies to skip.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A study tibble, with a \code{total} attribute for the filtered count
 before \code{limit} cut it.
 }
 \description{
-One row per study; a study mirrored in more than one archive counts once.
-\code{long_read_only = TRUE} had no other platform; \code{FALSE} is hybrid; \code{NA} has
+One row per study. A study mirrored in more than one archive counts once.
+\code{long_read_only = TRUE} had no other platform. \code{FALSE} is hybrid. \code{NA} has
 no experiment rows to judge by (GEO-only entries). Filter values come from
 \code{\link[=longread_facets]{longread_facets()}}.
 }
 \details{
-\code{single_cell} keeps only studies also flagged single-cell
-(\code{is_single_cell}). The server has no such parameter, so this filters
-locally.
+\code{is_single_cell} keeps only studies with (or without) the single-cell
+flag. The server has no such parameter, so this filters locally.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}
@@ -93,7 +96,7 @@ locally.
 LongreadProjects(long_read_only = TRUE, limit = 10)
 
 # long-read AND single-cell
-LongreadProjects(single_cell = TRUE, limit = 10)
+LongreadProjects(is_single_cell = TRUE, limit = 10)
 
 # Oxford Nanopore human studies, newest first
 LongreadProjects(

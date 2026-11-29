@@ -4,6 +4,7 @@
     studies = .pnt_int, samples = .pnt_int,
     # corpus-wide cell sums run past 2^31
     cells = .pnt_num,
+    cells_from_reads = .pnt_num,
     studies_with_matrix = .pnt_int, studies_with_fastq = .pnt_int,
     studies_long_read = .pnt_int, studies_with_perturbation = .pnt_int,
     studies_human = .pnt_int, n_modalities = .pnt_int,
@@ -19,7 +20,8 @@
     single_cell_modality = .pnt_chr, chemistries = .pnt_list,
     cell_or_nucleus = .pnt_list, assay_l1 = .pnt_chr,
     n_samples = .pnt_int, has_matrix = .pnt_lgl,
-    n_cells = .pnt_num, has_fastq = .pnt_lgl, n_fastq_runs = .pnt_int,
+    n_cells = .pnt_num, n_cells_source = .pnt_chr,
+    has_fastq = .pnt_lgl, n_fastq_runs = .pnt_int,
     has_sra = .pnt_lgl, n_runs = .pnt_int, is_long_read = .pnt_lgl,
     perturbation_method = .pnt_list, intervention_kind = .pnt_list,
     is_pooled = .pnt_lgl, country = .pnt_chr, pmid = .pnt_chr, year = .pnt_int
@@ -29,7 +31,7 @@
 #' Corpus-wide single-cell totals
 #'
 #' Totals for studies with matrix or read-derived single-cell evidence, or a
-#' declared single-cell classification; the population
+#' declared single-cell classification: the population
 #' [singlecell_projects()] lists. `cells` excludes studies whose only matrix
 #' is unfiltered (raw 10x barcodes, not real cells).
 #'
@@ -79,13 +81,13 @@ singlecell_facets <- function(con = .con()) {
 #' One row per study with matrix or read-derived single-cell evidence, or a
 #' declared single-cell classification: modality, chemistries (read-derived
 #' barcode chemistry), `cell_or_nucleus` (read-derived from intron fraction /
-#' mito %, independent of chemistry; `NA` when never scanned or ambiguous),
+#' mito %, independent of chemistry, `NA` when never scanned or ambiguous),
 #' tissues, organisms, sample count, matrix availability, FASTQ/.sra
 #' availability, and whether the study also has long-read sequencing.
 #'
 #' `perturbation_method` is a named method (Perturb-seq, CROP-seq,
 #' ECCITE-seq, Mosaic-seq, sci-Plex, CRISPR-detect) mentioned in the study's
-#' title or description, not a confirmed design; `NA` means none was
+#' title or description, not a confirmed design. `NA` means none was
 #' detected. `intervention_kind` (genetic/chemical) and `is_pooled` follow
 #' from which method matched. Filter values come from [singlecell_facets()].
 #'
@@ -98,7 +100,7 @@ singlecell_facets <- function(con = .con()) {
 #' @param sort One of `"n_samples"`, `"n_cells"`, `"n_runs"`,
 #'   `"n_fastq_runs"`, `"year"`, `"title"`, `"study_accession"`, `"organism"`.
 #' @param order `"desc"`, the default, or `"asc"`.
-#' @param limit Maximum studies; `NULL` reads all, in pages of up to 200.
+#' @param limit Maximum studies. `NULL` reads all, in pages of up to 200.
 #' @param offset Number of studies to skip.
 #' @inheritParams project
 #'
@@ -122,13 +124,13 @@ singlecell_projects <- function(chemistry = NULL, organism = NULL, tissue = NULL
   .need_api(con, "singlecell_projects",
     why = "There is no single-cell collection table in the dump."
   )
-  params <- .lower_bools(list(
+  params <- list(
     chemistry = chemistry, organism = organism, tissue = tissue,
     cell_or_nucleus = cell_or_nucleus, perturbation_method = perturbation_method,
     intervention_kind = intervention_kind, modality = modality,
     assay_l1 = assay_l1, year = year, has_matrix = has_matrix,
     has_fastq = has_fastq, has_sra = has_sra, is_long_read = is_long_read,
     q = q, sort = sort, order = order
-  ))
+  )
   .walk_pages(con, "/single-cell/projects", params, .sc_project_spec(), limit, offset)
 }

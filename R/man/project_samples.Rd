@@ -10,8 +10,8 @@ project_samples(accession, con = .con())
 \item{accession}{Project accession, e.g. \code{"GSE1234"},
 \code{"SRP012345"}, \code{"E-MTAB-1234"}, \code{"PRJNA123456"}.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A tibble of sample metadata.

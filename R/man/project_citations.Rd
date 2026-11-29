@@ -19,8 +19,8 @@ project_citations(
 
 \item{format}{One of \code{"tibble"} (default) or \code{"bibtex"}.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A tibble with citation data, or a character string of BibTeX.

@@ -56,9 +56,9 @@ candidate are retained and reported. This cannot reconstruct every Excel
 error or recover information lost through rounding.
 }
 \details{
-Supply \code{mapping}, or both \code{species} and \code{release}; genevintage refuses
-damaged input otherwise, since symbols alone cannot establish species or
-annotation vintage. Choosing a release explicitly also distinguishes
+Supply \code{mapping}, or both \code{species} and \code{release}. Otherwise genevintage
+refuses damaged input, since symbols alone cannot establish species or
+annotation vintage. A named release also distinguishes
 historical names such as \code{SEPT9} from \code{SEPTIN9}.
 Only call this on gene labels: real dates and numeric identifiers can look
 like Excel damage. Neither this function nor the matrix reader repairs

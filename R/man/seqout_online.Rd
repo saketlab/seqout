@@ -17,8 +17,8 @@ SeqoutOnline(con = .con())
 }
 \description{
 Asks the REST root once per session with a short timeout, so scripts,
-examples and vignettes can skip cleanly while the service is down instead
-of failing on their first query.
+examples and vignettes can skip while the service is down. Without it they
+fail on their first query.
 }
 \examples{
 SeqoutOnline()

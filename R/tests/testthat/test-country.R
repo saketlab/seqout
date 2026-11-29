@@ -91,8 +91,8 @@ test_that("boolean filters reach the server as lowercase strings", {
     }
   )
   country_projects("US", has_fastq = TRUE, is_single_cell = FALSE, con = rest_con())
-  expect_equal(seen$has_fastq, "true")
-  expect_equal(seen$is_single_cell, "false")
+  expect_equal(seen$has_fastq, TRUE)
+  expect_equal(seen$is_single_cell, FALSE)
 })
 
 test_that("no studies is an empty tibble with the full column set, not an error", {

@@ -4,7 +4,7 @@ NULL
 
 #' Reject unknown query parameters
 #'
-#' The server would ignore them and return an unfiltered result.
+#' The server ignores them and returns an unfiltered result.
 #' @noRd
 .check_query_params <- function(given, accepts, what) {
   bad <- setdiff(given, accepts)
@@ -37,9 +37,9 @@ NULL
 #' @noRd
 .api_get <- function(con, path, ..., null_on = integer(0), .accepts = NULL) {
   .check_connection(con)
-  params <- list(...)
+  params <- .encode_query(list(...))
   if (!is.null(.accepts)) {
-    .check_query_params(names(.compact(params)), .accepts, path)
+    .check_query_params(names(params), .accepts, path)
   }
   resp <- .build_request(con, path) |>
     httr2::req_url_query(!!!params, .multi = "explode") |>
@@ -56,7 +56,7 @@ NULL
 .api_get_text <- function(con, path, ..., null_on = integer(0)) {
   .check_connection(con)
   resp <- .build_request(con, path) |>
-    httr2::req_url_query(..., .multi = "explode") |>
+    httr2::req_url_query(!!!.encode_query(list(...)), .multi = "explode") |>
     .perform(path)
   if (is.null(resp) || httr2::resp_status(resp) %in% null_on) {
     return(NULL)
@@ -81,7 +81,7 @@ NULL
   httr2::resp_body_json(resp)
 }
 
-#' Perform a request; NULL when the service cannot answer
+#' Perform a request, NULL when the service cannot answer
 #'
 #' CRAN: a down web resource must not fail a check. A 4xx still aborts in .check_resp().
 #' @noRd
@@ -171,7 +171,7 @@ NULL
 
 #' Whether a value is a record
 #'
-#' Named lists are records; flattening `attributes_json` would drop its keys.
+#' Named lists are records. Flattening `attributes_json` drops its keys.
 #' Unnamed scalar lists flatten as vectors.
 #' @noRd
 .is_structured <- function(v) {
@@ -183,12 +183,19 @@ NULL
   x[!vapply(x, is.null, logical(1))]
 }
 
-#' Convert logical filter values to the lowercase strings
+#' Query parameters as they go on the wire
 #'
-#' httr2 sends a bare logical as TRUE/FALSE; the server wants lowercase.
+#' httr2 sends a bare logical as TRUE/FALSE. The API documents lowercase. An
+#' `NA` logical is dropped like `NULL`, so an unset flag is never sent.
 #' @noRd
-.lower_bools <- function(x) {
-  lapply(x, function(v) if (is.logical(v)) tolower(as.character(v)) else v)
+.encode_query <- function(params) {
+  .compact(lapply(params, function(v) {
+    if (!is.logical(v)) {
+      return(v)
+    }
+    v <- v[!is.na(v)]
+    if (length(v)) tolower(as.character(v))
+  }))
 }
 
 #' @noRd
@@ -201,7 +208,7 @@ NULL
   list(acc_col = "accession", title_col = "title", desc_col = "abstract")
 }
 
-#' SQL for parsing study_publications JSON
+#' SQL to parse study_publications JSON
 #' @param where_clause SQL WHERE clause (must include "sp." table alias).
 #' @noRd
 .publications_sql <- function(where_clause) {
@@ -227,17 +234,17 @@ NULL
 
 #' Round-trip float8 cursor text
 #'
-#' The keyset cursor must preserve rank exactly; rounding repeats or skips rows.
+#' The keyset cursor must preserve rank exactly: rounding repeats or skips rows.
 #' IEEE-754 doubles need 17 significant digits to survive text.
 #' @noRd
 .f8 <- function(x) sprintf("%.17g", as.numeric(x))
 
 #' Walk the cursor until pages or `max_pages` run out
 #'
-#' Response cursors use `rank` or `sort_value`; requests use `cursor_*`.
+#' Response cursors use `rank` or `sort_value`. Requests use `cursor_*`.
 #' Explicit mapping prevents page 1 loops.
 #'
-#' `max_pages` may be `Inf`, so pages accumulate in a list.
+#' `max_pages` can be `Inf`, so pages accumulate in a list.
 #' @noRd
 .paginate_api <- function(con, path, params, max_pages = 1) {
   pages <- list()
@@ -306,8 +313,8 @@ NULL
 #' @param path API path, with any path parameters already substituted.
 #' @param params Named list of filter/sort query parameters (no paging ones).
 #' @param spec Column spec passed to `.pnt_tibble()`.
-#' @param limit Maximum rows to collect; `NULL` reads every page.
-#' @param offset Rows to skip before the first page; offset paging only.
+#' @param limit Maximum rows to collect. `NULL` reads every page.
+#' @param offset Rows to skip before the first page. Offset paging only.
 #' @param keep Optional row predicate for a filter the server lacks.
 #' @return A tibble with a `total` attribute.
 #' @noRd
@@ -317,7 +324,7 @@ NULL
   kept <- 0L
   total <- 0L
   at <- if (keyset) list(cursor_sort = NULL, cursor_acc = NULL) else list(offset = offset)
-  # results arrive in sort order, so later pages can't outrank kept rows
+  # results arrive in sort order, so later pages cannot outrank kept rows
   while (is.null(limit) || kept < limit) {
     # a local filter makes the kept count unknown, so read whole pages
     want <- .collection_page
@@ -340,7 +347,7 @@ NULL
       at <- list(cursor_sort = nc$sort_value, cursor_acc = nc$accession)
     } else {
       at$offset <- at$offset + got
-      # a stale total would otherwise page forever
+      # a stale total otherwise pages forever
       if (got == 0 || at$offset >= total) break
     }
   }
@@ -353,8 +360,8 @@ NULL
 
 #' Fetch a `{facet, value, studies}` table from a fixed `/facets` path
 #'
-#' For any `/facets` endpoint returning one `{value, studies}` pair per facet
-#' name. Callers run their own `.need_api()`/`check_required()`; error
+#' For any `/facets` endpoint with one `{value, studies}` pair per facet
+#' name. Callers run their own `.need_api()`/`check_required()`. Error
 #' messages differ per endpoint.
 #'
 #' @param path API path, with any path parameters already substituted.
@@ -381,7 +388,7 @@ NULL
 
 #' Shared row shape for a single-cell study with population-specific evidence
 #'
-#' Core columns of `.pert_project_spec()` and `.spt_project_spec()`; each
+#' Core columns of `.pert_project_spec()` and `.spt_project_spec()`. Each
 #' appends its own evidence columns.
 #' @noRd
 .sc_evidence_project_spec <- function() {

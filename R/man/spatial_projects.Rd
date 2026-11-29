@@ -74,12 +74,12 @@ study_accession.}
 
 \item{order}{\code{"desc"}, the default, or \code{"asc"}.}
 
-\item{limit}{Maximum studies; \code{NULL} reads all, in pages of up to 200.}
+\item{limit}{Maximum studies. \code{NULL} reads all, in pages of up to 200.}
 
 \item{offset}{Number of studies to skip.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A study tibble, with a \code{total} attribute for the filtered count
@@ -87,7 +87,7 @@ before \code{limit} cut it.
 }
 \description{
 One row per study the modality classifier flags "Spatial Transcriptomics".
-The platform is named by regex over the study's own text (Visium, Xenium,
+A regex over the study's own text names the platform (Visium, Xenium,
 MERFISH, CosMx, Slide-seq, Slide-seqV2, Curio Seeker, Stereo-seq, GeoMx DSP,
 DBiT-seq, STARmap, osmFISH, HDST, Tomo-seq, Pixel-seq, Molecular
 Cartography).
@@ -100,13 +100,13 @@ platform is a text mention: a comparison paper can name one it did not run.
 CosMx, seqFISH, STARmap, osmFISH, Molecular Cartography), \code{"spot"}
 (coarser than single-cell: Visium, Slide-seq, Curio Seeker, Stereo-seq,
 DBiT-seq, HDST, Tomo-seq, Pixel-seq) or \code{"roi"} (GeoMx DSP,
-region-of-interest, not single-cell resolution despite reaching this
+region-of-interest, not single-cell resolution although it reaches this
 population). \code{technology} is \code{"imaging"}, \code{"sequencing"} or \code{"hybrid"}
-(GeoMx DSP: optical ROI selection, sequencing/nCounter readout); it
-currently tracks \code{resolution} one-to-one but is stored separately. A study
-naming platforms from two groups (e.g. a GeoMx-vs-Xenium
+(GeoMx DSP: optical ROI selection, sequencing/nCounter readout). It
+tracks \code{resolution} one-to-one today but is stored separately. A study
+that names platforms from two groups (e.g. a GeoMx-vs-Xenium
 comparison) collapses both columns to whichever group is checked first
-(single-cell/imaging, then spot/sequencing, then roi/hybrid);
+(single-cell/imaging, then spot/sequencing, then roi/hybrid).
 \code{platforms} still lists every name found. \code{data_availability} is
 \code{"both"}, \code{"matrix_only"}, \code{"fastq_only"} or \code{"neither"}, from
 \code{has_matrix} and \code{has_fastq}. Filter values come from \code{\link[=spatial_facets]{spatial_facets()}}.

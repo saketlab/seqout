@@ -39,7 +39,7 @@ test_that("a series accession is read and bound before Seurat conversion", {
   testthat::local_mocked_bindings(
     seqout_counts = function(accession, ...) mock_counts(accession),
     .select_units = function(counts, sample = NULL) list(list(label = "GSM1"), list(label = "GSM2")),
-    matrices = function(counts, sample = NULL) list(GSM1 = a, GSM2 = b)
+    .read_selected = function(counts, units, ...) list(GSM1 = a, GSM2 = b)
   )
 
   obj <- seqout_seurat("GSE297547", sample = c("GSM1", "GSM2"), max_cells = 1)
@@ -66,4 +66,100 @@ test_that("a GSM with no readable matrix says so, and one with several says to p
 
   testthat::local_mocked_bindings(seqout_counts = function(...) units)
   expect_error(seqout_seurat("GSM1"), "ships 2 matrices")
+})
+
+test_that("seqout_seurat attaches fragments to Misc when fragments = TRUE", {
+  skip_if_not_installed("SeuratObject")
+  skip_if_not_installed("Matrix")
+  a <- mock_matrix(demo_X(), demo_obs())
+  a$sample <- "GSM1"
+  frag_tbl <- tibble::tibble(
+    sample = "GSM1", file = "GSM1_atac_fragments.tsv.gz",
+    url = "ftp://h/GSM1_atac_fragments.tsv.gz", indexed = TRUE,
+    path = "/tmp/GSM1_atac_fragments.tsv.gz"
+  )
+
+  testthat::local_mocked_bindings(
+    seqout_counts = function(accession, ...) mock_counts(accession),
+    .select_units = function(counts, sample = NULL) list(list(label = "GSM1")),
+    .read_selected = function(counts, units, ...) list(GSM1 = a),
+    .find_fragments = function(counts, sample = NULL, fallback_series = FALSE) frag_tbl,
+    .download_fragments_tibble = function(counts, out) frag_tbl
+  )
+
+  obj <- seqout_seurat("GSE156478", sample = "GSM1", fragments = TRUE, progress = FALSE)
+  expect_equal(SeuratObject::Misc(obj, slot = "fragments"), frag_tbl)
+})
+
+test_that("seqout_seurat creates a Spatial assay and FOV when spatial coordinates exist", {
+  skip_if_not_installed("SeuratObject")
+  skip_if_not_installed("Matrix")
+
+  sp_obs <- data.frame(
+    in_tissue = c(1L, 1L),
+    array_row = c(10L, 11L),
+    array_col = c(20L, 21L),
+    pxl_row_in_fullres = c(100, 150),
+    pxl_col_in_fullres = c(200, 250),
+    row.names = c("c1", "c2")
+  )
+  m <- mock_matrix(demo_X(), sp_obs)
+  obj <- seqout_seurat(m)
+
+  expect_identical(SeuratObject::DefaultAssay(obj), "Spatial")
+  expect_identical(SeuratObject::Assays(obj), "Spatial")
+  expect_true(length(SeuratObject::Images(obj)) >= 1L)
+  coords <- SeuratObject::GetTissueCoordinates(obj)
+  expect_equal(nrow(coords), 2L)
+})
+
+test_that("spatial asset helpers filter NONE URLs and skip hires PNG when lowres exists", {
+  names <- c(
+    "GSM1_tissue_positions_list.csv.gz",
+    "GSM1_scalefactors_json.json.gz",
+    "GSM1_tissue_lowres_image.png.gz",
+    "GSM1_tissue_hires_image.png.gz"
+  )
+  files <- lapply(names, function(n) list(sample = "GSM1", name = n, url = paste0("https://h/", n)))
+  picked <- vapply(.spatial_for(list(sample = "GSM1"), files), function(f) f$url, "")
+  expect_false(any(grepl("hires", picked)))
+  expect_true(any(grepl("lowres", picked)))
+  expect_equal(
+    .urls_in_records(list("NONE", "", "https://h/a.mtx.gz")),
+    "https://h/a.mtx.gz"
+  )
+})
+
+test_that("seqout_seurat deduplicates feature names that collide after Seurat's '_' -> '-' rewrite", {
+  skip_if_not_installed("SeuratObject")
+  skip_if_not_installed("Matrix")
+
+  X <- Matrix::Matrix(c(1, 2, 3, 4),
+    nrow = 2, ncol = 2, sparse = TRUE,
+    dimnames = list(c("HLA_A", "HLA-A"), c("c1", "c2"))
+  )
+  obj <- seqout_seurat(mock_matrix(X, demo_obs()))
+  expect_equal(nrow(obj), 2L)
+})
+
+test_that("Seqout2Seurat builds a ready-to-plot Visium Seurat object on real GSM8881930", {
+  skip_on_cran()
+  skip_if_offline()
+  skip_if_not_installed("Seurat")
+  skip_if_not_installed("SeuratObject")
+  skip_if_not_installed("Matrix")
+
+  cache <- tempfile("visium_")
+  on.exit(unlink(cache, recursive = TRUE), add = TRUE)
+  counts <- SeqoutListCounts("GSM8881930", cache_dir = cache, progress = FALSE)
+  sp <- Seqout2Seurat(counts, progress = FALSE)
+
+  expect_s4_class(sp, "Seurat")
+  expect_identical(SeuratObject::DefaultAssay(sp), "Spatial")
+  expect_identical(SeuratObject::Images(sp), "GSM8881930")
+  expect_equal(ncol(sp), 601L)
+  expect_equal(nrow(SeuratObject::GetTissueCoordinates(sp)), 601L)
+  expect_false(any(grepl("hires", list.files(cache))))
+  p <- Seurat::SpatialFeaturePlot(sp, features = "nCount_Spatial")
+  expect_s3_class(p, "gg")
 })

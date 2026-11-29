@@ -2,7 +2,7 @@
 #'
 #' Searches GEO, SRA, ArrayExpress, ENA, GSA, DRA and GEA together.
 #'
-#' @param query Character. The text to search for; optional if you give a filter.
+#' @param query Character. The text to search for. Optional with a filter.
 #' @param ... The filters, by name, from the set above.
 #' @param sortby `"citations"`, `"journal"` or `"year"`. The default order is
 #'   relevance.
@@ -13,11 +13,16 @@
 #' @param exclude_ontology Character vector. The ontologies to keep out of the
 #'   expansion, from `MONDO`, `MeSH`, `HGNC`, `CHEBI`, `UBERON`, `CL`, `EFO` and
 #'   `CVCL`. Shared ontology nodes remain while any source is kept.
+#' @param single_cell Logical. `TRUE` keeps the studies flagged single-cell.
+#' @param microbes `"found"` keeps studies whose reads show a virus or a
+#'   bacterium. `"none"` keeps studies that were screened with no detection.
+#'   Unscreened studies match neither. The filter makes one request per result
+#'   and reads the first 200 results at most.
 #' @inheritParams project
 #'
 #' @return A tibble of results, with a `took_ms` attribute.
 #'
-#' @seealso [sample_search()] when the answer should be samples, and the
+#' @seealso [sample_search()] when the answer must be samples, and the
 #'   Search article for the filters and the costs.
 #'
 #' @export
@@ -53,12 +58,16 @@
 #' # restrict to long-read (PacBio / Oxford Nanopore) studies
 #' SeqoutSearch("liver fibrosis", long_read = TRUE, limit = 10)
 #'
+#' # single-cell studies whose reads were screened and show no microbe
+#' SeqoutSearch("PBMC Rhapsody", single_cell = TRUE, microbes = "none", limit = 5)
+#'
 #' # exact case: LINE retrotransposons, not "cell line"
 #' SeqoutSearch("LINE", case_sensitive = TRUE, limit = 10)
 #' }
 seqout_search <- function(query = NULL, ..., sortby = NULL, order = "desc",
                           limit = NULL, structured = FALSE, expand = TRUE,
-                          exclude_ontology = NULL, con = .con()) {
+                          exclude_ontology = NULL, single_cell = FALSE,
+                          microbes = NULL, con = .con()) {
   .need_api(
     con, "seqout_search",
     why = "Use {.fn query} to write SQL over the dump."
@@ -74,8 +83,12 @@ seqout_search <- function(query = NULL, ..., sortby = NULL, order = "desc",
     cli::cli_abort("{.arg expand} must be {.code TRUE} or {.code FALSE}.")
   }
   exclude_ontology <- .check_ontologies(exclude_ontology)
+  if (!isTRUE(single_cell) && !isFALSE(single_cell)) {
+    cli::cli_abort("{.arg single_cell} must be {.code TRUE} or {.code FALSE}.")
+  }
+  if (!is.null(microbes)) microbes <- match.arg(microbes, c("found", "none"))
 
-  filters <- .lower_bools(.compact(list(...)))
+  filters <- .compact(list(...))
   .check_filter_names(filters)
   .check_iso_dates(filters)
   if (is.null(query) && length(filters) == 0) {
@@ -91,7 +104,7 @@ seqout_search <- function(query = NULL, ..., sortby = NULL, order = "desc",
       i = "That search does not expand terms, so there is nothing to switch off."
     ))
   }
-  # structured endpoint ignores dates and sort; apply them on returned columns
+  # structured endpoint ignores dates and sort. Apply them on returned columns
   local <- list()
   if (narrowed) {
     .reject_filters(filters, setdiff(.fulltext_only, .local_filters))
@@ -110,7 +123,7 @@ seqout_search <- function(query = NULL, ..., sortby = NULL, order = "desc",
 
   local_sort <- narrowed && !is.null(sortby)
   # local filtering or sorting makes limit count after all pages
-  walk_all <- length(local) > 0 || local_sort
+  walk_all <- length(local) > 0 || local_sort || single_cell
 
   out <- .paginate_api(
     con,
@@ -126,17 +139,98 @@ seqout_search <- function(query = NULL, ..., sortby = NULL, order = "desc",
       if (!local_sort) list(sortby = sortby, order = order),
       filters
     )),
-    max_pages = if (is.null(limit) || walk_all) Inf else ceiling(limit / 200)
+    max_pages = if (walk_all) {
+      Inf
+    } else if (!is.null(microbes)) {
+      # the microbe scan reads no more rows than this
+      ceiling(.microbe_scan / .collection_page)
+    } else if (is.null(limit)) {
+      Inf
+    } else {
+      ceiling(limit / .collection_page)
+    }
   )
   out <- .apply_local_filters(out, local)
   if (local_sort) {
     out <- .sort_results(out, sortby, order)
+  }
+  if (single_cell && nrow(out) > 0) {
+    out <- .keep_rows(out, out$is_single_cell %in% TRUE)
+  }
+  if (!is.null(microbes)) {
+    out <- .keep_by_microbes(out, microbes, limit, con)
   }
   if (!is.null(limit) && nrow(out) > limit) {
     keep <- attributes(out)[c("total", "took_ms")]
     out <- out[seq_len(limit), , drop = FALSE]
     attributes(out)[names(keep)] <- keep
   }
+  out
+}
+
+#' Search with one English sentence
+#'
+#' The server turns a sentence such as `"human PBMC 10x from 2023"` into a
+#' query and filters, then searches. What it cannot place comes back as a
+#' warning. One page only: use [seqout_search()] with explicit filters to walk
+#' further.
+#'
+#' Reads REST. The parser runs on the server.
+#'
+#' @param query One sentence.
+#' @param limit Rows to return, at most 200.
+#' @param source Optional archive filter (`"geo"`, `"sra"`, `"ena"`, `"dra"`,
+#'   `"arrayexpress"`, `"gsa"`, `"gea"`).
+#' @param dry_run Logical. When `TRUE`, parse the sentence and do not execute
+#'   the search. Returns an empty tibble whose `parsed` attribute shows the
+#'   extracted query, filters, and warnings.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
+#'
+#' @return A tibble with the columns of [seqout_search()]. The attribute
+#'   `parsed` holds how the server read the sentence (`q`, `filters`,
+#'   `matched`, `excluded`, `warnings`). `total` holds the number of matches.
+#'
+#' @seealso [seqout_search()] for explicit filters.
+#'
+#' @export
+#' @examplesIf SeqoutOnline()
+#' \donttest{
+#' hits <- SeqoutSearchNL("human PBMC 10x from 2023", limit = 5)
+#' attr(hits, "parsed")$filters
+#' }
+seqout_search_nl <- function(query, limit = 50, source = NULL, dry_run = FALSE,
+                             con = .con()) {
+  .need_api(
+    con, "seqout_search_nl",
+    why = "The parser that reads the sentence runs on the server."
+  )
+  .check_query(query)
+  if (!rlang::is_bool(dry_run)) {
+    cli::cli_abort("{.arg dry_run} must be {.code TRUE} or {.code FALSE}.")
+  }
+  lim <- min(max(1L, as.integer(limit)), .collection_page)
+  params <- .compact(list(
+    q = query,
+    limit = lim,
+    source = source,
+    dry_run = if (dry_run) TRUE
+  ))
+  res <- do.call(.api_get, c(list(con = con, path = "/search/nl"), params))
+  warnings <- unlist(res$parsed$warnings)
+  for (w in warnings) {
+    cli::cli_warn("{w}")
+  }
+  excluded <- unlist(res$parsed$excluded)
+  if (length(excluded) > 0L && !any(grepl("exclud", warnings, ignore.case = TRUE))) {
+    cli::cli_warn(c(
+      "Natural-language exclusions ({.val {excluded}}) are parsed for inspection only.",
+      i = "Use {.fn seqout_search} with {.code NOT} or filter locally to exclude them."
+    ))
+  }
+  out <- .records_to_tibble(res$results)
+  attr(out, "total") <- res$total
+  attr(out, "took_ms") <- res$took_ms
+  attr(out, "parsed") <- res$parsed
   out
 }
 
@@ -149,21 +243,34 @@ seqout_search <- function(query = NULL, ..., sortby = NULL, order = "desc",
   invisible(NULL)
 }
 
-#' Apply the day bounds in R, on the column the server would have used
+#' Release date column used for local date filtering and year sorting
 #'
-#' The full-text endpoint bounds `updated_at`, which every result row carries.
+#' Matches the server: prefer `published_at`, then fall back to `updated_at`.
+#' @noRd
+.result_release_date <- function(out) {
+  pub <- if ("published_at" %in% names(out)) as.character(out$published_at) else rep(NA_character_, nrow(out))
+  upd <- if ("updated_at" %in% names(out)) as.character(out$updated_at) else rep(NA_character_, nrow(out))
+  use_upd <- is.na(pub) | !nzchar(trimws(pub))
+  pub[use_upd] <- upd[use_upd]
+  pub
+}
+
+#' Apply the day bounds in R, on the column the server uses
+#'
+#' The full-text endpoint bounds release dates (`published_at`, with fallback
+#' to `updated_at`).
 #' @noRd
 .apply_local_filters <- function(out, local) {
   if (length(local) == 0 || nrow(out) == 0) {
     return(out)
   }
-  if (!"updated_at" %in% names(out)) {
+  if (!any(c("published_at", "updated_at") %in% names(out))) {
     cli::cli_warn(
-      "No {.field updated_at} column came back; {.arg {names(local)}} not applied."
+      "No {.field published_at} or {.field updated_at} column came back; {.arg {names(local)}} not applied."
     )
     return(out)
   }
-  seen <- as.Date(substr(as.character(out$updated_at), 1, 10))
+  seen <- as.Date(substr(.result_release_date(out), 1, 10))
   keep <- !is.na(seen)
   if (!is.null(local$date_from)) keep <- keep & seen >= as.Date(local$date_from)
   if (!is.null(local$date_to)) keep <- keep & seen <= as.Date(local$date_to)
@@ -173,8 +280,19 @@ seqout_search <- function(query = NULL, ..., sortby = NULL, order = "desc",
 #' Sort locally for structured search
 #' @noRd
 .sort_results <- function(out, sortby, order) {
-  column <- c(citations = "citation_count", journal = "journal", year = "updated_at")[[sortby]]
-  if (nrow(out) == 0 || !column %in% names(out)) {
+  if (nrow(out) == 0) {
+    return(out)
+  }
+  if (identical(sortby, "year")) {
+    if (!any(c("published_at", "updated_at") %in% names(out))) {
+      return(out)
+    }
+    v <- .result_release_date(out)
+    value <- ifelse(is.na(v), "", v)
+    return(.keep_rows(out, order(value, decreasing = identical(order, "desc"))))
+  }
+  column <- c(citations = "citation_count", journal = "journal")[[sortby]]
+  if (!column %in% names(out)) {
     return(out)
   }
   value <- out[[column]]
@@ -188,7 +306,43 @@ seqout_search <- function(query = NULL, ..., sortby = NULL, order = "desc",
   .keep_rows(out, order(value, decreasing = identical(order, "desc")))
 }
 
-#' Subset rows, carrying the attributes the caller reads
+#' "found" or "none" for a study whose reads were screened
+#'
+#' NA means not screened, which rules nothing out.
+#' @noRd
+.microbe_state <- function(accession, con) {
+  s <- project_single_cell_summary(accession, con = con)
+  if (nrow(s) == 0 || !isTRUE(s$microbe_measured)) {
+    return(NA_character_)
+  }
+  hits <- sum(s$n_viral_organisms, s$n_bacterial_organisms, na.rm = TRUE)
+  if (hits > 0) "found" else "none"
+}
+
+# ponytail: serial lookups cap the scan; a /search filter removes both
+.microbe_scan <- 200L
+
+#' Keep the studies in the wanted screening state
+#'
+#' Stops at limit matches, so a small limit makes few requests.
+#' @noRd
+.keep_by_microbes <- function(out, want, limit, con) {
+  keep <- logical(nrow(out))
+  enough <- limit %||% Inf
+  for (i in seq_len(min(nrow(out), .microbe_scan))) {
+    keep[i] <- identical(.microbe_state(out$accession[i], con), want)
+    if (sum(keep) >= enough) break
+  }
+  if (nrow(out) >= .microbe_scan && sum(keep) < enough) {
+    cli::cli_warn(c(
+      "Stopped after {(.microbe_scan)} results.",
+      i = "Narrow the query to check the rest."
+    ))
+  }
+  .keep_rows(out, keep)
+}
+
+#' Subset rows and keep the attributes the caller reads
 #' @noRd
 .keep_rows <- function(out, i) {
   keep <- attributes(out)[c("total", "took_ms")]
@@ -248,7 +402,7 @@ seqout_search <- function(query = NULL, ..., sortby = NULL, order = "desc",
   "pub_date_after", "pub_date_before"
 )
 
-#' Every name `...` may carry
+#' Every name `...` can carry
 #' @noRd
 .search_filters <- sort(c(
   .shared_filters, .fulltext_only, .structured_only, "db", "source"
@@ -256,7 +410,7 @@ seqout_search <- function(query = NULL, ..., sortby = NULL, order = "desc",
 
 #' The ontologies the search expands with
 #'
-#' Unknown ontology names would be ignored by the server, so reject them here.
+#' The server ignores unknown ontology names, so reject them here.
 #' @noRd
 .ontologies <- c(
   "MONDO", "MeSH", "HGNC", "CHEBI", "UBERON", "CL", "EFO", "CVCL"
@@ -287,7 +441,7 @@ seqout_search <- function(query = NULL, ..., sortby = NULL, order = "desc",
 
 #' Refuse a filter name no endpoint has, and guess what was meant
 #'
-#' `noun` names the allowed set; `help` replaces long lists.
+#' `noun` names the allowed set. `help` replaces long lists.
 #' @noRd
 .check_filter_names <- function(filters, allowed = .search_filters,
                                 noun = "search filter", help = NULL) {
@@ -338,7 +492,7 @@ seqout_search <- function(query = NULL, ..., sortby = NULL, order = "desc",
 
 #' Refuse to flatten a boolean query into a bag of words
 #'
-#' Structured search reads boolean syntax as prose; R cannot repair that.
+#' Structured search reads boolean syntax as prose. R cannot repair that.
 #' @noRd
 .check_boolean_reachable <- function(query, structured, filters, narrowed) {
   if (!narrowed || !(structured || .is_boolean_query(query))) {
@@ -446,7 +600,7 @@ search_facets <- function(query, ..., structured = FALSE,
 
 #' The sidebar's own filter set
 #'
-#' Excludes `assay_*` and `geo_*` because the endpoint would ignore them.
+#' Excludes `assay_*` and `geo_*` because the endpoint ignores them.
 #' @noRd
 .facet_filters <- sort(c(
   .shared_filters, "db", "library_source", "year_from", "year_to",
@@ -483,4 +637,92 @@ search_suggest <- function(query, con = .con()) {
     return(tibble::tibble(corrected_query = character(0), corrections = list()))
   }
   .records_to_tibble(suggestions)
+}
+
+
+#' Filters `/search/investigators` accepts
+#' @noRd
+.investigator_filters <- c(
+  "organism", "library_strategy", "library_source", "instrument_model",
+  "platform", "journal", "year_from", "year_to"
+)
+
+#' Rank investigators who publish studies on a topic
+#'
+#' Ranks senior (last) authors or all authors across studies that match
+#' `query`, joined through linked PubMed publications.
+#'
+#' Reads REST.
+#'
+#' @param query Character. Search text (supports the same boolean syntax as
+#'   [seqout_search()]).
+#' @param ... Optional search filters: `organism`, `library_strategy`,
+#'   `library_source`, `instrument_model`, `platform`, `journal`, `year_from`,
+#'   `year_to`.
+#' @param db Optional archive filter (`"geo"`, `"sra"`, `"ena"`, `"dra"`,
+#'   `"arrayexpress"`, `"gsa"`, `"gea"`).
+#' @param structured Logical. Parse `query` as an exact boolean expression.
+#' @param country Optional normalized country name filter (e.g. `"India"`).
+#' @param senior_only Logical. When `TRUE` (default), count only senior (last)
+#'   authors. `FALSE` counts all authors.
+#' @param limit Maximum investigators to return, 1 to 200.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
+#'
+#' @return A tibble with `name`, `n_projects`, `n_papers` and `center_name`,
+#'   with `matched_projects`, `scoped_projects`, `covered_projects`,
+#'   `senior_only` and `total` attributes.
+#'
+#' @seealso [author()] to list projects by one author name, [seqout_search()].
+#'
+#' @export
+#' @examplesIf SeqoutOnline()
+#' \donttest{
+#' SearchInvestigators("spatial transcriptomics", limit = 10)
+#' }
+search_investigators <- function(query, ..., db = NULL, structured = FALSE,
+                                 country = NULL, senior_only = TRUE,
+                                 limit = 20, con = .con()) {
+  .need_api(
+    con, "search_investigators",
+    why = "Investigator ranking runs over the server's search and PubMed index."
+  )
+  rlang::check_required(query)
+  .check_query(query)
+  if (!rlang::is_bool(structured)) {
+    cli::cli_abort("{.arg structured} must be {.code TRUE} or {.code FALSE}.")
+  }
+  if (!rlang::is_bool(senior_only)) {
+    cli::cli_abort("{.arg senior_only} must be {.code TRUE} or {.code FALSE}.")
+  }
+  lim <- .cap(limit, max = .collection_page)
+  filters <- .compact(list(...))
+  .check_filter_names(filters, .investigator_filters, "investigator filter")
+
+  params <- .compact(c(
+    list(
+      q = query,
+      db = db,
+      structured = if (structured) TRUE,
+      country = country,
+      senior_only = senior_only,
+      limit = lim
+    ),
+    filters
+  ))
+  res <- do.call(.api_get, c(list(con = con, path = "/search/investigators"), params))
+  out <- .pnt_tibble(
+    .as_record_list(res$investigators),
+    list(
+      name = .pnt_chr,
+      n_projects = .pnt_int,
+      n_papers = .pnt_int,
+      center_name = .pnt_chr
+    )
+  )
+  attr(out, "matched_projects") <- res$matched_projects
+  attr(out, "scoped_projects") <- res$scoped_projects
+  attr(out, "covered_projects") <- res$covered_projects
+  attr(out, "senior_only") <- res$senior_only
+  attr(out, "total") <- res$total
+  out
 }

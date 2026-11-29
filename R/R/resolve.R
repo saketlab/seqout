@@ -26,12 +26,11 @@ resolve_study <- function(accession, con = .con()) {
         return(df$study[1])
       }
     }
-    if (grepl("^(SRR|DRR|ERR)", accession, ignore.case = TRUE)) {
+    if (grepl("^(SRR|DRR|ERR|CRR|HRR)", accession, ignore.case = TRUE)) {
       df <- .db_query(
         con,
-        "SELECT study FROM sra_experiments WHERE accession IN (
-           SELECT experiment FROM sra_experiments WHERE accession = ?
-         ) LIMIT 1",
+        "SELECT study_accession AS study FROM run_download_links
+         WHERE run_accession = ? LIMIT 1",
         params = list(accession)
       )
       if (nrow(df) > 0) {
@@ -51,7 +50,7 @@ resolve_study <- function(accession, con = .con()) {
 
 #' Resolve a child accession to its study over REST
 #'
-#' Lookup route follows accession kind; full-text search is fallback.
+#' Lookup route follows accession kind. Full-text search is fallback.
 #' Runs resolve through their run record.
 #' @noRd
 .rest_study <- function(con, accession) {
@@ -64,7 +63,7 @@ resolve_study <- function(accession, con = .con()) {
     r <- .quiet_api(con, paste0("/run/", accession))
     r$study_accession %||% r$study %||% NULL
   } else if (grepl("^([SED]RX|CRX|HRX)", up)) {
-    # GSA answers on sample-detail; SRA and DDBJ resolve through a run
+    # GSA answers on sample-detail. SRA and DDBJ resolve through a run
     from_detail <- .project_of_sample(con, accession)
     if (!is.null(from_detail)) {
       from_detail
@@ -188,7 +187,7 @@ linked_study <- function(accession, con = .con()) {
   NA_character_
 }
 
-#' Find the series holding the processed files
+#' Find the series that holds the processed files
 #'
 #' Resolves a sequencing study to its GEO or ArrayExpress series.
 #'
@@ -214,4 +213,82 @@ linked_geo <- function(accession, con = .con()) {
 .first_xref_in <- function(con, accession, archives) {
   hit <- .xrefs_in(con, accession, archives)
   if (length(hit)) hit[1] else NA_character_
+}
+
+
+#' Archives accepted by `convert_accessions(db = ...)`
+#' @noRd
+.convert_dbs <- c(
+  "geo", "sra", "ena", "dra", "arrayexpress", "gsa", "gea", "bioproject"
+)
+
+#' Batch-resolve and cross-reference accessions across archives
+#'
+#' Posts accessions to `/convert` in batches of 200. Each row reports whether
+#' the accession has a valid shape (`valid`), whether it exists in Seqout
+#' (`exists`), its entity `kind`, `database`, parent `project`, linked
+#' accessions grouped by archive (`related`), publication-inferred links
+#' (`inferred`), and `targets` when `db` is supplied.
+#'
+#' Reads REST.
+#'
+#' @param accessions Character vector of accessions (GEO, SRA, ENA, DDBJ,
+#'   ArrayExpress, GSA, GEA, BioProject, BioSample, or run IDs).
+#' @param db Optional target archive: `"geo"`, `"sra"`, `"ena"`, `"dra"`,
+#'   `"arrayexpress"`, `"gsa"`, `"gea"`, or `"bioproject"`. When given,
+#'   `targets` holds the linked accessions in that archive.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
+#'
+#' @return A tibble, one row per input accession.
+#'
+#' @seealso [resolve_study()], [linked_study()], [linked_geo()].
+#'
+#' @export
+#' @examplesIf SeqoutOnline()
+#' \donttest{
+#' ConvertAccessions(c("GSE168652", "SRR13927092"))
+#' ConvertAccessions(c("GSE168652", "PRJNA713577"), db = "sra")
+#' }
+convert_accessions <- function(accessions, db = NULL, con = .con()) {
+  .need_api(
+    con, "convert_accessions",
+    why = "Batch cross-archive conversion runs on the REST server."
+  )
+  rlang::check_required(accessions)
+  items <- as.character(accessions)
+  spec <- list(
+    input = .pnt_chr,
+    valid = .pnt_lgl,
+    exists = .pnt_lgl,
+    kind = .pnt_chr,
+    database = .pnt_chr,
+    project = .pnt_chr,
+    related = function(x) list(x %||% list()),
+    inferred = function(x) list(x %||% list()),
+    targets = .pnt_list
+  )
+  if (length(items) == 0L) {
+    return(.pnt_tibble(list(), spec))
+  }
+  if (!is.null(db)) {
+    db <- tolower(trimws(as.character(db)[1]))
+    if (!db %in% .convert_dbs) {
+      known <- .convert_dbs
+      cli::cli_abort(c(
+        "{.arg db} must be one of {.val {known}}, not {.val {db}}."
+      ))
+    }
+  }
+  pages <- list()
+  n <- length(items)
+  starts <- seq.int(1L, n, by = .collection_page)
+  for (s in starts) {
+    chunk <- items[s:min(n, s + .collection_page - 1L)]
+    body <- list(accessions = as.list(chunk))
+    if (!is.null(db)) body$db <- db
+    res <- .api_post(con, "/convert", body)
+    pages[[length(pages) + 1L]] <- .as_record_list(res$results)
+  }
+  records <- unlist(pages, recursive = FALSE, use.names = FALSE) %||% list()
+  .pnt_tibble(records, spec)
 }

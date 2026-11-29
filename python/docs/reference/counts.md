@@ -4,10 +4,9 @@ description: "SeqoutCounts and CountMatrix: GEO supplementary files read as a si
 
 # Counts matrices
 
-Reading counts needs the `counts` extra: `uv add 'seqout[counts]'`.
+The counts reader needs the `counts` extra: `uv add 'seqout[counts]'`.
 
-The class is also exported as `SeqoutListCounts`.
-R client use.
+The class is also exported as `SeqoutListCounts`, the name that the R client uses.
 
 ::: seqout.counts.SeqoutCounts
 
@@ -19,6 +18,8 @@ R client use.
 
 ::: seqout.counts.bind_counts
 
+::: seqout.counts.pool_counts
+
 ::: seqout.counts_names.file_role
 
 ::: seqout.counts_names.group_key
@@ -26,3 +27,5 @@ R client use.
 ::: seqout.counts_names.is_filtered
 
 ::: seqout.annotate.quick_annotation
+
+::: seqout.annotate.neighbor_agreement

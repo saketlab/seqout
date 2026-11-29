@@ -22,6 +22,7 @@ class SingleCellSummary(BaseModel):
     studies: int = 0
     samples: int | None = None
     cells: int | None = None
+    cells_from_reads: int | None = None
     studies_with_matrix: int = 0
     studies_with_fastq: int = 0
     studies_long_read: int = 0
@@ -50,12 +51,13 @@ class SingleCellProject(BaseModel):
     tissues: list[str] | None = None
     single_cell_modality: str | None = None
     chemistries: list[str] | None = None
-    # read-derived, independent of chemistry; None when unscanned or ambiguous
+    # read-derived, independent of chemistry. None when unscanned or ambiguous.
     cell_or_nucleus: list[str] | None = None
     assay_l1: str | None = None
     n_samples: int | None = None
     has_matrix: bool = False
     n_cells: int | None = None
+    n_cells_source: str | None = None
     has_fastq: bool | None = None
     n_fastq_runs: int | None = None
     has_sra: bool | None = None
@@ -74,4 +76,4 @@ SingleCellProjectsResponse = OffsetPage[SingleCellProject]
 
 
 class SingleCellProjects(TotalContainer[SingleCellProject]):
-    """Studies matching `fetch_singlecell_projects`, with the server's total."""
+    """Studies that match `fetch_singlecell_projects`, with the server's total."""

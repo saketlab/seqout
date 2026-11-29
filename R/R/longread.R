@@ -10,7 +10,7 @@
     instrument_model = .pnt_chr,
     chemistry = .pnt_chr,
     chemistry_confidence = .pnt_chr,
-    # display spelling of chemistry_confidence; sort and filter on that instead
+    # display spelling of chemistry_confidence. Sort and filter on that instead
     chemistry_confidence_label = .pnt_chr,
     chemistry_source = .pnt_chr,
     basecaller_software = .pnt_chr,
@@ -33,7 +33,7 @@
 #' Totals for studies with at least one PacBio or Oxford Nanopore experiment,
 #' across GEO, SRA, ENA, DDBJ DRA and GSA. A study mirrored in more than one
 #' archive counts once. `studies_hybrid` also sequenced on a short-read
-#' platform; `studies_long_read_only` did not; the remainder have no
+#' platform. `studies_long_read_only` did not. The remainder have no
 #' experiment rows to judge by (GEO-only entries).
 #'
 #' @inheritParams project
@@ -131,27 +131,28 @@ longread_facets <- function(con = .con()) {
 
 #' Studies with a PacBio or Oxford Nanopore experiment, any archive
 #'
-#' One row per study; a study mirrored in more than one archive counts once.
-#' `long_read_only = TRUE` had no other platform; `FALSE` is hybrid; `NA` has
+#' One row per study. A study mirrored in more than one archive counts once.
+#' `long_read_only = TRUE` had no other platform. `FALSE` is hybrid. `NA` has
 #' no experiment rows to judge by (GEO-only entries). Filter values come from
 #' [longread_facets()].
 #'
-#' `single_cell` keeps only studies also flagged single-cell
-#' (`is_single_cell`). The server has no such parameter, so this filters
-#' locally.
+#' `is_single_cell` keeps only studies with (or without) the single-cell
+#' flag. The server has no such parameter, so this filters locally.
 #'
 #' @param technology,platform,instrument_model,library_strategy,organism,archive,chemistry,assay_l1
 #'   Character. Filter to one value from [longread_facets()].
 #' @param year Integer. Publication year.
 #' @param has_fastq,has_sra,long_read_only,has_exact_chemistry Logical filters.
-#' @param single_cell `TRUE`/`FALSE` to keep only studies with (or without) a
-#'   single-cell assay; `NULL` (default) leaves both in.
+#' @param is_single_cell `TRUE`/`FALSE` to keep only studies with (or without) a
+#'   single-cell assay. `NULL` (default) leaves both in.
+#' @param q Character. Case-insensitive substring match on title or
+#'   study_accession.
 #' @param sort One of `"n_experiments"`, `"n_samples"`, `"n_runs"`,
 #'   `"first_published"`, `"title"`, `"study_accession"`, `"organism"`.
 #' @param order `"desc"`, the default, or `"asc"`.
-#' @param limit Maximum studies; `NULL` reads all, in pages of up to 200.
+#' @param limit Maximum studies. `NULL` reads all, in pages of up to 200.
 #' @param offset Number of studies to skip.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A study tibble, with a `total` attribute for the filtered count
 #'   before `limit` cut it.
@@ -166,7 +167,7 @@ longread_facets <- function(con = .con()) {
 #' LongreadProjects(long_read_only = TRUE, limit = 10)
 #'
 #' # long-read AND single-cell
-#' LongreadProjects(single_cell = TRUE, limit = 10)
+#' LongreadProjects(is_single_cell = TRUE, limit = 10)
 #'
 #' # Oxford Nanopore human studies, newest first
 #' LongreadProjects(
@@ -179,13 +180,13 @@ longread_projects <- function(technology = NULL, platform = NULL,
                               organism = NULL, archive = NULL, chemistry = NULL,
                               assay_l1 = NULL, year = NULL, has_fastq = NULL,
                               has_sra = NULL, long_read_only = NULL,
-                              has_exact_chemistry = NULL, single_cell = NULL,
-                              sort = "n_experiments", order = "desc",
+                              has_exact_chemistry = NULL, is_single_cell = NULL,
+                              q = NULL, sort = "n_experiments", order = "desc",
                               limit = NULL, offset = 0, con = .con()) {
   .need_api(con, "longread_projects",
     why = "There is no long-read collection table in the dump."
   )
-  params <- .lower_bools(list(
+  params <- list(
     technology = technology, platform = platform,
     instrument_model = instrument_model, library_strategy = library_strategy,
     organism = organism, archive = archive, chemistry = chemistry,
@@ -193,11 +194,11 @@ longread_projects <- function(technology = NULL, platform = NULL,
     has_fastq = has_fastq, has_sra = has_sra,
     long_read_only = long_read_only,
     has_exact_chemistry = has_exact_chemistry,
-    sort = sort, order = order
-  ))
+    q = q, sort = sort, order = order
+  )
   keep <- NULL
-  if (!is.null(single_cell)) {
-    keep <- function(r) isTRUE(r$is_single_cell) == single_cell
+  if (!is.null(is_single_cell)) {
+    keep <- function(r) isTRUE(r$is_single_cell) == is_single_cell
   }
   .walk_pages(
     con, "/longread/projects", params, .lr_project_spec(), limit, offset,
@@ -213,7 +214,7 @@ longread_projects <- function(technology = NULL, platform = NULL,
 #' the depositor's own protocol text, `bucket` when inferred from
 #' `instrument_model` alone, `unknown` otherwise.
 #'
-#' @param accession A study or series accession, or one resolving to a study.
+#' @param accession A study or series accession, or one that resolves to one.
 #' @inheritParams project
 #'
 #' @return A run tibble, empty when the study has no long-read runs.

@@ -3,7 +3,7 @@
 \name{microbe_detections}
 \alias{microbe_detections}
 \alias{MicrobeDetections}
-\title{The microbial detections behind a cohort, one row each}
+\title{The microbial detections behind a cohort or study, one row each}
 \usage{
 microbe_detections(
   x,
@@ -18,7 +18,8 @@ MicrobeDetections(
 )
 }
 \arguments{
-\item{x}{A sample tibble from \code{\link[=sample_search]{sample_search()}}, carrying \code{microbes}.}
+\item{x}{A sample tibble from \code{\link[=sample_search]{sample_search()}} (with \code{microbes}) or
+\code{\link[=project_single_cell]{project_single_cell()}} (with \code{detections}).}
 
 \item{validated_only}{Keep only detections that pass the stored gates.}
 
@@ -30,8 +31,9 @@ A tibble of \code{sample} plus the requested detection fields, empty when
 nothing was detected.
 }
 \description{
-Flattens the \code{microbes} list column from \code{\link[=sample_search]{sample_search()}} into one row
-per (sample, organism, run).
+Flattens the \code{microbes} list column from \code{\link[=sample_search]{sample_search()}} or the
+\code{detections} list column from \code{\link[=project_single_cell]{project_single_cell()}} into one row per
+(sample, organism, run).
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}
@@ -48,6 +50,6 @@ MicrobeDetections(hpv, validated_only = TRUE)
 \dontshow{\}) # examplesIf}
 }
 \seealso{
-\code{\link[=sample_search]{sample_search()}} for the samples, \code{\link[=sample_microbes]{sample_microbes()}} for every
-detection in one sample.
+\code{\link[=sample_search]{sample_search()}} for the samples, \code{\link[=project_single_cell]{project_single_cell()}} for a
+study's samples, \code{\link[=sample_microbes]{sample_microbes()}} for every detection in one sample.
 }

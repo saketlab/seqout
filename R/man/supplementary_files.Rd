@@ -22,7 +22,7 @@ list-column, each element \code{NULL} or a list with \code{n_hits}, \code{kinds}
 }
 \description{
 Only GEO, ArrayExpress and DDBJ GEA projects expose this endpoint. Each row's
-\code{gene_corruption} is \code{NULL} when the file has not been scanned yet for Excel's
+\code{gene_corruption} is \code{NULL} until the file is scanned for Excel's
 gene-symbol-to-date autocorrupt bug (e.g. "SEPT1" -> "1-Sep"). \code{NULL} means
 no data, not a clean result.
 }

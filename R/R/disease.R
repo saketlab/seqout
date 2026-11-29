@@ -2,13 +2,13 @@
 #' @noRd
 .disease_collections <- c("rare", "nord")
 
-#' The server's collection lookup is exact-case; canonicalize before both the
+#' The server's collection lookup is exact-case. Canonicalize before both the
 #' membership check and the URL so `"RARE"` stays curated.
 #' @noRd
 .disease_canon <- function(collection) tolower(trimws(collection))
 
-#' Tag filter params -> the response array column each fills, per curated
-#' collection. `rare` is NIH GARD; `nord` is NORD.
+#' Tag filter params and the response array column each fills, per curated
+#' collection. `rare` is NIH GARD. `nord` is NORD.
 #' @noRd
 .disease_tags <- list(
   rare = c(category = "categories", specialty = "specialties", group = "groups"),
@@ -59,17 +59,17 @@
 #' `"nord"` for NORD) or any other string, resolved as free text against the
 #' full MONDO ontology and expanded to its descendants. The two modes return
 #' different columns: a curated summary carries per-scope study counts and
-#' stated/read-derived sex tallies; a term summary carries
-#' `term`/`resolution`/`matched_labels` describing how the text resolved,
+#' stated/read-derived sex tallies. A term summary carries
+#' `term`/`resolution`/`matched_labels` that describe how the text resolved,
 #' plus `matched_samples` scoped to exactly the resolved MONDO ids (`samples`
-#' is every sample in a matching study, not just the ones that resolved).
+#' is every sample in a matched study, resolved or not).
 #'
 #' A free-text term with no MONDO match 404s.
 #'
 #' @param collection Character. `"rare"`, `"nord"`, or a free-text disease
 #'   name/MONDO term (e.g. `"fatty liver disease"`).
 #' @inheritParams project
-#' @return A one-row tibble. Columns depend on `collection`; see Details.
+#' @return A one-row tibble. Columns depend on `collection`. See Details.
 #'
 #' @seealso [disease_facets()] for the filter values, [disease_projects()]
 #'   for the studies themselves.
@@ -97,7 +97,7 @@ disease_summary <- function(collection, con = .con()) {
 #' Disease facet counts
 #'
 #' Study counts per disease category/specialty/group (curated collections) or
-#' organism/assay/journal/country/year/status (a free-text term); see
+#' organism/assay/journal/country/year/status (a free-text term). See
 #' [disease_summary()] for the two modes.
 #'
 #' @inheritParams disease_summary
@@ -122,22 +122,22 @@ disease_facets <- function(collection, con = .con()) {
   .ontology_term_facets(con, "disease", collection, "disease_facets")
 }
 
-#' Studies matching a disease collection or a free-text disease term
+#' Studies that match a disease collection or a free-text disease term
 #'
-#' One row per study, filtered and sorted; see [disease_summary()] for what
+#' One row per study, filtered and sorted. See [disease_summary()] for what
 #' distinguishes a curated collection from a free-text term. A curated row
 #' carries the catalogue match (`catalogue_diseases`, `mondo_ids`), per-scope
-#' sample counts, and stated/read-derived sex tallies; `category`/
+#' sample counts, and stated/read-derived sex tallies. `category`/
 #' `specialty`/`group` only apply to `"rare"`, `nord_type` only to `"nord"`.
 #' A term row carries the study's usual metadata plus
 #' `n_samples_with_disease`, the count of samples resolved to `collection`
 #' specifically (as opposed to `n_samples`, the study's total).
 #'
 #' `has_fastq`/`has_sra` are `NA` when the study is absent from the
-#' download-links table (unknown, not unavailable); filtering on them
+#' download-links table (unknown, not unavailable). A filter on them
 #' accepts only `TRUE` for that reason. `scope` (curated only) defaults to
 #' `"human_primary"` (human material that is neither an immortalized line nor
-#' a derived model); use `"patient_derived_model"`, `"cell_line"`, or `"all"`
+#' a derived model). Use `"patient_derived_model"`, `"cell_line"`, or `"all"`
 #' to see what that excludes.
 #'
 #' @inheritParams disease_summary
@@ -148,6 +148,8 @@ disease_facets <- function(collection, con = .con()) {
 #'   filters shared by both collections.
 #' @param organism,assay_l1,source Character. Filter to one value from
 #'   [disease_facets()].
+#' @param journal,country Character. Free-text disease terms only. Filter by
+#'   journal or submitter country from [disease_facets()].
 #' @param has_fastq,has_sra,is_single_cell,is_long_read Logical filters.
 #' @param q Character. Case-insensitive substring match on title or
 #'   study_accession.
@@ -155,12 +157,12 @@ disease_facets <- function(collection, con = .con()) {
 #'   `"cell_line"`, `"all"`. Curated collections only.
 #' @param sort A curated collection sorts by `"cells"` (default),
 #'   `"n_samples"`, `"n_diseases"`, `"title"`, `"study_accession"`,
-#'   `"assay_category"`, or `"organism"`; a free-text term sorts by
+#'   `"assay_category"`, or `"organism"`. A free-text term sorts by
 #'   `"pub_date"` (default), `"n_samples"`, `"n_experiments"`, `"title"`,
 #'   `"study_accession"`, or `"organism"`.
 #' @param order `"desc"`, the default, or `"asc"`.
-#' @param limit Maximum studies; `NULL` reads all, in pages of up to 200.
-#' @param offset Number of studies to skip. Curated collections only; a
+#' @param limit Maximum studies. `NULL` reads all, in pages of up to 200.
+#' @param offset Number of studies to skip. Curated collections only. A
 #'   free-text term pages by cursor internally and errors if `offset` is set.
 #'
 #' @return A study tibble, with a `total` attribute for the filtered count
@@ -179,6 +181,7 @@ disease_projects <- function(collection, category = NULL, specialty = NULL,
                              inheritance = NULL, disease = NULL,
                              assay_category = NULL, organism = NULL,
                              assay_l1 = NULL, source = NULL,
+                             journal = NULL, country = NULL,
                              has_fastq = NULL, has_sra = NULL,
                              is_single_cell = NULL, is_long_read = NULL,
                              q = NULL, scope = "human_primary", sort = NULL,
@@ -199,19 +202,20 @@ disease_projects <- function(collection, category = NULL, specialty = NULL,
              default and use {.arg limit} to cap how many rows come back."
       ))
     }
-    params <- .lower_bools(list(
+    params <- list(
       organism = organism, assay_l1 = assay_l1, source = source,
+      journal = journal, country = country,
       has_fastq = has_fastq, has_sra = has_sra,
       is_single_cell = is_single_cell, is_long_read = is_long_read, q = q,
       sort = sort %||% "pub_date", order = order
-    ))
+    )
     return(.ontology_term_projects(
       con, "disease", collection, "n_samples_with_disease",
       params, limit, "disease_projects"
     ))
   }
 
-  params <- .lower_bools(list(
+  params <- list(
     category = category, specialty = specialty, group = group,
     nord_type = nord_type, ancestry = ancestry, inheritance = inheritance,
     disease = disease, assay_category = assay_category, organism = organism,
@@ -219,7 +223,7 @@ disease_projects <- function(collection, category = NULL, specialty = NULL,
     has_sra = has_sra, is_single_cell = is_single_cell,
     is_long_read = is_long_read, q = q, scope = scope,
     sort = sort %||% "cells", order = order
-  ))
+  )
   .walk_pages(
     con, paste0("/disease/", canon, "/projects"),
     params, .disease_curated_project_spec(canon), limit, offset

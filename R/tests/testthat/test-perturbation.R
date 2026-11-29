@@ -69,8 +69,8 @@ test_that("filters and booleans reach the server as-is and lowercase", {
   expect_equal(seen$min_confidence, "medium")
   expect_equal(seen$data_availability, "both")
   expect_equal(seen$compound, "trametinib")
-  expect_equal(seen$has_matrix, "true")
-  expect_equal(seen$has_control_arm, "false")
+  expect_equal(seen$has_matrix, TRUE)
+  expect_equal(seen$has_control_arm, FALSE)
   expect_equal(seen$sort, "confidence")
 })
 

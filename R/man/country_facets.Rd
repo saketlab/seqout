@@ -10,10 +10,9 @@ country_facets(code, con = .con())
 CountryFacets(code, con = .con())
 }
 \arguments{
-\item{code}{Character. A two-letter country code.}
+\item{code}{Character. A country code (alpha-2 or alpha-3) or country name.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A tibble with \code{facet}, \code{value} and \code{studies} columns.

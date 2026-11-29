@@ -14,14 +14,12 @@ seqout::SeqoutDefault(NULL)
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```
 
-Four functions search the index:
+For this tutorial, we will search for studies and samples, then build an HPV16 cohort in single-cell cervical cancer. Four functions search the index through the REST API:
 
-*   `SeqoutSearch()`: Finds studies that match a text query or filters.
-*   `SampleSearch()`: Finds individual samples for a cohort.
-*   `Paper()`: Finds the datasets that are linked to a publication.
-*   `Author()`: Finds the datasets that are linked to a researcher.
-
-All four functions use the REST API.
+*   `SeqoutSearch()` finds studies by text query or filters.
+*   `SampleSearch()` finds samples for a cohort.
+*   `Paper()` finds the studies linked to a publication.
+*   `Author()` finds the studies linked to a researcher.
 
 ```{r setup}
 library(seqout)
@@ -29,7 +27,7 @@ library(seqout)
 
 ## Search for studies
 
-`SeqoutSearch()` finds matches in the study titles, abstracts, and experimental designs of all archives.
+We start with a text query. `SeqoutSearch()` matches the title, abstract and experimental design of each study, in all archives.
 
 ```{r first-search}
 SeqoutSearch("liver cancer scRNA", limit = 5)
@@ -37,10 +35,9 @@ SeqoutSearch("liver cancer scRNA", limit = 5)
 
 The `source` column shows the archive that holds each study.
 
-A query with an incorrect word still runs. `SearchSuggest()` shows the
-correction that the server applies to the query. `SearchFacets()` counts the
-matches for each organism, platform, country and other fields. It gets no rows,
-so you can know the size of a query before you run it:
+The server corrects a misspelled word, and `SearchSuggest()` shows the
+correction. `SearchFacets()` counts the matches by organism, platform, country
+and other fields. It gets no rows, so you can size a query first:
 
 ```{r suggest-facets}
 SearchSuggest("hepatocelular carcinoma")
@@ -50,15 +47,13 @@ attr(f, "total")
 head(f[f$facet == "organism", ], 5)
 ```
 
-### Apply search filters
+### Filtering the results
 
-Filters decrease the number of results. You can use filters without query text.
+Filters work with or without query text:
 
 ```{r filters-only}
 SeqoutSearch(organism = "Mus musculus", assay_l1 = "Transcriptomic", limit = 5)
 ```
-
-Use a query together with filters:
 
 ```{r filters}
 SeqoutSearch(
@@ -69,40 +64,49 @@ SeqoutSearch(
 )
 ```
 
-### Supported search filters
+<details>
+<summary>**Which filters can I combine?**</summary>
 
-| Filter | Selection Criteria |
+| Filter | Selects |
 | --- | --- |
-| `db` or `source` | One archive (for example, `geo` or `sra`). |
-| `organism` | Scientific name of the target organism. |
+| `db` or `source` | One archive, for example `geo` or `sra`. |
+| `organism` | Scientific name of the organism. |
 | `library_strategy`, `library_source`, `platform`, `instrument_model` | Library preparation and sequencing. |
-| `assay_l1`, `assay_l2` | Assay category and specific protocol. |
+| `assay_l1`, `assay_l2` | Assay category and protocol. |
 | `country`, `geo_country_code_iso2`, `geo_lat`, `geo_lng`, `geo_radius_km` | Geographic origin of the study. |
 | `journal` | Journal of the linked publication. |
 | `multi_platform` | Mapped studies that use more than one sequencing platform. |
 | `date_from`, `date_to` | Range of the last modification date (`yyyy-mm-dd`). |
+| `single_cell` | `TRUE` keeps the studies that seqout calls single-cell. |
+| `microbes` | `"found"` keeps the screened studies with a detection. `"none"` keeps the screened studies with no detection. |
+
+</details>
 
 > [!WARNING]
-> You cannot use `library_source` together with `assay_l1`, `assay_l2` or a `geo_*` filter. The search indexes of these filters do not work together.
+> Do not use `library_source` with `assay_l1`, `assay_l2` or a `geo_*` filter. The search indexes of these filters do not work together.
 
-When you use `db` or `source`, you must also give one or more other search terms or filters:
+`db` or `source` needs a query or one other filter:
 
 ```{r one-archive}
 SeqoutSearch("hepatocellular carcinoma", db = "geo", limit = 5)
 ```
 
-`assay_l1` is a general category (`"Transcriptomic"`). `assay_l2` is a protocol (`"ATAC-seq"`):
+`single_cell` and `microbes` filter the returned rows. `microbes` makes one request for each row, so it reads the first 200 rows and warns when there are more:
+
+```{r read-filters, eval = FALSE}
+SeqoutSearch("PBMC Rhapsody", single_cell = TRUE, microbes = "none")
+```
+
+`assay_l1` is a general category (`"Transcriptomic"`) and `assay_l2` is a protocol (`"ATAC-seq"`):
 
 ```{r assay}
 SeqoutSearch("liver", assay_l2 = "ATAC-seq", limit = 5)
 ```
 
-### Browse filter vocabularies
+### Listing the filter values
 
-Filter values must be the same as the values on the server. Each vocabulary has a `List*()`
-function that shows the permitted values.
-
-`ListOrganisms()` returns all the organisms in the index, more than 300,000 names. Filter the result. Do not print all of it:
+A filter value must match a value on the server. Each vocabulary has a `List*()`
+function for its valid values. `ListOrganisms()` returns more than 300,000 names, so we filter the result before we print it:
 
 ```{r organisms, eval = FALSE}
 organisms <- ListOrganisms()
@@ -116,16 +120,21 @@ ListPlatforms()[, c("platform", "display_name", "total")]
 head(ListAssays())
 ListCenters(limit = 5)
 ListJournals(limit = 5)
+ListSampleValues() # harmonised sample columns for SampleSearch()
+ListSampleValues("sample_type", limit = 10)
 ```
 
-These functions change country names to ISO 3166-1 alpha-3 codes, and codes to names. They work offline:
+`CountryNameToCode()` gives the ISO 3166-1 alpha-3 code of a country, or alpha-2 with `alpha2 = TRUE`. `CountryCodeToName()` takes either code. Both work offline:
 
 ```{r countries}
-CountryCodeToName(c("IND", "USA"))
+CountryCodeToName(c("IND", "US"))
 CountryNameToCode("India")
+CountryNameToCode("United States", alpha2 = TRUE)
 ```
 
-### Filter by date
+### Filtering by date
+
+`date_from` and `date_to` take `yyyy-mm-dd` dates and combine with other filters:
 
 ```{r dates}
 SeqoutSearch("liver cancer",
@@ -137,9 +146,9 @@ SeqoutSearch("liver cancer",
 nrow(SeqoutSearch("liver", assay_l1 = "Transcriptomic", date_from = "2025-01-01"))
 ```
 
-## Structured boolean searches
+## Boolean queries
 
-A structured query can use these operators:
+We next write a query with operators:
 
 *   Parentheses `()` put terms in a group.
 *   Double quotes `""` find an exact phrase.
@@ -150,7 +159,7 @@ A structured query can use these operators:
 SeqoutSearch('("aging" OR "aged") (gut OR colon) immun*', limit = 5)
 ```
 
-An implicit `AND` joins adjacent terms. A boolean query finds only the exact terms. It does not add synonyms, and it does not correct words. `structured = TRUE` gives the same result for a query that has no boolean operators:
+An implicit `AND` joins adjacent terms. A boolean query finds only the exact terms: the server adds no synonyms and corrects no words. `structured = TRUE` does the same for a query that has no operators:
 
 ```{r boolean-forced}
 SeqoutSearch("liver cancer", limit = 3)$accession
@@ -158,17 +167,19 @@ SeqoutSearch("liver cancer", structured = TRUE, limit = 3)$accession
 ```
 
 > [!CAUTION]
-> Only the full-text search fields parse boolean operators. If you use a boolean query with filters like `assay_l1`, `assay_l2`, or `geo_*`, the function raises an error.
+> Only the full-text search fields parse boolean operators. A boolean query with a filter such as `assay_l1`, `assay_l2` or `geo_*` raises an error.
 
 ```{r boolean-clash, error = TRUE}
 SeqoutSearch("liver NOT mouse", assay_l1 = "Transcriptomic")
 ```
 
-## Control term expansion
+## Synonym expansion
 
-The server adds synonyms to each query term. The synonyms come from eight ontologies:
+The server adds synonyms to each query term from eight ontologies:
 `MONDO`, `MeSH`, `HGNC`, `CHEBI`, `UBERON`, `CL`, `EFO` and `CVCL`. A search for
 `"masld"` also finds "nafld".
+
+**How can I switch term expansion off?**
 
 `expand = FALSE` searches for the words as you typed them. `structured = TRUE`
 sends the same request:
@@ -178,94 +189,90 @@ nrow(SeqoutSearch("spinal muscular atrophy"))
 nrow(SeqoutSearch("spinal muscular atrophy", expand = FALSE))
 ```
 
-To remove the synonyms of one ontology and keep the others, put its name in `exclude_ontology`:
+`exclude_ontology` removes the synonyms of the ontologies that you name and keeps the others:
 
 ```{r exclude-ontology}
 nrow(SeqoutSearch("spinal muscular atrophy", exclude_ontology = c("MeSH", "CVCL")))
 ```
 
-If two ontologies supply a synonym, the synonym stays while one of the two
-ontologies is on. The graph holds one node for each name. That node has the
-identifiers of all the ontologies that supply the name. A name that is not one
-of the eight ontologies raises an error, because the server ignores a name that
-it does not know.
+- A synonym that two ontologies supply stays while one of the two is on.
+- A name outside the eight ontologies raises an error, because the server
+  ignores an unknown name.
 
-## Case-sensitive search
+## Searching with exact case
 
-The search ignores case, so `"LINE"` also finds all instances of "cell line".
-Set `case_sensitive = TRUE` to make the search obey case. Each query word must
-then be a whole word in the title or summary, in the case that you typed:
+The search ignores case, so `"LINE"` also finds "cell line". With
+`case_sensitive = TRUE`, each query word must be a whole word in the title or
+summary, in the case that you typed:
 
 ```{r case-sensitive}
 nrow(SeqoutSearch("LINE", limit = 1000))
 nrow(SeqoutSearch("LINE", case_sensitive = TRUE, limit = 1000))
 ```
 
-The words still obey the `OR`, `AND` and `NOT` operators of the query. A `*` at
-the end of a word still finds a prefix. The search does not correct words.
-Filters such as `assay_l1` and `geo_*` have no case-sensitive match. If you use
-one of these filters with `case_sensitive`, an error occurs.
+- The words still obey `OR`, `AND` and `NOT`, and a `*` at the end of a word still
+  finds a prefix.
+- The search does not correct words.
+- Filters such as `assay_l1` and `geo_*` raise an error with `case_sensitive`.
 
-## Explore ontology mappings
+## Look up an ontology term
 
-`Ontology()` returns a query term, its synonyms and its child terms in the graph:
+We next look up a term in the graph. `Ontology()` returns the term, its synonyms and its child terms:
 
 ```{r ontology}
 onto <- Ontology("liver")
 onto
 ```
 
-The `xrefs` column holds the ontology CURIEs of each row (UBERON, MeSH, MONDO, HGNC and others):
+The `xrefs` column holds the ontology CURIEs of each row:
 
 ```{r ontology-xrefs}
 onto$xrefs[[1]]
 ```
 
-If `has_children` is set for a child, that child has its own sub-terms:
+A child with `has_children` set has its own sub-terms:
 
 ```{r ontology-children}
 kids <- onto[onto$relation == "child" & onto$has_children, "name"]
 head(kids, 5)
 ```
 
-The server returns a maximum of 500 synonyms and 300 children. The attributes show the totals and if the server truncated the list:
+The server returns a maximum of 500 synonyms and 300 children. The attributes show the totals and any truncation:
 
 ```{r ontology-attrs}
 attr(onto, "synonym_total")
 attr(onto, "children_truncated")
 ```
 
-`max_hops` (1 to 4, default 2) sets the depth of the synonym walk. `children = FALSE` does not get child terms. This call is less expensive when you want only identifiers:
+`max_hops` (1 to 4, default 2) sets the depth of the synonym walk. `children = FALSE` skips the child terms, which costs less when you want only identifiers:
 
 ```{r ontology-cheap}
 Ontology("breast cancer", children = FALSE)$xrefs[[1]]
 ```
 
-If the graph does not have a term, the function returns an empty data frame:
+A term that the graph does not have returns an empty data frame:
 
 ```{r ontology-missing}
 nrow(Ontology("not a real term at all"))
 ```
 
-### Map a metadata column to identifiers
+### Mapping a metadata column to identifiers
 
-A metadata table holds free text, for example "T cell", "hepatocyte" and "HeLa".
-`MapToOntology()` finds each label in the same graph. It puts the identifiers
-in a `<column>_ontology_id` column next to the label:
+`MapToOntology()` finds each free-text label of a metadata column in the same
+graph and adds a `<column>_ontology_id` column:
 
 ```{r map-to-ontology}
 meta <- data.frame(celltype = c("T cell", "hepatocyte", "HeLa"))
 MapToOntology(meta, "celltype")
 ```
 
-`ontology` keeps the identifiers from one source. To map more than one column, give more than one column name:
+`ontology` keeps the identifiers from one source. You can give more than one column name:
 
 ```{r map-to-ontology-cl}
 MapToOntology(meta, "celltype", ontology = "CL")
 ```
 
-If the graph does not have a label, the result is `NA`. The function reads only
-the identifiers of the label. If a label has no identifiers, `use_synonyms = TRUE` lets it use the identifiers of its synonyms:
+A label that the graph does not have gives `NA`. `use_synonyms = TRUE` lets a label with no identifiers use those of its synonyms:
 
 ```{r map-to-ontology-synonyms}
 MapToOntology(data.frame(celltype = "nbc"), "celltype", use_synonyms = TRUE)
@@ -273,7 +280,26 @@ MapToOntology(data.frame(celltype = "nbc"), "celltype", use_synonyms = TRUE)
 
 Synonym links can connect a label to narrower concepts. Each different label uses one request.
 
-## Sort results and manage limits
+### Matching labels that the graph does not have
+
+A deposited cell-type label is seldom in the graph: `"CD14 Mono"`, `"CD4 TCM"`, `"12_B cells"`. `OntologyMatch()` tries each label in three steps: as typed, rewritten towards the wording of the ontology, then by name search. The `match` column names the step that found the term:
+
+```{r ontology-match}
+OntologyMatch(
+  c("CD14 Mono", "CD4 TCM", "B cells", "Memory CD8 T GZMB+", "Doublet"),
+  ontology = "CL"
+)
+```
+
+A `"partial"` match sets aside the words that have no term of their own (`GZMB` above). We recommend that you read the `"fuzzy"` and `"partial"` rows before you use them, because the closest name is not always the correct cell. [Harmonise deposited cell types](celltypes.html) applies this to seventeen studies from three archives across seven file formats.
+
+`OntologySearch()` is the name search alone. It accepts spelling errors:
+
+```{r ontology-search}
+OntologySearch("plasmacytoid dendritc", ontology = "CL", limit = 3)
+```
+
+## Sorting and limiting the results
 
 The server sorts results by relevance. `sortby` (`"citations"`, `"journal"` or `"year"`) and `order` (`"desc"` or `"asc"`) change the sort order:
 
@@ -281,9 +307,7 @@ The server sorts results by relevance. `sortby` (`"citations"`, `"journal"` or `
 SeqoutSearch("hepatocellular carcinoma", sortby = "citations", limit = 5)
 ```
 
-### Retrieve total match counts
-
-The server returns results in pages of 200 rows. The `total` attribute holds the number of matches. The `took_ms` attribute holds the server time:
+The server returns pages of 200 rows. The `total` attribute holds the number of matches, and `took_ms` holds the server time:
 
 ```{r all-rows}
 result <- SeqoutSearch("hepatocellular carcinoma scRNA")
@@ -291,15 +315,15 @@ nrow(result)
 attr(result, "took_ms")
 ```
 
-`limit` sets the maximum number of rows. It also sets the number of pages that the function downloads:
+`limit` sets the maximum number of rows, and so the number of pages:
 
 ```{r limit}
 nrow(SeqoutSearch("hepatocellular carcinoma scRNA", limit = 50))
 ```
 
-## Query datasets from search results
+## Open a study from the results
 
-`SeqoutGet()` returns all the metadata of a study:
+We take the most cited match and get all its metadata with `SeqoutGet()`:
 
 ```{r dataset}
 top <- SeqoutSearch("hepatocellular carcinoma", sortby = "citations", limit = 1)
@@ -309,11 +333,11 @@ d$meta$title
 c(samples = nrow(d$samples), runs = nrow(d$runs))
 ```
 
-For more information, refer to [Metadata](metadata.html).
+For each field, see [Metadata](metadata.html).
 
-## Find datasets by publication and author
+## Finding studies by publication and author
 
-`Paper()` uses a PubMed ID (`pmid`) or a DOI (`doi`) to find the datasets that are linked to a paper:
+`Paper()` finds the studies linked to a PubMed ID (`pmid`) or a DOI (`doi`):
 
 ```{r paper-pmid}
 Paper(pmid = "34764296")
@@ -325,13 +349,13 @@ The `via` column shows if the archive deposit declared the link or if `seqout` f
 Paper(doi = "10.1038/s41467-021-26864-x")
 ```
 
-If no datasets are linked to a paper, the function returns an empty data frame:
+A paper with no linked studies returns an empty data frame:
 
 ```{r paper-unknown}
 nrow(Paper(pmid = "999999999"))
 ```
 
-`Author()` uses the full name of a researcher to find the datasets of that researcher:
+`Author()` takes the full name of a researcher:
 
 ```{r author}
 regev <- Author("Aviv Regev")
@@ -340,19 +364,25 @@ nrow(regev)
 head(regev[, c("accession", "title", "journal", "citation_count")], 5)
 ```
 
-The name must be the same as the name in the publication record. Initials (`"Regev A"`) do not match:
+The name must match the publication record. Initials (`"Regev A"`) do not match:
 
 ```{r author-initials}
 nrow(Author("Regev A"))
 ```
 
-`limit` sets the maximum number of records that the function returns (default 200):
+`limit` sets the maximum number of rows (default 200):
 
 ```{r author-limit}
 nrow(Author("Aviv Regev", limit = 5))
 ```
 
-## Corpus-wide collections
+With no name to start from, `SearchInvestigators()` ranks the senior investigators that publish studies on a topic:
+
+```{r investigators}
+SearchInvestigators("spatial transcriptomics", limit = 5)
+```
+
+## Browse the collections
 
 Each collection has three functions:
 
@@ -410,9 +440,9 @@ head(df[df$facet == "category", ])
 DiseaseProjects("rare", organism = "Homo sapiens", limit = 10) # or a MONDO term
 ```
 
-## Construct sample cohorts
+## Build a sample cohort
 
-`SampleSearch()` uses harmonized metadata to find samples in all studies. You must give one or more filters.
+We now search for samples. `SampleSearch()` finds them in all studies by their harmonized metadata:
 
 ```{r cohort}
 liver <- SampleSearch(
@@ -431,20 +461,21 @@ The `total` attribute holds the number of matches:
 attr(liver, "total")
 ```
 
-### Cohort search filters
+<details>
+<summary>**Which cohort filters can I use?**</summary>
 
 | Filter Group | Arguments |
 | --- | --- |
 | Harmonized Attributes | `organism`, `tissue`, `disease`, `cell_type`, `assay`, `sex`, `strain`, `treatment`, and other sample metadata fields. |
 | Harmonized Ontology IDs | `disease_ontology_id`, `tissue_ontology_id`, `cell_type_ontology_id`, `assay_ontology_id`, `development_stage_ontology_id`. |
 | Value Ranges | `age_min_years`, `age_max_years`, `min_cell_count`, `max_cell_count`, `min_gene_count`, `max_gene_count`. |
-| Read-Derived Metrics | `single_cell_only`, `has_viral_reads`, `has_bacterial_reads`, `hpv_type`, `microbe`, `microbe_class`, `microbe_min_breadth`, `microbe_min_kmer_mass`, `microbe_validated_only`. |
+| Read-Derived Metrics | `single_cell_only`, `has_matrix`, `hpv_type`, `microbe`, `microbe_class`, `microbe_tier`, `microbe_exclude_background`, `microbe_min_breadth`, `microbe_min_kmer_mass`, `microbe_validated_only`. |
 
-`age_min_years = 0` keeps all the samples that have a recorded age.
+</details>
 
-### Query by ontology ID and descendants
+### Filtering by ontology ID
 
-An ontology ID also finds the samples that are mapped to its descendant subtypes:
+An ontology ID also finds the samples mapped to the descendants of the term:
 
 ```{r cohort-ontology}
 nrow(SampleSearch(disease_ontology_id = "MONDO:0005061", limit = 200))
@@ -459,7 +490,7 @@ nrow(SampleSearch(
 ))
 ```
 
-### Filter by read-derived microbial screen
+### Filtering by the microbial screen
 
 `microbe` keeps the samples that have reads from that microbe. It also adds the detection counts:
 
@@ -476,11 +507,11 @@ hpv[, c("sample", "study_accession", "cells", "hpv_top_type", "microbe_n_detecti
 ```
 
 > [!NOTE]
-> Use the name of the organism (`"HPV"`). More general terms, for example `"papillomavirus"`, do not match.
+> Use the name of the organism (`"HPV"`). A more general term, for example `"papillomavirus"`, does not match. To see the detection rates for each tissue across the corpus before you filter, call `TissueMicrobes(cohort = "human", exclude_background = TRUE)`.
 
-### A worked cohort: HPV16 in single-cell cervical cancer
+### An HPV16 cohort in single-cell cervical cancer
 
-Add one filter at a time. After each filter, read `total` to see how the filter makes the cohort smaller:
+We add one filter at a time and read `total` after each one:
 
 ```{r cohort-hpv-funnel}
 cervical <- SampleSearch(disease_ontology_id = "MONDO:0002974", limit = 1)
@@ -494,7 +525,7 @@ sc <- SampleSearch(
 attr(sc, "total")
 ```
 
-`MONDO:0002974` is cervical cancer. The search includes its subtypes by default. `hpv_type` keeps the samples with reads that the Pentimento screen called as that strain:
+`MONDO:0002974` is cervical cancer, with its subtypes. `hpv_type` keeps the samples with reads that the Pentimento screen called as that strain:
 
 ```{r cohort-hpv16}
 hpv16 <- SampleSearch(
@@ -506,7 +537,7 @@ hpv16 <- SampleSearch(
 hpv16[, c("sample", "study_accession", "disease", "cells", "hpv_top_type")]
 ```
 
-`hpv_type` selects one strain. `microbe = "HPV"` includes all strains. It adds the detections to the `microbes` field of each sample:
+`microbe = "HPV"` includes all strains. It adds the detections to the `microbes` field of each sample:
 
 ```{r cohort-hpv-any}
 hpv <- SampleSearch(
@@ -518,7 +549,7 @@ hpv <- SampleSearch(
 MicrobeDetections(hpv)
 ```
 
-An age filter removes all the samples that have no recorded age. Before you use an age filter, do a check of the age coverage:
+An age filter removes each sample that has no recorded age, so we check the age coverage before we use one. `age_min_years = 0` keeps all the samples that have a recorded age:
 
 ```{r cohort-age-coverage}
 # age_min_years = 0 means "has a recorded age at all"
@@ -533,9 +564,9 @@ attr(with_age, "total")
 
 `age_days` holds the harmonized age. `age` holds the string from the submitter, in the unit of the submitter.
 
-### The distribution of HPV types across cervical cancer
+### Counting the HPV types across cervical cancer
 
-Remove `single_cell_only`. Keep `microbe = "HPV"`. Count the detections. A sample can have more than one strain. Thus, the sum of the counts is more than the number of samples in the cohort:
+We next remove `single_cell_only`, keep `microbe = "HPV"` and count the detections. A sample can have more than one strain, so the counts sum to more than the number of samples:
 
 ```{r cohort-hpv-distribution}
 hpv_all <- SampleSearch(disease_ontology_id = "MONDO:0002974", microbe = "HPV")
@@ -545,7 +576,7 @@ all_types <- sort(table(MicrobeDetections(hpv_all)$organism), decreasing = TRUE)
 all_types
 ```
 
-That table counts all k-mer hits. Some hits are only a few unitigs on a genome that has almost no coverage. `is_viral_evidence` is the gate of the screen:
+The table counts all k-mer hits. Some hits are a few unitigs on a genome that has almost no coverage. `is_viral_evidence` is the gate of the screen:
 
 ```{r cohort-hpv-gated}
 gated <- MicrobeDetections(hpv_all, validated_only = TRUE)
@@ -553,9 +584,9 @@ gated_types <- sort(table(gated$organism), decreasing = TRUE)
 gated_types
 ```
 
-`breadth_frac` and `kmer_mass` are the inputs of the gate. Use them to set custom thresholds.
+`breadth_frac` and `kmer_mass` are the inputs of the gate. You can use them to set your own thresholds.
 
-The plot shows the two counts on one axis. It shows how much of the tail is trace signal:
+Here we plot the two counts on one axis to see how much of the tail is trace signal:
 
 ```{r cohort-hpv-plot, fig.alt = "Bar chart of HPV type detections across cervical cancer samples, all detections against those passing the viral gate", fig.height = 3.2}
 dist <- rbind(
@@ -571,15 +602,14 @@ ggplot2::ggplot(dist, ggplot2::aes(stats::reorder(type, Freq), Freq, fill = set)
   ggplot2::theme_minimal()
 ```
 
-`hpv_top_type` covers the samples that the Pentimento single-cell pass processed. `microbes` holds the strain detections that are outside that coverage.
+- `hpv_top_type` covers the samples that the Pentimento single-cell pass processed. `microbes` holds the strain detections outside that coverage.
+- The denominator includes only the screened samples that have detections, so these counts do not estimate HPV prevalence.
 
-The denominator includes only the screened samples that have detections. Thus, you cannot use these counts to estimate HPV prevalence.
+`SeqoutGet()` opens the study of a row. `SeqoutListCounts()` lists the matrices of that study.
 
-`SeqoutGet()` opens the study of a row. `SeqoutListCounts()` reads the matrices of that study.
+## Query the index with SQL
 
-## Execute SQL queries offline
-
-The search and cohort functions must have the REST API. For custom aggregation, or for offline queries on the full index, use the Parquet backend. Connect to the Parquet backend. Then write SQL:
+The functions above need the REST API. For other aggregations, or offline queries on the full index, we connect to the Parquet backend and write SQL:
 
 ```{r parquet}
 con <- SeqoutConnect("parquet", quiet = TRUE)
@@ -595,8 +625,8 @@ Query("
 ```
 
 `Tables()` lists the tables in the dump. `Query()` registers the tables that a
-query names when the query runs. `RegisterTables()` registers them before you
-run a query. Then dplyr can get access to them through `con$db`:
+query names when the query runs. `RegisterTables()` registers them before a
+query, so that dplyr can read them through `con$db`:
 
 ```{r tables}
 head(Tables(con))
@@ -604,9 +634,9 @@ con |> RegisterTables("unified_metadata")
 dplyr::tbl(con$db, "unified_metadata") |> head(3)
 ```
 
-Each query reads the remote Parquet again. `CacheTable()` reads one table into
-the connection one time, as `<table>_local`. Queries on that name do not use the
-network. `ClearCache()` removes those copies:
+Each query reads the remote Parquet again. `CacheTable()` copies one table into
+the connection as `<table>_local`, and queries on that name use no network.
+`ClearCache()` removes the copies:
 
 ```{r cache, eval = FALSE}
 CacheTable("geo_series", con = con)
@@ -618,4 +648,4 @@ ClearCache(con)
 SeqoutClose(con)
 ```
 
-To download the dump and make local connections, refer to [Downloads](downloads.html).
+To download the dump and make local connections, see [Downloads](downloads.html).

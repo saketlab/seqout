@@ -29,7 +29,7 @@ Scores markers per cell, averages by cluster, and labels by the top set.
 Marker sets with no genes in \code{x} are dropped with a warning.
 }
 \details{
-Scores are unscaled; housekeeping-heavy sets can win.
+Scores are unscaled. Housekeeping-heavy sets can win.
 }
 \examples{
 \dontrun{

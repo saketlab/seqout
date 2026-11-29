@@ -119,3 +119,10 @@ test_that("normalised still loses to nothing stronger than format", {
   )
   expect_lt(ranks[1], ranks[2])
 })
+
+test_that("rna inside a word names no modality", {
+  expect_equal(
+    seqout:::.modality_in_vec(c("GSM1_external_ADT.h5", "GSM1_maternal_ATAC.mtx.gz", "GSM1_scRNAseq.h5", "GSM1_microRNA.txt")),
+    c("adt", "atac", "rna", "rna")
+  )
+})

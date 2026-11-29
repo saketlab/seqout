@@ -76,7 +76,7 @@ class SingleCellEvidenceProject(BaseModel):
     Shared row shape for a single-cell study with population-specific evidence.
 
     Common to `/perturbation/projects` (`PerturbationProject`) and
-    `/spatial/projects` (`SpatialProject`); each subclass appends its own
+    `/spatial/projects` (`SpatialProject`). Each subclass appends its own
     evidence fields.
     """
 

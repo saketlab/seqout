@@ -1,4 +1,4 @@
-# Manifest checks against real series; nothing is downloaded.
+# Manifest checks against real series. Nothing is downloaded.
 
 test_that("the real-GSE catalogue spans organisms, tissues and formats", {
   organisms <- unique(unlist(strsplit(
@@ -22,7 +22,7 @@ test_that("the real-GSE catalogue spans organisms, tissues and formats", {
   )))
 
   formats <- sort(unique(unlist(lapply(gse_catalogue, `[[`, "formats"))))
-  expect_true(all(c("10x_mtx", "10x_h5", "h5ad", "rds", "table", "tar") %in% formats))
+  expect_true(all(c("10x_mtx", "10x_h5", "h5ad", "h5mu", "loom", "rcc", "rds", "table", "tar") %in% formats))
 })
 
 test_that("every catalogued series matches its measured manifest envelope", {

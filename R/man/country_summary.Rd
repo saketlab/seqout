@@ -10,17 +10,17 @@ country_summary(code, con = .con())
 CountrySummary(code, con = .con())
 }
 \arguments{
-\item{code}{Character. A two-letter country code.}
+\item{code}{Character. A country code (alpha-2 or alpha-3) or country name.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A one-row tibble of totals.
 }
 \description{
-\code{code} is an ISO-3166-1 alpha-2 code (e.g. \code{"US"}, \code{"IN"}); matching is
-case-insensitive. A code that isn't two letters, or matches nothing, 404s.
+\code{code} can be an ISO-3166-1 alpha-2 code (e.g. \code{"US"}, \code{"IN"}), an alpha-3
+code (\code{"USA"}, \code{"IND"}), or a country name (\code{"India"}, \code{"United States"}).
+Matching is case-insensitive. An unrecognized code 404s.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

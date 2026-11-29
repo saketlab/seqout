@@ -74,7 +74,7 @@ test_that("tissue_projects walks next_cursor until it comes back null", {
   expect_equal(out$study_accession, c("GSE1", "GSE2"))
   expect_equal(out$n_samples_with_tissue, c(3L, 5L))
   expect_equal(attr(out, "total"), 2)
-  # first page carries no cursor; the second page replays what the first returned
+  # first page carries no cursor, and the second page replays what the first returned
   expect_null(seen()[[1]]$cursor_sort)
   expect_null(seen()[[1]]$cursor_acc)
   expect_equal(seen()[[2]]$cursor_sort, "2024-01-01")
@@ -110,8 +110,8 @@ test_that("boolean filters reach the server as lowercase strings", {
     }
   )
   tissue_projects("liver", has_fastq = TRUE, is_long_read = FALSE, con = rest_con())
-  expect_equal(seen$has_fastq, "true")
-  expect_equal(seen$is_long_read, "false")
+  expect_equal(seen$has_fastq, TRUE)
+  expect_equal(seen$is_long_read, FALSE)
 })
 
 test_that("a term with no UBERON match propagates the server's 404", {

@@ -67,7 +67,7 @@ Enumerates values accepted by \code{\link[=seqout_search]{seqout_search()}}, wit
 }
 \details{
 \code{list_assays()} returns both assay levels in a \code{level} column.
-These functions read REST; \code{\link[=query]{query()}} can count from the dump.
+These functions read REST. \code{\link[=query]{query()}} can count from the dump.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

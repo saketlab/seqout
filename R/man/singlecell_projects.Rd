@@ -64,12 +64,12 @@ study_accession.}
 
 \item{order}{\code{"desc"}, the default, or \code{"asc"}.}
 
-\item{limit}{Maximum studies; \code{NULL} reads all, in pages of up to 200.}
+\item{limit}{Maximum studies. \code{NULL} reads all, in pages of up to 200.}
 
 \item{offset}{Number of studies to skip.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A study tibble, with a \code{total} attribute for the filtered count
@@ -79,14 +79,14 @@ before \code{limit} cut it.
 One row per study with matrix or read-derived single-cell evidence, or a
 declared single-cell classification: modality, chemistries (read-derived
 barcode chemistry), \code{cell_or_nucleus} (read-derived from intron fraction /
-mito \%, independent of chemistry; \code{NA} when never scanned or ambiguous),
+mito \%, independent of chemistry, \code{NA} when never scanned or ambiguous),
 tissues, organisms, sample count, matrix availability, FASTQ/.sra
 availability, and whether the study also has long-read sequencing.
 }
 \details{
 \code{perturbation_method} is a named method (Perturb-seq, CROP-seq,
 ECCITE-seq, Mosaic-seq, sci-Plex, CRISPR-detect) mentioned in the study's
-title or description, not a confirmed design; \code{NA} means none was
+title or description, not a confirmed design. \code{NA} means none was
 detected. \code{intervention_kind} (genetic/chemical) and \code{is_pooled} follow
 from which method matched. Filter values come from \code{\link[=singlecell_facets]{singlecell_facets()}}.
 }

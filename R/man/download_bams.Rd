@@ -37,5 +37,5 @@ DownloadBAMs("SRP071083", "SRP071083")
 }
 \seealso{
 \code{\link[=download_runs]{download_runs()}} for the reads, and \code{seqout_get(x)$bams} to see
-what exists before fetching any of it.
+what exists before you fetch any of it.
 }

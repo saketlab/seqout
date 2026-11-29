@@ -9,13 +9,20 @@
 #'   \item{`samples`}{one record per sample}
 #'   \item{`experiments`}{one record per library preparation}
 #'   \item{`runs`}{one record per sequencing run, with its file URLs}
+#'   \item{`fastqs`}{one row per FASTQ file of the runs: URL, name, size, md5}
 #'   \item{`supplementary`}{one row per supplementary file, series and sample
-#'     alike; `sample` is `NA` on the ones the series carries itself}
+#'     alike. `sample` is `NA` on the ones the series carries itself}
 #'   \item{`bams`}{the alignment files a submitter sent, where there are any}
 #'   \item{`pubs`}{the publications linked to the dataset}
 #'   \item{`links`}{the same data in other archives}
 #'   \item{`enriched`}{the harmonised data for the samples: the submitter's free
 #'     text read into one vocabulary, with ontology IDs}
+#'   \item{`similar`}{studies closest to this project in embedding space}
+#'   \item{`single_cell`}{per-sample Pentimento cell counts, species/sex/assay
+#'     calls, and microbial flags for this project}
+#'   \item{`sample_table`}{one row per sample: the submitted, enriched and
+#'     Pentimento fields together. Each column has the prefix of its source
+#'     (`submitted.`, `enriched.`, `pentimento.`)}
 #'   \item{`detail`}{the record for a sample or run accession}
 #' }
 #'
@@ -71,7 +78,7 @@ print.seqout_dataset <- function(x, ...) {
   .dataset_field(x, name)
 }
 
-# [[ reads lazy fields; default [[ would answer NULL.
+# [[ reads lazy fields. Default [[ answers NULL.
 #' @export
 `[[.seqout_dataset` <- function(x, i, ...) {
   if (!is.character(i) || length(i) != 1L) {
@@ -107,7 +114,8 @@ names.seqout_dataset <- function(x) {
 #' @noRd
 .dataset_fields <- c(
   "project", "sra", "geo", "meta", "samples", "experiments",
-  "runs", "supplementary", "bams", "links", "enriched", "pubs", "detail"
+  "runs", "fastqs", "supplementary", "bams", "links", "enriched", "pubs",
+  "similar", "single_cell", "sample_table", "detail"
 )
 
 #' @noRd
@@ -122,18 +130,22 @@ names.seqout_dataset <- function(x) {
     samples = .dataset_samples(x),
     experiments = .dataset_experiments(x),
     runs = .dataset_runs(x),
+    fastqs = run_files(.dataset_field(x, "runs"), mode = "fastq"),
     supplementary = .dataset_supplementary(x),
     bams = .dataset_bams(x),
     links = project_xref(x$project, con = con),
     enriched = project_enriched(x$project, con = con),
     pubs = publications(x$project, con = con),
+    similar = project_similar(x$project, con = con),
+    single_cell = project_single_cell(x$project, con = con),
+    sample_table = .dataset_sample_table(x),
     detail = .dataset_detail(x)
   )
 }
 
 #' Study or series behind a BioProject accession
 #'
-#' PRJ accessions name a project; `/prj/` maps them to the archive record.
+#' PRJ accessions name a project. `/prj/` maps them to the archive record.
 #' @noRd
 .prj_study <- function(con, accession) {
   if (!grepl("^PRJ", accession, ignore.case = TRUE) ||
@@ -197,7 +209,7 @@ names.seqout_dataset <- function(x) {
 
 #' Sample records for an SRA-family study
 #'
-#' Merged metadata includes sample attributes; duplicate sample rows are removed.
+#' Merged metadata holds sample attributes. Duplicate sample rows are removed.
 #' @noRd
 .study_samples <- function(con, accession) {
   if (!identical(con$backend, "api")) {
@@ -219,7 +231,7 @@ names.seqout_dataset <- function(x) {
 
 #' Merged metadata rows for a study, page by page
 #'
-#' The endpoint echoes `cursor`; the caller advances it.
+#' The endpoint echoes `cursor`. The caller advances it.
 #' @noRd
 .metadata_rows <- function(con, accession) {
   out <- list()
@@ -253,9 +265,38 @@ names.seqout_dataset <- function(x) {
   native
 }
 
+#' Join the submitted, enriched and Pentimento tables on the sample
+#'
+#' A source with no record of a sample leaves its columns NA.
+#' @noRd
+.dataset_sample_table <- function(x) {
+  # a GEO series names its samples alike in all three sources
+  geo <- x$geo
+  ds <- if (is.null(geo) || is.na(geo) || identical(geo, x$project)) {
+    x
+  } else {
+    seqout_get(geo, con = unclass(x)$con)
+  }
+  parts <- list(
+    submitted = ds$samples, enriched = ds$enriched, pentimento = ds$single_cell
+  )
+  parts <- Filter(function(p) is.data.frame(p) && nrow(p) > 0, parts)
+  keys <- lapply(parts, function(p) {
+    as.character(p[[intersect(c("sample", "sample_accession", "accession"), names(p))[1]]])
+  })
+  out <- tibble::tibble(sample = unique(unlist(keys, use.names = FALSE)))
+  for (prefix in names(parts)) {
+    # match() takes the first row of a sample that a source lists twice
+    part <- parts[[prefix]][match(out$sample, keys[[prefix]]), , drop = FALSE]
+    out[paste0(prefix, ".", names(part))] <- part
+  }
+  out
+}
+
 #' Whether an accession has its own detail envelope
 #'
-#' Samples, experiments and biosamples can fetch detail before resolving a study.
+#' Samples, experiments and biosamples can fetch detail before they resolve a
+#' study.
 #' @noRd
 .has_detail_envelope <- function(fields) {
   fields$kind %in% c("sample", "experiment", "biosample") &&
@@ -293,7 +334,7 @@ names.seqout_dataset <- function(x) {
 
 #' Flatten one `supplementary_data` cell into url / type rows
 #'
-#' GEO records carry `#text` and `@type`; dump strings carry URL only.
+#' GEO records carry `#text` and `@type`. Dump strings carry URL only.
 #' @noRd
 .supp_rows <- function(raw, sample) {
   pairs <- if (is.character(raw)) {
@@ -359,6 +400,9 @@ names.seqout_dataset <- function(x) {
 #' @noRd
 .dataset_bams <- function(x) {
   fields <- unclass(x)
+  .need_api(fields$con, "bams",
+    why = "Alignment BAM URLs are served only by the REST API."
+  )
   study <- tryCatch(x$sra, error = function(e) NULL)
   if (is.null(study) || is.na(study)) {
     return(.bams_empty)
@@ -371,7 +415,13 @@ names.seqout_dataset <- function(x) {
   if (length(rows) == 0) {
     return(.bams_empty)
   }
-  .records_to_tibble(rows)
+  tbl <- .records_to_tibble(rows)
+  col <- unname(c(run = "run_accession", experiment = "experiment_accession")[fields$kind])
+  if (isTRUE(col %in% names(tbl))) {
+    keep <- toupper(as.character(tbl[[col]])) == toupper(fields$accession)
+    tbl <- tbl[!is.na(keep) & keep, , drop = FALSE]
+  }
+  tbl
 }
 
 #' @noRd

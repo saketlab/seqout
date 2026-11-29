@@ -14,7 +14,7 @@ seqout::SeqoutDefault(NULL)
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```
 
-`SeqoutGet()` gets the dataset metadata for an archive accession. It also gets the related records from other archives.
+For this tutorial, we will read the metadata of one study, `GSE168652`: samples, runs, harmonized attributes, publications and read-derived metrics. We start with `SeqoutGet()`:
 
 ```{r setup}
 library(seqout)
@@ -23,7 +23,7 @@ d <- SeqoutGet("GSE168652")
 d
 ```
 
-Each field loads when you first read it. The client keeps the field in a cache for the reads that follow:
+Each field loads when we first read it. The client then caches the field:
 
 ```{r fields}
 names(d)
@@ -31,19 +31,21 @@ names(d)
 
 | Field | Contents |
 | --- | --- |
-| `meta` | Study-level metadata: title, abstract, design description, submission dates, and files. |
+| `meta` | The study record: title, abstract, design, dates and files. |
 | `samples` | One row for each sample. |
-| `experiments` | Library preparation details, one row for each experiment. |
+| `experiments` | One row for each experiment, with the library preparation. |
 | `runs` | Runs and their download URLs. |
 | `supplementary` | Processed supplementary files for the study and its samples. |
-| `bams` | Alignment files that the authors submitted. |
-| `pubs` | Publications linked to the dataset. |
-| `links` | Accession mappings for the same dataset in other archives. |
+| `bams` | Submitted alignment files. |
+| `pubs` | Publications linked to the study. |
+| `links` | Accessions of the same study in other archives. |
 | `enriched` | Harmonized sample attributes that `seqout.org` generates. |
-| `detail` | The record of the accession, if you call `SeqoutGet()` with a sample or run accession. |
+| `detail` | The record of a sample or run, when you call `SeqoutGet()` with that accession. |
 | `kind`, `project`, `geo`, `sra` | The type of the source accession and the mapped parent accessions. |
 
-## Study-level metadata
+## The study record
+
+`meta` holds the study record:
 
 ```{r meta-names}
 names(d$meta)
@@ -55,13 +57,15 @@ d$meta$overall_design
 c(published = d$meta$published_at, organisms = d$meta$organisms)
 ```
 
-## Samples, experiments, and runs
+## Samples, experiments and runs
 
 `samples` has one row for each sample. Each submitter attribute has its own column:
 
 ```{r samples}
 d$samples
 ```
+
+We next list the experiments and the runs:
 
 ```{r experiments}
 d$experiments[, c("accession", "library_strategy", "library_layout", "instrument_model")]
@@ -71,25 +75,25 @@ d$experiments[, c("accession", "library_strategy", "library_layout", "instrument
 d$runs[, c("run_accession", "experiment_accession", "ncbi_sra_url_aws")]
 ```
 
-An archive does not always supply each run in each format. Thus, some columns can contain `NA`. This study has no ENA FASTQ files, thus `fastq_ftp` is empty:
+An archive does not supply each run in each format, so some columns contain `NA`. This study has no ENA FASTQ files, so `fastq_ftp` is empty:
 
 ```{r runs-fastq}
 d$runs[, c("run_accession", "fastq_ftp", "ncbi_sra_normalized_bytes")]
 ```
 
-To select a format, refer to [Downloads](downloads.html).
+To select a format, see [Downloads](downloads.html).
 
-## Cross-archive accession mapping
+## Mapping accessions across archives
 
-Authors frequently put the same study in more than one archive. `links` gives each resolved accession:
+Authors often deposit one study in more than one archive. `links` gives each accession of the study:
 
 ```{r links}
 d$links
 ```
 
-`SeqoutGet()` gives the same dataset for each of these accessions.
+`SeqoutGet()` gives the same study for each of these accessions.
 
-To follow one specific link, use one of these four functions. Each function moves one hop and gives one accession. If there is no link, the function gives `NA`:
+Four functions follow one link each and give one accession, or `NA` when there is no link:
 
 ```{r resolve}
 ResolveStudy("SRR13927092") # run, experiment or sample -> its study
@@ -98,7 +102,9 @@ LinkedStudy("GSE168652") # series -> the sequencing study holding its runs
 LinkedGEO("SRP310948") # sequencing study -> the series holding its processed files
 ```
 
-`AccessionKind()` finds the type of an accession. It does not send an API request:
+**How can I tell the type of an accession?**
+
+`AccessionKind()` gives the type. It sends no API request:
 
 ```{r kind}
 AccessionKind("GSE168652")
@@ -108,21 +114,27 @@ AccessionKind("E-MTAB-11467")
 
 ## Harmonized sample metadata
 
-`seqout.org` maps free-text sample attributes to a shared vocabulary of tissues, diseases, cell types, assays, and developmental stages.
-
-The `enriched` field contains these harmonized attributes:
+`seqout.org` maps the free-text sample attributes to a shared vocabulary of tissues, diseases, cell types, assays and developmental stages. The `enriched` field holds the result:
 
 ```{r enriched}
 d$enriched[, c("sample", "tissue", "disease", "assay", "assay_category")]
 ```
 
-Each harmonized field has an ontology identifier (CURIE) from an ontology such as UBERON, MONDO, or CL. With these identifiers, you can group and compare samples across studies:
+Each harmonized field has an ontology identifier (CURIE), for example from UBERON, MONDO or CL. You can use the identifiers to group and compare samples across studies:
 
 ```{r enriched-ids}
 d$enriched[, c("sample", "disease_ontology_id", "disease_ontology_name")]
 ```
 
-To make cohorts across studies from these standardized fields, refer to [Search](search.html).
+`sample_table` joins the submitted fields, the harmonized fields and the read-derived calls by sample. The prefix of a column (`submitted.`, `enriched.` or `pentimento.`) names its source:
+
+```{r sample-table}
+st <- d$sample_table
+dim(st)
+st[, c("sample", "submitted.title", "enriched.tissue", "enriched.disease")]
+```
+
+To build a cohort across studies from these fields, see [Search](search.html).
 
 ## Mapped publications
 
@@ -132,11 +144,11 @@ To make cohorts across studies from these standardized fields, refer to [Search]
 d$pubs[, c("pmid", "title", "journal", "citation_count")]
 ```
 
-For publication and author lookups with `Paper()` and `Author()`, refer to [Search](search.html).
+To find studies by publication or author with `Paper()` and `Author()`, see [Search](search.html).
 
-## Retrieve summaries for multiple accessions
+## Summarizing more than one study
 
-`Summaries()` gets short records for more than one project in one API call:
+`Summaries()` gets a short record for each accession in one API call:
 
 ```{r summaries}
 Summaries(c("GSE168652", "GSE151530", "SRP267291"))
@@ -144,11 +156,11 @@ Summaries(c("GSE168652", "GSE151530", "SRP267291"))
 
 ## Read-derived quality metrics
 
-`seqout` also screens the raw reads, in addition to the metadata from the submitter. The screen makes sure that the metadata is correct and finds the composition of each sample.
+`seqout` also screens the raw reads. The screen checks the submitted metadata and finds the composition of each sample.
 
-### Single-cell metadata
+### Single-cell metrics
 
-`ProjectSingleCell()` gives read-derived single-cell metrics. These metrics include cell and gene counts, predicted assay categories, and sex verification verdicts:
+We start with `ProjectSingleCell()`. It gives the cell and gene counts, the predicted assay category and a sex verdict of each sample:
 
 ```{r single-cell}
 sc <- ProjectSingleCell("GSE168652")
@@ -156,11 +168,9 @@ sc[, c("sample_accession", "cells", "genes", "assay_display", "sex_verdict")]
 ```
 
 > [!NOTE]
-> The `cells` field gives the number of columns in the raw expression matrix. For an unfiltered 10x Genomics dataset, this number includes all detected barcodes. Thus, it is an upper bound for the number of final cells.
+> `cells` is the number of columns in the raw expression matrix. For an unfiltered 10x Genomics matrix, it counts all detected barcodes, so it is an upper bound on the number of cells.
 
-To find only if a study is single-cell, and the evidence for that result, call `ProjectSingleCellStatus()`.
-
-`ProjectSingleCellSummary()` combines the per-sample metrics into one study-level row:
+`ProjectSingleCellStatus()` tells if a study is single-cell, with the evidence. `ProjectSingleCellSummary()` combines the sample metrics into one row for the study:
 
 ```{r single-cell-study}
 status <- ProjectSingleCellStatus("GSE168652")
@@ -172,35 +182,36 @@ s[, c("study_accession", "study_cells", "n_samples_reported", "any_unfiltered")]
 
 ### Long-read chemistry
 
-For PacBio and Oxford Nanopore studies, `ProjectLongreadChemistry()` lists each long-read run, with the instrument and chemistry that sequenced the run:
+For PacBio and Oxford Nanopore studies, `ProjectLongreadChemistry()` lists each long-read run with its instrument and chemistry:
 
 ```{r longread-chemistry}
 LongreadProjects(technology = "PacBio", sort = "n_runs", order = "asc", limit = 1)$study_accession |>
   ProjectLongreadChemistry()
 ```
 
-### Microbial screening
+### The microbial screen
 
-`seqout` also screens the reads for microbial sequences. `has_viral_reads` and `has_bacterial_reads` flag microbial content that passed the quality gates of the screen. A value of `NA` shows that `seqout` did not screen the sample.
+The screen also finds microbial sequences. `viral_kmer_mass` and `bacterial_kmer_mass` give the relative microbial signal of a sample. `NA` means that `seqout` did not screen the sample.
 
 ```{r flags}
-sc[, c("sample_accession", "has_viral_reads", "hpv_top_type", "n_flags")]
+sc[, c("sample_accession", "viral_kmer_mass", "hpv_top_type", "n_flags")]
 ```
 
-`SampleMicrobes()` lists each microbial detection. The list also contains the detections below the quality gate:
+`SampleMicrobes()` lists each detection of a sample, including those below the quality gate:
 
 ```{r microbes}
 m <- SampleMicrobes("GSM5155196", kind = "viral")
 m[, c("organism", "n_unitigs", "max_breadth_frac")]
 ```
 
-`max_breadth_frac` is the fraction of the reference genome that the detection covers. If a detection is below the report gate, `has_viral_reads` stays `FALSE`.
+`max_breadth_frac` is the fraction of the reference genome that the detection covers.
 
-`validated_only = TRUE` keeps only the detections that pass the quality gate. By default, the function removes common spike-ins, negative controls, and background contaminants. To keep them, set `include_background = TRUE`.
+- `validated_only = TRUE` keeps only the detections that pass the quality gate.
+- `include_background = TRUE` keeps the common spike-ins, negative controls and background contaminants. The function removes them by default.
 
-## Retrieve sample or run details
+## Get a sample or a run
 
-If you call `SeqoutGet()` with a sample (GSM) or run (SRR) accession, the function puts that record in `detail`:
+We can also call `SeqoutGet()` with a sample (GSM) or run (SRR) accession. The record goes in `detail`:
 
 ```{r detail}
 s <- SeqoutGet("GSM5155196")
@@ -208,7 +219,7 @@ s$kind
 s$detail[, c("accession", "title", "tissue", "platform_ref")]
 ```
 
-The other fields contain the data for the parent study:
+The other fields hold the parent study:
 
 ```{r detail-project}
 s$project

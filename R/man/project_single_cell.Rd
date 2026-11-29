@@ -5,36 +5,52 @@
 \alias{ProjectSingleCell}
 \title{Per-sample cell and gene counts for a study}
 \usage{
-project_single_cell(accession, limit = NULL, offset = 0, con = .con())
+project_single_cell(
+  accession,
+  limit = NULL,
+  offset = 0,
+  all_rows = FALSE,
+  con = .con()
+)
 
-ProjectSingleCell(accession, limit = NULL, offset = 0, con = .con())
+ProjectSingleCell(
+  accession,
+  limit = NULL,
+  offset = 0,
+  all_rows = FALSE,
+  con = .con()
+)
 }
 \arguments{
-\item{accession}{A study or series accession, or one resolving to a study.}
+\item{accession}{A study or series accession, or one that resolves to one.}
 
-\item{limit}{Maximum samples; \code{NULL} reads all, in pages of up to 1000.}
+\item{limit}{Maximum samples. \code{NULL} reads all, in pages of up to 1000.}
 
 \item{offset}{Number of samples to skip.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{all_rows}{Logical. When \code{TRUE}, attach every microbial detection row
+(including background and low-breadth rows) under \code{detections}.}
+
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A sample tibble, empty when the study is unprocessed. The \code{study}
 and \code{n_samples_total} attributes carry the study row and its total. The
 \code{longread_chemistry} attribute carries every PacBio/Oxford Nanopore run
-in the study (empty, not \code{NULL}, when there are none); the server only
+in the study (empty, not \code{NULL}, when there are none). The server only
 computes it when \code{offset = 0}.
 }
 \description{
 One row per sample with matrix dimensions and read-derived calls.
 }
 \details{
-\code{cells} counts matrix columns; for unfiltered 10x matrices these are
+\code{cells} counts matrix columns. For unfiltered 10x matrices these are
 barcodes, so the number is an upper bound and sums overcount.
 
-\verb{has_*_reads = NA} means unscreened; \code{FALSE} means screened with no hit.
-\code{flags} preserves the same distinction.
+\code{flags} is \code{NULL} when unscreened and empty when screened with no gated hit.
+Pass \code{all_rows = TRUE} to include full microbial provenance (including
+background and low-breadth detections) in the \code{detections} list column.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}
@@ -48,6 +64,7 @@ attr(sc, "longread_chemistry")
 }
 \seealso{
 \code{\link[=sample_microbes]{sample_microbes()}} for the per-organism detections behind the
-viral and bacterial flags, \code{\link[=project_longread_chemistry]{project_longread_chemistry()}} to read the
-same run list without an \code{offset} argument.
+viral and bacterial flags, \code{\link[=microbe_detections]{microbe_detections()}} to flatten \code{detections}
+across samples, \code{\link[=project_longread_chemistry]{project_longread_chemistry()}} to read the same run list
+without an \code{offset} argument.
 }

@@ -1,4 +1,4 @@
-# Multimodal objects from real series; each download caps its cells.
+# Multimodal objects from real series. Each download caps its cells.
 
 test_that("a CITE-seq h5ad series builds paired Seurat assays and metadata", {
   skip_unless_live()
@@ -147,4 +147,47 @@ test_that("a 10x read carries the feature type so a multiome can be split", {
 
   expect_true(all(c("symbol", "feature_type") %in% names(m$var)))
   expect_setequal(unique(m$var$feature_type), c("Gene Expression", "Peaks"))
+})
+
+test_that("a converter resolves sample = \"first\" once and passes the units down", {
+  skip_if_not_installed("Matrix")
+  counts <- mock_counts("GSE1")
+  a <- mock_matrix(demo_X(), demo_obs())
+  a$sample <- "GSM7"
+  seen <- new.env()
+  seen$selects <- 0L
+  local_mocked_bindings(
+    .select_units = function(counts, sample = NULL) {
+      seen$selects <- seen$selects + 1L
+      list(list(label = "GSM7_rna", sample = "GSM7"))
+    },
+    .select_unit = function(...) stop("resolved a second time"),
+    .modal_groups = function(counts, sample = NULL) {
+      seen$modal <- sample
+      NULL
+    },
+    .read_selected = function(counts, units, ...) {
+      seen$read <- units[[1]]$label
+      list(GSM7_rna = a)
+    },
+    .find_fragments = function(counts, sample = NULL, fallback_series = FALSE) {
+      seen$frags <- sample
+      NULL
+    }
+  )
+  inp <- seqout:::.converter_input(counts, "first", NULL, TRUE, FALSE)
+  expect_identical(seen$selects, 1L)
+  expect_identical(seen$modal, "GSM7")
+  expect_identical(seen$frags, "GSM7")
+  expect_identical(seen$read, "GSM7_rna")
+  expect_identical(inp$mods$rna$obs$sample, c("GSM7", "GSM7"))
+})
+
+test_that("a converter stops on a selection that names no unit", {
+  counts <- mock_counts("GSE1")
+  local_mocked_bindings(
+    .select_units = function(counts, sample = NULL) stop("No unit for GSM404"),
+    .modal_groups = function(...) stop("looked for modalities of an unresolved selection")
+  )
+  expect_error(seqout:::.converter_input(counts, "GSM404", NULL, TRUE, FALSE), "No unit for GSM404")
 })

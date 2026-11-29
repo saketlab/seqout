@@ -14,7 +14,8 @@ FileRole(name)
 }
 \value{
 One of \code{"mtx"}, \code{"barcodes"}, \code{"features"}, \code{"h5"}, \code{"h5ad"},
-\code{"rds"}, \code{"rcc"}, \code{"table"}, \code{"tar"}, \code{"metadata"} or \code{"skip"}.
+\code{"h5mu"}, \code{"loom"}, \code{"rds"}, \code{"rcc"}, \code{"dcc"}, \code{"table"}, \code{"tar"},
+\code{"metadata"} or \code{"skip"}.
 }
 \description{
 Names the role from the filename, before download.

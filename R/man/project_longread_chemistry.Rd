@@ -10,10 +10,10 @@ project_longread_chemistry(accession, con = .con())
 ProjectLongreadChemistry(accession, con = .con())
 }
 \arguments{
-\item{accession}{A study or series accession, or one resolving to a study.}
+\item{accession}{A study or series accession, or one that resolves to one.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A run tibble, empty when the study has no long-read runs.

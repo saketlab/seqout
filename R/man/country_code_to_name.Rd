@@ -5,28 +5,36 @@
 \alias{country_name_to_code}
 \alias{CountryCodeToName}
 \alias{CountryNameToCode}
-\title{Convert between country names and ISO 3166-1 alpha-3 codes}
+\title{Convert between country names and ISO 3166-1 codes}
 \usage{
 country_code_to_name(code)
 
-country_name_to_code(name)
+country_name_to_code(name, alpha2 = FALSE)
 
 CountryCodeToName(code)
 
-CountryNameToCode(name)
+CountryNameToCode(name, alpha2 = FALSE)
 }
 \arguments{
-\item{code, name}{Character vectors of alpha-3 codes (e.g. \code{"IND"}) or
+\item{code, name}{Character vectors of country codes (\code{"IN"}, \code{"IND"}) or
 country names (e.g. \code{"India"}).}
+
+\item{alpha2}{Logical. When \code{TRUE}, \code{country_name_to_code()} returns
+ISO 3166-1 alpha-2 codes (e.g. \code{"IN"}) instead of alpha-3 (\code{"IND"}).}
 }
 \value{
 A character vector the length of the input, \code{NA} where there is no
 match.
 }
 \description{
-Exact lookups against a fixed table; spellings the table lacks give \code{NA}.
+\code{country_code_to_name()} accepts both ISO 3166-1 alpha-3 codes (e.g. \code{"IND"})
+and alpha-2 codes (e.g. \code{"IN"}), case-insensitively. \code{country_name_to_code()}
+matches case-insensitively with common short aliases (e.g. \code{"United States"},
+\code{"UK"}, \code{"Russia"}) and returns alpha-3 codes by default, or alpha-2 when
+\code{alpha2 = TRUE}. Unrecognized entries return \code{NA}.
 }
 \examples{
-CountryCodeToName(c("IND", "USA", "XYZ"))
+CountryCodeToName(c("IND", "US", "XYZ"))
 CountryNameToCode("India")
+CountryNameToCode("United States", alpha2 = TRUE)
 }

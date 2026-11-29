@@ -9,7 +9,7 @@ from seqout.exception import SeqoutError
 
 
 class FakeSq(ShortNames):
-    """GSE1 <-> SRP1 are the same study; GSM1 is a sample of GSE1.
+    """GSE1 <-> SRP1 are the same study. GSM1 is a sample of GSE1.
 
     GSE1 lists samples and SRP1 none, so `sq.get("SRP1").samples` hops to GSE1.
     """
@@ -46,7 +46,7 @@ class FakeSq(ShortNames):
 
     def fetch_study_experiments(self, acc):
         self._log("fetch_study_experiments", acc)
-        return []  # SRP1 has no experiment rows -> forces the hop to GEO
+        return []  # SRP1 has no experiment rows, which forces the hop to GEO
 
     def fetch_study_runs(self, acc, *, full=False):
         self._log("fetch_study_runs", (acc, full))
@@ -214,7 +214,7 @@ def test_channel_accepts_one_or_many_organisms():
 def test_not_found_degrades_to_an_empty_result(monkeypatch):
     """A 404 returns an empty result.
 
-    `requests.Response` is falsy on any error status; `if exc.response` skips this.
+    `requests.Response` is falsy on any error status. `if exc.response` skips this.
     """
     import requests
 
@@ -248,7 +248,7 @@ def test_detail_refuses_kinds_that_have_no_record():
 
 
 def test_authors_accept_a_list():
-    """GSA (CRA/HRA) returns authors as a list; GEO and SRA send a string."""
+    """GSA (CRA/HRA) returns authors as a list. GEO and SRA send a string."""
     from seqout.models.api_models import ProjectMetadataResult
 
     def built(authors):
@@ -263,7 +263,7 @@ def test_authors_accept_a_list():
 
 
 def test_linked_study_falls_back_to_the_bioproject(monkeypatch):
-    """GEA files no cross-reference; its BioProject is the only route to runs."""
+    """GEA files no cross-reference. Its BioProject is the only route to runs."""
     from seqout.clients.api import SeqoutAPIClient
 
     sq = SeqoutAPIClient()

@@ -1,49 +1,74 @@
-#' Infer sample sex directly from a Seqout counts matrix
+#' Infer sample sex from a Seqout counts matrix
 #'
 #' Species is inferred from Ensembl-like row identifiers with genevintage, then
 #' sex-chromosome markers are obtained from the same annotation registry used by
 #' SexSeek. The returned table contains the dual-evidence coordinates
 #' (`y_percent` and `x_percent`) used by [seqout_sex_plot()].
 #'
-#' @param x A `seqout_matrix`, numeric matrix, `seqout_counts` table, or one
-#'   GSE/GSM accession.
+#' @param x A `seqout_matrix`, dense or sparse numeric matrix (`dgCMatrix`),
+#'   `seqout_counts` table, or one GEO/ArrayExpress/GEA accession.
 #' @param sample Unit/sample to read when `x` is an accession or counts table.
 #' @param species Optional species override. Usually unnecessary for Ensembl IDs.
 #' @param model Model passed to `SexSeek::EstimateSex()`.
 #' @param symbol_index Optional genevintage symbol index for standalone symbol matrices.
 #' @param ... Other arguments passed to `SexSeek::EstimateSex()`.
+#' @param con A `seqout_connection`, used when `x` is an accession. Defaults
+#'   to the shared connection.
 #' @return A data frame of per-unit calls with inferred species and evidence
 #'   coordinates.
 #' @export
 #' @examplesIf requireNamespace("SexSeek", quietly = TRUE)
-#' path <- system.file("extdata", "sex", "GSE135251-liver-excerpt.tsv.gz", package = "seqout")
+#' path <- SeqoutExample("sex/GSE135251-liver-excerpt.tsv.gz")
 #' liver <- as.matrix(read.delim(path, row.names = 1, check.names = FALSE))
 #' calls <- SeqoutSex(liver, group = colnames(liver), species = "human")
 #' calls[, c("unit", "verdict", "confidence")]
 seqout_sex <- function(x, sample = NULL, species = NULL,
-                       model = "ratio", symbol_index = NULL, ...) {
-  .need("SexSeek", "Sex inference", repo = "cran")
+                       model = "ratio", symbol_index = NULL, ...,
+                       con = .con()) {
+  .need("SexSeek", "Sex inference", repo = "r-universe")
+  dots <- list(...)
   accession_hint <- NULL
   if (is.character(x) && length(x) == 1L) {
     accession_hint <- x
-    counts <- seqout_counts(x)
-    if (is.null(sample) && startsWith(toupper(x), "GSE")) {
+    counts <- seqout_counts(x, con = con)
+    if (is.null(sample) && grepl("^(GSE|E-[A-Z]{4}-)", toupper(trimws(x)))) {
       ms <- matrices(counts)
       ms <- ms[vapply(ms, function(m) inherits(m, "seqout_matrix"), logical(1))]
       if (!length(ms)) cli::cli_abort("No readable count matrices were found for {.val {x}}.")
-      genes <- Reduce(intersect, lapply(ms, function(m) rownames(m$X)))
-      x <- do.call(cbind, lapply(ms, function(m) m$X[genes, 1, drop = FALSE]))
-      colnames(x) <- names(ms)
+      if (length(ms) == 1L) {
+        x <- ms[[1]]$X
+        if (identical(ms[[1]]$kind, "bulk") && ncol(x) > 1L && !"group" %in% names(dots)) {
+          dots$group <- colnames(x)
+        }
+      } else if (all(vapply(ms, function(m) ncol(m$X) == 1L, logical(1)))) {
+        genes <- Reduce(intersect, lapply(ms, function(m) rownames(m$X)))
+        x <- do.call(cbind, lapply(ms, function(m) m$X[genes, 1, drop = FALSE]))
+        colnames(x) <- names(ms)
+        if (!"group" %in% names(dots)) dots$group <- colnames(x)
+      } else {
+        bound <- .bind_units(ms)
+        x <- bound$X
+        if (!"group" %in% names(dots) && "sample" %in% names(bound$obs)) {
+          dots$group <- bound$obs$sample
+        }
+      }
     } else {
       x <- seqout_matrix(counts, sample = sample)
     }
   } else if (inherits(x, "seqout_counts")) {
     accession_hint <- .handle(x)$accession
+    con <- .handle(x)$con
     x <- seqout_matrix(x, sample = sample)
   }
   if (inherits(x, "seqout_matrix")) x <- x$X
-  if (!is.matrix(x) || !is.numeric(x)) {
-    cli::cli_abort("{.arg x} must be a numeric matrix, {.cls seqout_matrix}, or accession.")
+  is_num_mat <- (is.matrix(x) && is.numeric(x)) ||
+    (methods::is(x, "Matrix") &&
+      (!methods::is(x, "sparseMatrix") ||
+        ("x" %in% methods::slotNames(x) && is.numeric(x@x))))
+  if (!is_num_mat) {
+    cli::cli_abort(
+      "{.arg x} must be a numeric matrix, sparse {.cls Matrix}, {.cls seqout_matrix}, or accession."
+    )
   }
   ids <- rownames(x)
   if (is.null(ids) || !length(ids)) cli::cli_abort("Counts matrix must have gene row names.")
@@ -57,7 +82,7 @@ seqout_sex <- function(x, sample = NULL, species = NULL,
       sh <- genevintage::detect_species_names(ids, symbol_index)
       if (nrow(sh) && identical(sh$status[[1]], "selected")) species <- gsub("_", " ", sh$species[[1]])
     } else if (!is.null(accession_hint)) {
-      meta <- tryCatch(seqout_get(accession_hint)$meta, error = function(e) NULL)
+      meta <- tryCatch(seqout_get(accession_hint, con = con)$meta, error = function(e) NULL)
       org <- if (!is.null(meta) && "organisms" %in% names(meta)) meta$organisms[[1]] else NA_character_
       if (length(org) && !is.na(org) && nzchar(org)) species <- strsplit(org, "[;,]")[[1]][1]
     }
@@ -71,9 +96,9 @@ seqout_sex <- function(x, sample = NULL, species = NULL,
   } else {
     tryCatch(SexSeek::SexChromosomeGenes(species), error = function(e) NULL)
   }
-  out <- SexSeek::EstimateSex(x,
-    species = species, annotation = annotation,
-    model = model, ...
+  out <- do.call(
+    SexSeek::EstimateSex,
+    c(list(x, species = species, annotation = annotation, model = model), dots)
   )
   out$inferred_species <- species
   out$y_percent <- 100 * out$y_score / pmax(out$qc_score, 1)
@@ -88,7 +113,7 @@ seqout_sex <- function(x, sample = NULL, species = NULL,
 #' @return A ggplot object.
 #' @export
 #' @examplesIf rlang::is_installed(c("SexSeek", "ggplot2"))
-#' path <- system.file("extdata", "sex", "GSE135251-liver-excerpt.tsv.gz", package = "seqout")
+#' path <- SeqoutExample("sex/GSE135251-liver-excerpt.tsv.gz")
 #' liver <- as.matrix(read.delim(path, row.names = 1, check.names = FALSE))
 #' SeqoutSexPlot(SeqoutSex(liver, group = colnames(liver), species = "human"))
 seqout_sex_plot <- function(x) {

@@ -5,13 +5,14 @@
 \alias{SeqoutCounts}
 \alias{SeqoutListCounts}
 \alias{seqout_list_counts}
-\title{List count-matrix units for a GEO accession}
+\title{List count-matrix units for a GEO, ArrayExpress or GEA accession}
 \usage{
 seqout_counts(
   accession,
   assay = "rna",
   feature_type = NULL,
   cache_dir = NULL,
+  progress = TRUE,
   con = .con()
 )
 
@@ -20,6 +21,7 @@ SeqoutCounts(
   assay = "rna",
   feature_type = NULL,
   cache_dir = NULL,
+  progress = TRUE,
   con = .con()
 )
 
@@ -28,6 +30,7 @@ SeqoutListCounts(
   assay = "rna",
   feature_type = NULL,
   cache_dir = NULL,
+  progress = TRUE,
   con = .con()
 )
 
@@ -36,23 +39,25 @@ seqout_list_counts(
   assay = "rna",
   feature_type = NULL,
   cache_dir = NULL,
+  progress = TRUE,
   con = .con()
 )
 }
 \arguments{
-\item{accession}{A GSE or GSM accession.}
+\item{accession}{A GSE or GSM accession, or an ArrayExpress or DDBJ GEA
+experiment (\verb{E-MTAB-*}, \verb{E-GEAD-*}). An experiment attaches its files to the
+experiment, not to a sample, so its units carry no sample accession.}
 
 \item{assay}{Assay preference: \code{"rna"} (default), \code{"adt"}, \code{"hto"},
 \code{"atac"}, or \code{NULL}.}
 
-\item{feature_type}{10x feature class to keep, overriding the one implied by
+\item{feature_type}{10x feature class to keep. Overrides the one implied by
 \code{assay}. \code{NULL} keeps every row.}
 
 \item{cache_dir}{Where downloads land. Defaults to a per-accession directory
-under \code{\link[tools:R_user_dir]{tools::R_user_dir()}}, reused across sessions.
+under \code{\link[tools:R_user_dir]{tools::R_user_dir()}}, reused across sessions.}
 
-\code{assay} names the modality read from the file names, \code{NA} when none is
-named. A sample carrying several becomes a multimodal object.}
+\item{progress}{Show download and read progress. \code{FALSE} suppresses it.}
 
 \item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
 }
@@ -60,16 +65,21 @@ named. A sample carrying several becomes a multimodal object.}
 A tibble, one row per readable unit.
 }
 \description{
-Groups supplementary files into readable units without downloading them.
+Groups supplementary files into readable units and downloads nothing.
 }
 \details{
-A unit is a 10x triplet, CellRanger \code{.h5}, \code{.h5ad}, \code{.rds}, tar, or table.
+A unit is a 10x triplet, CellRanger \code{.h5}, \code{.h5ad}, \code{.h5mu}, \code{.loom},
+\code{.rds}/\code{.RData}, tar, NanoString \code{.RCC}/GeoMx \code{.dcc}, or delimited table.
 
 \code{has_metadata} means embedded metadata or a named sidecar was found.
 
 \code{preferred} ranks requested assay, filtered output, then format.
 
-10x feature class follows \code{assay}; \code{feature_type} overrides it.
+10x feature class follows \code{assay}. \code{feature_type} overrides it.
+
+\code{assay} in the returned table names the modality read from the file names,
+\code{NA} when none is named. A sample with several becomes a multimodal
+object.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

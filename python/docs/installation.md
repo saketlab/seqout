@@ -1,5 +1,5 @@
 ---
-description: "Install the seqout Python library and CLI tool from GitHub using uv or pip. Requires Python 3.13 or newer."
+description: "Install the seqout Python library and CLI tool with uv, pipx or pip. Requires Python 3.13 or newer."
 ---
 
 # Installation
@@ -21,7 +21,7 @@ pipx install seqout
 
 ## Install as a library
 
-To add the `seqout` library as a dependency to your local Python project, run:
+Add `seqout` as a dependency of your Python project:
 
 ### Using `uv`
 
@@ -35,7 +35,7 @@ uv add seqout
 pip install seqout
 ```
 
-To download the latest developmental build, get `seqout` directly from GitHub:
+To get the development version, install from GitHub:
 
 ```bash
 uv add "git+https://github.com/saketlab/seqout.git#subdirectory=python"
@@ -43,11 +43,17 @@ uv add "git+https://github.com/saketlab/seqout.git#subdirectory=python"
 
 ### Optional components
 
-Parsing supplementary processed counts matrices requires the following optional dependencies: `anndata`, `h5py`, `scipy`, and `rdata`. 
-
-To install `seqout` with these counts-matrix parsing dependencies enabled, specify the `counts` extra:
+To read processed counts matrices, `seqout` needs four optional dependencies: `anndata`, `h5py`, `scipy`, and `rdata`. The `counts` extra installs them:
 
 ```bash
 uv add "seqout[counts]"
 ```
-These dependencies are used in the [`SeqoutListCounts`](/reference/counts/) routine for directly getting count matrices in AnnData format from the dataset accession number, without the need for manual preprocessing.
+The [`SeqoutListCounts`](/reference/counts/) uses them to read the count matrices of an accession into AnnData.
+
+The extra needs `anndata` 0.13 or later, which can write the text columns of pandas 3 to an `.h5ad` file.
+
+To save a table as `.xlsx`, install the `excel` extra:
+
+```bash
+uv add "seqout[excel]"
+```

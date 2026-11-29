@@ -29,7 +29,7 @@ SeqoutConnect(
 \item{base_url}{Seqout server URL. Defaults to \code{SEQOUT_BASE_URL}, then
 \code{"https://seqout.org"}.}
 
-\item{data_dir}{Directory or URL holding the \code{.parquet} files. \code{NULL} reads
+\item{data_dir}{Directory or URL with the \code{.parquet} files. \code{NULL} reads
 \code{"<base_url>/data"}. The \code{"api"} backend ignores it.}
 
 \item{read_only}{Make the DuckDB connection read-only. The default is
@@ -54,7 +54,7 @@ Two backends are supported:
 answers SQL and can read a local dump. Requires the \code{duckdb} package.
 }
 
-Select Parquet explicitly; one lookup can become a dump scan.
+Select Parquet explicitly: one lookup can become a dump scan.
 }
 \examples{
 \dontrun{

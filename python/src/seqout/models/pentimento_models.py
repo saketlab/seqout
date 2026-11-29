@@ -2,7 +2,7 @@
 Models for the Pentimento single-cell calls on a whole study, or the corpus.
 
 `/project/{acc}/single-cell/status` and `/summary` nest the evidence behind the
-call under `evidence`; it is flattened into the row so one record says it all.
+call under `evidence`. It is flattened into the row so one record says it all.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from seqout.models.models import BaseContainer
 
 
 def _flatten_evidence(data: Any) -> Any:
-    """Lift `evidence` into the row; a field the row already has wins."""
+    """Lift `evidence` into the row. A field the row already has wins."""
     if not isinstance(data, dict) or not isinstance(data.get("evidence"), dict):
         return data
     row = {k: v for k, v in data.items() if k != "evidence"}
@@ -116,8 +116,81 @@ class SingleCellCorpusStudies(BaseContainer[SingleCellCorpusStudy]):
 
 
 class SingleCellStudiesResponse(BaseModel):
-    """The `/single-cell/studies` envelope; it carries no total."""
+    """The `/single-cell/studies` envelope. It carries no total."""
 
     model_config = ConfigDict(extra="ignore")
 
     studies: list[SingleCellCorpusStudy] = []
+
+
+class TissueMicrobeRate(BaseModel):
+    """One (cohort, tissue, organism) detection rate over Pentimento-screened runs."""
+
+    model_config = ConfigDict(extra="allow")
+
+    cohort: str | None = None
+    tissue: str | None = None
+    uberon: str | None = None
+    organism: str | None = None
+    class_: str | None = None
+    is_background: bool | None = None
+    is_endogenous: bool | None = None
+    screened: int | None = None
+    positives: int | None = None
+    positives_confirmed: int | None = None
+    studies: int | None = None
+    rate_pct: float | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _lift_class(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "class" in data and "class_" not in data:
+            return {**data, "class_": data["class"]}
+        return data
+
+
+class TissueMicrobeTissue(BaseModel):
+    """One (cohort, tissue) denominator in `/stats/tissue-microbes`."""
+
+    model_config = ConfigDict(extra="allow")
+
+    cohort: str | None = None
+    tissue: str | None = None
+    uberon: str | None = None
+    screened: int | None = None
+
+
+class TissueMicrobeRates(BaseContainer[TissueMicrobeRate]):
+    """Microbial detection rates per (cohort, tissue, organism)."""
+
+    def __init__(self, root: list[TissueMicrobeRate], /, **kwargs: Any) -> None:
+        super().__init__(root)
+        self.__dict__["tissues"] = kwargs.get("tissues") or []
+        self.__dict__["min_studies"] = kwargs.get("min_studies")
+        self.__dict__["min_screened"] = kwargs.get("min_screened")
+
+    @property
+    def tissues(self) -> list[TissueMicrobeTissue]:
+        """Screened sample counts per (cohort, tissue)."""
+        return self.__dict__["tissues"]
+
+    @property
+    def min_studies(self) -> int | None:
+        """Minimum contributing studies required for a cell to appear."""
+        return self.__dict__["min_studies"]
+
+    @property
+    def min_screened(self) -> int | None:
+        """Minimum screened samples required for a tissue to appear."""
+        return self.__dict__["min_screened"]
+
+
+class TissueMicrobesResponse(BaseModel):
+    """The `/stats/tissue-microbes` envelope."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    cells: list[TissueMicrobeRate] = []
+    tissues: list[TissueMicrobeTissue] = []
+    min_studies: int | None = None
+    min_screened: int | None = None

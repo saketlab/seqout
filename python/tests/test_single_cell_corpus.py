@@ -19,7 +19,7 @@ def _http_error(status):
 
 
 def _replay(pages):
-    """Serve one canned page per request; a page may be an exception to raise."""
+    """Serve one canned page per request. A page can be an exception to raise."""
     sq = SeqoutAPIClient()
     seen = []
 

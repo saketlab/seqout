@@ -7,7 +7,7 @@ mock_curl <- function(fail_on = character(0), status_404 = character(0),
     log$calls <- c(log$calls, list(urls))
     error <- ifelse(urls %in% fail_on, "refused", NA_character_)
     for (i in seq_along(destfiles)) {
-      # A network failure still leaves whatever arrived before it; an HTTP
+      # A network failure still leaves whatever arrived before it. An HTTP
       # error leaves the server's error page.
       writeLines(if (is.na(error[i])) "x" else "partial", destfiles[i])
     }
@@ -38,6 +38,33 @@ test_that("an ftp url that fails is retried over https", {
   expect_equal(log$calls[[2]], sub("^ftp://", "https://", ftp))
 })
 
+test_that("the https fallback resumes what an earlier run left in .part", {
+  ftp <- "ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM1/suppl/GSM1_matrix.mtx.gz"
+  dir <- withr::local_tempdir()
+  dest <- file.path(dir, "m.mtx.gz")
+  writeBin(charToRaw("first half, "), paste0(dest, ".part"))
+  seen <- list()
+  local_mocked_bindings(.retry_pause = function(attempt) invisible())
+  local_mocked_bindings(
+    multi_download = function(urls, destfiles, resume = FALSE, ...) {
+      seen[[length(seen) + 1L]] <<- list(
+        url = urls, resume = resume, had = readChar(destfiles, 100L)
+      )
+      blocked <- startsWith(urls, "ftp://")
+      if (!blocked) cat("second half", file = destfiles, append = TRUE)
+      data.frame(
+        url = urls, error = if (blocked) "refused" else NA_character_, status_code = 200L
+      )
+    },
+    .package = "curl"
+  )
+  suppressMessages(seqout:::.curl_download(ftp, dest))
+  expect_equal(vapply(seen, function(s) s$resume, logical(1)), c(TRUE, TRUE))
+  expect_equal(seen[[2]]$had, "first half, ")
+  expect_equal(readChar(dest, 100L), "first half, second half")
+  expect_false(file.exists(paste0(dest, ".part")))
+})
+
 test_that("only the failed ftp urls are retried", {
   urls <- c(
     "ftp://ftp.ncbi.nlm.nih.gov/a.gz",
@@ -60,7 +87,7 @@ test_that("a failing https url is asked again, but never rewritten", {
     suppressMessages(seqout:::.curl_download(url, file.path(dir, "a.gz"))),
     "Download failed"
   )
-  # One attempt and two retries; no scheme to fall back to.
+  # One attempt and two retries, with no scheme to fall back to.
   expect_length(log$calls, 3)
   expect_true(all(vapply(log$calls, identical, logical(1), url)))
 })
@@ -474,4 +501,363 @@ test_that("only 408, 429 and 5xx count as transient HTTP errors", {
     seqout:::.is_transient(c(NA, "refused", "HTTP 404", "HTTP 403", "HTTP 429", "HTTP 503", "HTTP 408")),
     c(FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE)
   )
+})
+
+test_that("the downloader is the best one installed", {
+  on_path <- function(tools) {
+    local_mocked_bindings(
+      .tool_path = function(tool) if (tool %in% tools) paste0("/bin/", tool),
+      .env = parent.frame()
+    )
+  }
+  pick <- function(setting) withr::with_envvar(c(SEQOUT_DOWNLOADER = setting), seqout:::.external_downloader())
+  on_path(c("aria2c", "axel"))
+  expect_equal(pick("auto"), "aria2c")
+  expect_equal(pick(""), "aria2c")
+  expect_equal(pick("AXEL"), "axel")
+  expect_null(pick("builtin"))
+  expect_error(pick("wget"), "SEQOUT_DOWNLOADER")
+  on_path("axel")
+  expect_equal(pick("auto"), "axel")
+  expect_warning(expect_null(pick("aria2c")), "not installed")
+  on_path(character(0))
+  expect_null(pick("auto"))
+})
+
+fake_accelerator <- function(tool, fail = character(0), env = parent.frame()) {
+  log <- new.env(parent = emptyenv())
+  log$runs <- list()
+  testthat::local_mocked_bindings(
+    .external_downloader = function() tool,
+    .run_accelerator = function(tool, urls, scratch, workers, per_file, quiet) {
+      log$runs <- c(log$runs, list(list(urls = urls, workers = workers, per_file = per_file)))
+      ok <- !urls %in% fail
+      for (i in seq_along(urls)) {
+        writeLines(if (ok[i]) "whole" else "half", scratch[i])
+        # the state file goes when the last segment lands
+        state <- paste0(scratch[i], if (tool == "aria2c") ".aria2" else ".st")
+        if (ok[i]) unlink(state) else file.create(state)
+      }
+      ok
+    },
+    .env = env
+  )
+  log
+}
+
+test_that("an accelerator takes the files and curl takes what it leaves", {
+  for (tool in c("aria2c", "axel")) {
+    dir <- withr::local_tempdir()
+    urls <- paste0("https://h/", c("a", "b"), ".gz")
+    fast <- fake_accelerator(tool, fail = urls[2])
+    slow <- mock_curl()
+    paths <- seqout:::.download_files(urls, dir, quiet = TRUE)
+    expect_equal(readLines(paths[1]), "whole")
+    expect_equal(readLines(paths[2]), "x")
+    expect_equal(unlist(slow$calls), urls[2])
+    expect_length(fast$runs, 1)
+  }
+})
+
+test_that("where ftp is blocked the accelerator is given the https path", {
+  dir <- withr::local_tempdir()
+  ftp <- "ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM1/suppl/GSM1_matrix.mtx.gz"
+  fast <- fake_accelerator("aria2c", fail = ftp)
+  slow <- mock_curl()
+  path <- seqout:::.download_files(ftp, dir, quiet = TRUE)
+  expect_equal(readLines(path), "whole")
+  expect_equal(vapply(fast$runs, function(r) r$urls, ""), c(ftp, sub("^ftp", "https", ftp)))
+  expect_length(slow$calls, 0)
+})
+
+test_that("a file the accelerator fetched is still checked against its md5", {
+  dir <- withr::local_tempdir()
+  fake_accelerator("axel")
+  mock_curl()
+  expect_error(
+    seqout:::.download_files("https://h/a.gz", dir, md5 = strrep("0", 32), quiet = TRUE),
+    "checksum mismatch"
+  )
+  expect_false(file.exists(file.path(dir, "a.gz")))
+})
+
+test_that("a segmented leftover without its state file is not resumed", {
+  dir <- withr::local_tempdir()
+  stale <- file.path(dir, "a.gz.aria2c")
+  writeLines("segments, in no order", stale)
+  seen <- NULL
+  local_mocked_bindings(
+    .external_downloader = function() "aria2c",
+    .run_accelerator = function(tool, urls, scratch, ...) {
+      seen <<- file.exists(stale)
+      writeLines("whole", scratch)
+      TRUE
+    }
+  )
+  seqout:::.download_files("https://h/a.gz", dir, quiet = TRUE)
+  expect_false(seen)
+  expect_equal(readLines(file.path(dir, "a.gz")), "whole")
+})
+
+test_that("connections are split between the files in flight", {
+  dir <- withr::local_tempdir()
+  fast <- fake_accelerator("aria2c")
+  seqout:::.download_files(paste0("https://h/", letters[1:4], ".gz"), dir, quiet = TRUE)
+  expect_equal(fast$runs[[1]][c("workers", "per_file")], list(workers = 4L, per_file = 2L))
+})
+
+test_that("axel takes a few files and leaves a long list to curl", {
+  urls <- paste0("https://h/", letters[1:9], ".gz")
+  few <- urls[seq_len(seqout:::.max_connections)]
+
+  dir <- withr::local_tempdir()
+  fast <- fake_accelerator("axel")
+  slow <- mock_curl()
+  paths <- seqout:::.download_files(urls, dir, quiet = TRUE)
+  expect_length(fast$runs, 0)
+  expect_setequal(unlist(slow$calls), urls)
+  expect_true(all(file.exists(paths)))
+  # nothing of axel's is left beside the files
+  expect_length(list.files(dir, pattern = "[.](axel|st|part)$"), 0)
+
+  dir <- withr::local_tempdir()
+  paths <- seqout:::.download_files(few, dir, quiet = TRUE)
+  expect_length(fast$runs, 1)
+  expect_equal(fast$runs[[1]]$urls, few)
+  expect_equal(unique(vapply(paths, readLines, "")), "whole")
+
+  # aria2c reads a list, so it keeps the long one
+  dir <- withr::local_tempdir()
+  fast <- fake_accelerator("aria2c")
+  seqout:::.download_files(urls, dir, quiet = TRUE)
+  expect_length(fast$runs, 1)
+})
+
+test_that("the build is picked for the machine", {
+  target <- function(sysname, machine) seqout:::.aria2_target(c(sysname = sysname, machine = machine))
+  expect_equal(target("Linux", "x86_64"), "linux-x86_64")
+  expect_equal(target("Linux", "aarch64"), "linux-aarch64")
+  expect_equal(target("Darwin", "arm64"), "macos-arm64")
+  expect_equal(target("Darwin", "x86_64"), "macos-x86_64")
+  expect_equal(target("Windows", "x86-64"), "windows-x86_64")
+  expect_equal(target("Windows", "x86"), "windows-x86")
+  expect_null(target("Windows", "arm64"))
+  expect_null(target("Linux", "riscv64"))
+  expect_equal(seqout:::.aria2_binary("Windows"), "aria2c.exe")
+  expect_equal(seqout:::.aria2_binary("Linux"), "aria2c")
+  # the same table as python/src/seqout/aria2.py
+  expect_match(seqout:::.aria2_builds[["windows-x86_64"]][["sha256"]], "^67d01530")
+  expect_match(seqout:::.aria2_builds[["windows-x86"]][["url"]], "aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-32bit-build1.zip", fixed = TRUE)
+})
+
+test_that("install_aria2c unpacks a verified build, which is then the downloader", {
+  skip_if_not(exists("sha256sum", envir = asNamespace("tools")), "needs tools::sha256sum")
+  home <- withr::local_tempdir()
+  withr::local_envvar(R_USER_DATA_DIR = home, XDG_DATA_HOME = file.path(home, "xdg"))
+  src <- withr::local_tempdir()
+  dir.create(file.path(src, "aria2c-linux-x86_64"))
+  writeLines(c("#!/bin/sh", "echo aria2"), file.path(src, "aria2c-linux-x86_64", "aria2c"))
+  archive <- file.path(src, "a.tar.gz")
+  withr::with_dir(src, utils::tar(archive, "aria2c-linux-x86_64", compression = "gzip"))
+  asked <- character(0)
+  local_mocked_bindings(
+    .aria2_target = function(...) "linux-x86_64",
+    .fetch_release = function(url, path, ...) {
+      asked <<- c(asked, url)
+      file.copy(archive, path)
+    }
+  )
+
+  # an archive that is not the pinned one is refused and leaves nothing
+  expect_error(install_aria2c(), "not the pinned one")
+  expect_null(seqout:::.aria2c_path())
+
+  build <- seqout:::.aria2_builds
+  build[["linux-x86_64"]][["sha256"]] <- unname(tools::sha256sum(archive))
+  local_mocked_bindings(.aria2_builds = build)
+  path <- suppressMessages(install_aria2c())
+  expect_equal(path, seqout:::.aria2c_path())
+  expect_match(asked[1], "saketkc/aria2/releases/download/static-1.37.0-1/aria2c-linux-x86_64.tar.gz", fixed = TRUE)
+  # a second call downloads nothing, but force does
+  suppressMessages(install_aria2c())
+  expect_length(asked, 2)
+  suppressMessages(install_aria2c(force = TRUE))
+  expect_length(asked, 3)
+
+  local_mocked_bindings(Sys.which = function(names) setNames(rep("", length(names)), names), .package = "base")
+  expect_equal(seqout:::.tool_path("aria2c"), path)
+  expect_null(seqout:::.tool_path("axel"))
+  expect_equal(withr::with_envvar(c(SEQOUT_DOWNLOADER = "auto"), seqout:::.external_downloader()), "aria2c")
+})
+
+test_that("an aria2c the Python client installed is found too", {
+  home <- withr::local_tempdir()
+  withr::local_envvar(R_USER_DATA_DIR = file.path(home, "r"), XDG_DATA_HOME = home)
+  dir <- file.path(home, "seqout", "tools", "static-1.37.0-1")
+  dir.create(dir, recursive = TRUE)
+  writeLines("#!/bin/sh", file.path(dir, "aria2c"))
+  expect_null(seqout:::.aria2c_path())
+  Sys.chmod(file.path(dir, "aria2c"), "0755")
+  expect_equal(seqout:::.aria2c_path(), file.path(dir, "aria2c"))
+})
+
+test_that("a Windows zip unpacks to aria2c.exe", {
+  skip_if_not(exists("sha256sum", envir = asNamespace("tools")), "needs tools::sha256sum")
+  home <- withr::local_tempdir()
+  withr::local_envvar(R_USER_DATA_DIR = home, XDG_DATA_HOME = file.path(home, "xdg"))
+  src <- withr::local_tempdir()
+  dir.create(file.path(src, "aria2-1.37.0-win-64bit-build1"))
+  writeLines("MZ fake", file.path(src, "aria2-1.37.0-win-64bit-build1", "aria2c.exe"))
+  archive <- file.path(src, "a.zip")
+  withr::with_dir(src, utils::zip(archive, "aria2-1.37.0-win-64bit-build1", flags = "-rq"))
+  skip_if_not(file.exists(archive), "no zip program")
+  build <- seqout:::.aria2_builds
+  build[["windows-x86_64"]][["sha256"]] <- unname(tools::sha256sum(archive))
+  local_mocked_bindings(
+    .aria2_builds = build, .aria2_target = function(...) "windows-x86_64",
+    .aria2c_path = function() NULL,
+    .fetch_release = function(url, path, ...) file.copy(archive, path)
+  )
+  path <- suppressMessages(install_aria2c())
+  expect_equal(basename(path), "aria2c.exe")
+  expect_equal(readLines(path), "MZ fake")
+})
+
+test_that("aria2c is installed on first use only when the user has asked", {
+  # the failure marker is looked for beside the tools directory
+  home <- withr::local_tempdir()
+  withr::local_envvar(R_USER_DATA_DIR = home, XDG_DATA_HOME = file.path(home, "xdg"))
+  calls <- 0L
+  local_mocked_bindings(
+    .tool_path = function(tool) NULL,
+    install_aria2c = function(...) calls <<- calls + 1L
+  )
+  pick <- function(install) {
+    assign("aria2c_offered", FALSE, envir = seqout:::.seqout_state)
+    withr::with_envvar(
+      c(SEQOUT_DOWNLOADER = "auto", SEQOUT_INSTALL_ARIA2C = install),
+      seqout:::.external_downloader()
+    )
+  }
+  expect_null(pick(""))
+  expect_equal(calls, 0L)
+  expect_null(pick("true"))
+  expect_equal(calls, 1L)
+})
+
+test_that("a failed automatic install is not tried again for a day", {
+  home <- withr::local_tempdir()
+  withr::local_envvar(R_USER_DATA_DIR = home, XDG_DATA_HOME = file.path(home, "xdg"))
+  calls <- 0L
+  local_mocked_bindings(
+    .tool_path = function(tool) NULL,
+    install_aria2c = function(...) {
+      calls <<- calls + 1L
+      stop("no route to host")
+    }
+  )
+  first_download <- function() {
+    assign("aria2c_offered", FALSE, envir = seqout:::.seqout_state)
+    withr::with_envvar(
+      c(SEQOUT_DOWNLOADER = "auto", SEQOUT_INSTALL_ARIA2C = "true"),
+      seqout:::.external_downloader()
+    )
+  }
+  expect_warning(expect_null(first_download()), "not installed: no route to host")
+  # named and placed as the Python client's marker is
+  marker <- paste0(seqout:::.aria2_dir(), ".failed")
+  expect_identical(basename(marker), paste0(seqout:::.aria2_release, ".failed"))
+  expect_true(file.exists(marker))
+  expect_no_warning(expect_null(first_download()))
+  expect_equal(calls, 1L)
+
+  # past a day the install is tried again
+  Sys.setFileTime(marker, Sys.time() - seqout:::.aria2_retry_after - 60)
+  expect_warning(first_download(), "not installed")
+  expect_equal(calls, 2L)
+
+  # the Python client's marker holds the R client off too
+  unlink(marker)
+  theirs <- file.path(home, "xdg", "seqout", "tools", paste0(seqout:::.aria2_release, ".failed"))
+  dir.create(dirname(theirs), recursive = TRUE)
+  file.create(theirs)
+  expect_no_warning(first_download())
+  expect_equal(calls, 2L)
+})
+
+test_that("an explicit install_aria2c ignores the failure marker", {
+  skip_if_not(exists("sha256sum", envir = asNamespace("tools")), "needs tools::sha256sum")
+  home <- withr::local_tempdir()
+  withr::local_envvar(R_USER_DATA_DIR = home, XDG_DATA_HOME = file.path(home, "xdg"))
+  seqout:::.note_aria2_failure()
+  expect_true(seqout:::.aria2_failed_recently())
+  asked <- 0L
+  local_mocked_bindings(
+    .aria2_target = function(...) "linux-x86_64",
+    .fetch_release = function(url, path, ...) {
+      asked <<- asked + 1L
+      writeLines("not the build", path)
+    }
+  )
+  # it got as far as the checksum, so the marker did not stop it
+  expect_error(install_aria2c(), "not the pinned one")
+  expect_equal(asked, 1L)
+})
+
+test_that("a release fetch is retried as a download is", {
+  tries <- 0L
+  pauses <- integer(0)
+  local_mocked_bindings(.retry_pause = function(attempt) pauses <<- c(pauses, attempt))
+  fetch <- function(messages) {
+    tries <<- 0L
+    pauses <<- integer(0)
+    local_mocked_bindings(
+      curl_download = function(url, destfile, ...) {
+        tries <<- tries + 1L
+        if (tries <= length(messages)) stop(messages[tries])
+        destfile
+      },
+      .package = "curl"
+    )
+    seqout:::.fetch_release("https://h/a.tar.gz", tempfile())
+  }
+  fetch(c("TLS connect error", "HTTP error 503."))
+  expect_equal(tries, 3L)
+  expect_equal(pauses, 1:2)
+  # a missing release will not appear on a second request
+  expect_error(fetch("HTTP error 404."), "404")
+  expect_equal(tries, 1L)
+  expect_length(pauses, 0)
+  expect_error(fetch(rep("Timeout was reached", 3)), "Timeout")
+  expect_equal(tries, 3L)
+})
+
+test_that("progress on seqout_counts and per-call overrides control quiet flag", {
+  dir <- withr::local_tempdir()
+  seen_quiet <- logical(0)
+  local_mocked_bindings(
+    .download_files = function(urls, dest_dir, quiet = FALSE, ...) {
+      seen_quiet <<- c(seen_quiet, quiet)
+      for (u in urls) writeLines("x", file.path(dest_dir, basename(u)))
+    }
+  )
+  counts <- mock_counts("GSE1")
+  h <- attr(counts, ".counts_handle")
+  h$cache_dir <- dir
+  h$cache <- new.env(parent = emptyenv())
+  h$progress <- TRUE
+  attr(counts, ".counts_handle") <- h
+  unit <- list(files = list(list(url = "https://h/a.tsv")), metadata_files = list())
+
+  seqout:::.fetch_unit(counts, unit)
+  seqout:::.fetch_unit(seqout:::.with_progress(counts, FALSE), unit)
+  h$progress <- FALSE
+  attr(counts, ".counts_handle") <- h
+  seqout:::.fetch_unit(counts, unit)
+  seqout:::.fetch_unit(seqout:::.with_progress(counts, TRUE), unit)
+
+  expect_equal(seen_quiet, c(FALSE, TRUE, TRUE, FALSE))
+  # the override is a copy: the table and its shared cache keep no trace of it
+  expect_false(attr(counts, ".counts_handle")$progress)
+  expect_length(ls(h$cache, all.names = TRUE), 0L)
 })

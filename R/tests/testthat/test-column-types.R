@@ -1,4 +1,4 @@
-# Flattened records keep scalar types; the string "FALSE" is truthy in R.
+# Flattened records keep scalar types. The string "FALSE" is truthy in R.
 
 test_that("a boolean column arrives as a logical", {
   out <- seqout:::.records_to_tibble(list(

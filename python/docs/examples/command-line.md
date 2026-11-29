@@ -1,10 +1,10 @@
 ---
-description: "Common CLI commands for query searching, metadata inspection, downloads, accession mapping, and offline Parquet queries."
+description: "Common CLI commands: search, collections, ontology lookup, metadata, downloads, BAMs, accession conversion, and offline Parquet queries."
 ---
 
 # Command-Line Examples
 
-This page provides command examples for common data discovery and retrieval tasks using the `seqout` CLI. To view the complete list of options for any command, append the `--help` flag.
+Examples of common tasks with the `seqout` CLI. For all the options of a command, add `--help`.
 
 ## Search the database
 
@@ -15,61 +15,134 @@ seqout search "lung cancer single cell"
 # Filter by organism and database range without query text
 seqout search --organism "Homo sapiens" --db geo -d 2020:2023
 
-# Filter by assay type and platform, cap results, and save to a CSV file
-seqout search "atac-seq" --db sra -S ATAC-seq -P ILLUMINA -m 50 -o hits.csv
+# Filter by assay type and platform, cap results, and export (.csv, .tsv, .json, .xlsx, .parquet, or .rds)
+seqout search "atac-seq" --db sra -S ATAC-seq -P ILLUMINA -m 50 -o hits.parquet
+
+# Run a structured boolean query, disable synonym expansion, drop one ontology, or obey case
+seqout search '("aging" OR "aged") (gut OR colon) immun*'
+seqout search "spinal muscular atrophy" --no-expand
+seqout search "spinal muscular atrophy" --exclude-ontology MeSH
+seqout search LINE --case-sensitive
+
+# Keep single-cell studies, or studies by the result of the microbe screen
+seqout search pbmc --single-cell
+seqout search "HPV cervical" --microbes found
 ```
 
-## Inspect study metadata
+## Browse corpus-wide collections
 
 ```bash
-# View sample metadata for a GEO series
-seqout show GSE12345
+# List single-cell studies with kidney samples and deposited count matrices
+seqout collection single-cell -f tissue=kidney -f has_matrix=true
 
-# View experiment metadata for an SRA study
-seqout show SRP123456
+# Print valid filter names and study counts for a collection view
+seqout collection spatial --facets
+
+# Export all Xenium spatial studies or single-cell studies from one country
+seqout collection spatial -f platform=Xenium -n 0 -o xenium.csv
+seqout collection country IN -f is_single_cell=true
+seqout collection disease rare -f organism="Homo sapiens" -n 50
+seqout collection tissue liver -f organism="Homo sapiens" -n 50
 ```
 
-## Download files
+## Look up ontology terms
 
 ```bash
-# Download study metadata as a JSON file
-seqout download GSE12345
+# Inspect CURIEs, synonyms, and child terms in the ontology graph
+seqout onto liver hpv16 "breast cancer"
 
-# Download raw reads in FASTQ format to a target directory
-seqout download SRP123456 --fastq -o ./fq
+# Fetch only top-level identifiers with no child terms
+seqout onto masld --no-children --hops 1
+```
 
-# Download processed study-level supplementary files
-seqout download GSE12345 --supplementary
+## Inspect study and harmonised sample metadata
 
-# Download a specific run in SRA Lite format (resolves parent study automatically)
+```bash
+# View sample or experiment metadata for a project or sample accession
+seqout show GSE168652
+seqout show GSM5155196
+seqout show SRP310139
+
+# Fetch seqout.org's pre-computed harmonised sample labels
+seqout --enriched GSE168652
+
+# Normalize free-text sample metadata locally with a language model
+seqout --norm GSE168652
+
+# Print or save one table of a study: every row and column
+seqout metadata GSE168652 -o samples.csv
+seqout enrichment GSE168652 -o enriched.tsv
+seqout pentimento GSE297547 -o calls.json
+
+# Add the harmonised fields and the read-derived calls to the submitted metadata
+seqout metadata GSE297547 --enriched --pentimento -o samples.csv
+```
+
+## Read counts into AnnData or Seurat
+
+```bash
+# List the readable units of a study; nothing is downloaded
+seqout counts GSE297547
+
+# Write one sample as AnnData, or as a Seurat object (needs R)
+seqout counts GSE297547 -s GSM8994520 -o pbmc.h5ad
+seqout counts GSM8994520 -o pbmc.rds
+
+# Name the features by gene name
+seqout counts GSM8994520 --gene-names -o pbmc.h5ad
+```
+
+## Download files and alignments
+
+```bash
+# Install a pinned static aria2c binary for multi-connection downloads
+seqout install-aria2c
+
+# Download study metadata as a JSON file and a CSV file
+seqout download GSE168652
+
+# Download raw reads in FASTQ, full SRA, or SRA Lite format
+seqout download SRP150719 --fastq -o ./fq
+seqout download SRP267291 --sra -o ./sra
 seqout download SRR13711483 --sra-lite
+
+# List the FASTQ files of a study with URLs and checksums, or download them
+seqout fastqs SRP150719 --save-to fastqs.tsv
+seqout fastqs SRP150719 -o ./fq
+
+# Download study-level or per-sample supplementary files
+seqout download GSE168652 --supplementary
+seqout download GSE114725 --sample-supplementary
+
+# Inspect or download submitted BAM alignments (and export manifests including requester-pays S3 URLs)
+seqout bams ERP117016
+seqout bams ERP117016 -o ./bams
+seqout bams SRP071083 --save-to bams.csv
 ```
 
-If you run `download` in a terminal without option arguments, the CLI displays an interactive resource menu.
+If you run `download` in a terminal without options, the CLI shows a menu of the available files.
 
 ## Map accessions
 
 ```bash
 # Map a GEO series accession to its corresponding SRA study accession
-seqout gse-to-srp GSE12345
+seqout gse-to-srp GSE168652
 
 # Map a run accession to its SRA study accession
 seqout srr-to-srp SRR13711483
 
 # Map an SRA study to GEO sample accessions using the generic converter
-seqout convert SRP123456 --to gsm
+seqout convert SRP310139 --to gsm
 
 # Map an SRA study accession to its PMID citation
-seqout srp-to-pmid SRP123456
+seqout srp-to-pmid SRP310139
 ```
 
 ## Search by publication and author
 
 ```bash
-# Find datasets associated with a PMID
+# Find datasets associated with a PMID or DOI
 seqout pmid 34764296
-
-# Find datasets associated with a DOI
 seqout pmid 10.1038/ng.2214
 
 # Find datasets associated with a specific researcher
@@ -82,12 +155,13 @@ seqout author "Aviv Regev"
 # Run SQL queries against remote Parquet files without downloading them
 seqout parquet query "SELECT COUNT(*) AS n FROM geo_series"
 
-# Download the database Parquet tables to a local directory
+# Download the database Parquet tables to a local directory and save it as the default source
 seqout parquet download /data/seqout
+seqout parquet set-source /data/seqout
 
-# Run standard CLI commands offline using the downloaded Parquet data source
-seqout show GSE12345 --parquet
-seqout gse-to-srp GSE12345 --parquet /data/seqout
+# Run standard CLI commands offline using the Parquet data source
+seqout show GSE168652 --parquet
+seqout gse-to-srp GSE168652 --parquet /data/seqout
 ```
 
-For data source configuration options, see [Parquet Backend](../parquet.md).
+To set the Parquet source, see [Parquet Backend](../parquet.md).

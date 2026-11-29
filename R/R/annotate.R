@@ -3,7 +3,7 @@
 #' Scores markers per cell, averages by cluster, and labels by the top set.
 #' Marker sets with no genes in `x` are dropped with a warning.
 #'
-#' Scores are unscaled; housekeeping-heavy sets can win.
+#' Scores are unscaled. Housekeeping-heavy sets can win.
 #'
 #' @param x A features by cells matrix, as `SeqoutMatrix(...)$X` and
 #'   [bind_counts()] return.
@@ -46,7 +46,7 @@ quick_annotation <- function(x, clusters, markers, normalize = "auto") {
     cli::cli_abort("None of the marker genes are in {.arg x}.")
   }
 
-  # library size uses every gene; scoring uses marker rows
+  # library size uses every gene. Scoring uses marker rows
   normalize <- isTRUE(normalize) || (identical(normalize, "auto") && .looks_like_counts(x))
   total <- if (normalize) .col_sums(x)
   x <- x[unique(unlist(markers, use.names = FALSE)), , drop = FALSE]
@@ -82,10 +82,48 @@ quick_annotation <- function(x, clusters, markers, normalize = "auto") {
 #' @noRd
 .col_means <- function(x) if (methods::is(x, "Matrix")) Matrix::colMeans(x) else colMeans(x)
 
-#' Whole numbers mark raw counts; check a sample.
+#' Whole numbers mark raw counts. Check a sample.
 #' @noRd
 .looks_like_counts <- function(x) {
   values <- if (methods::is(x, "Matrix")) methods::slot(x, "x") else x
   if (length(values) > 1e4) values <- values[seq(1, length(values), length.out = 1e4)]
   all(values >= 0) && all(values == trunc(values))
+}
+
+#' Agreement of labels between neighbouring cells
+#'
+#' For each label, gives the share of neighbours that have the same label as
+#' their cell. With `batch`, only the neighbours from a different batch count.
+#' This shows whether labels agree across studies after an integration. A pair
+#' with a missing label is not counted.
+#'
+#' @param neighbors An integer matrix with one row for each cell. A row holds
+#'   the row numbers of the nearest neighbours of the cell, without the cell
+#'   itself.
+#' @param labels A vector with one label for each cell, or a data frame with
+#'   one column for each set of labels.
+#' @param batch A vector with the batch of each cell, for example the study.
+#'
+#' @return A named numeric vector: one share for each set of labels. With
+#'   `batch`, the first element `other_batch` is the share of neighbours that
+#'   come from a different batch.
+#'
+#' @export
+#' @examples
+#' # four cells in a line, each with its one nearest neighbour
+#' neighbors <- matrix(c(2L, 1L, 4L, 3L))
+#' NeighborAgreement(neighbors, c("T", "T", "B", "NK"))
+#' NeighborAgreement(neighbors, c("T", "T", "B", "NK"), batch = c("a", "b", "a", "a"))
+neighbor_agreement <- function(neighbors, labels, batch = NULL) {
+  labels <- if (is.data.frame(labels)) as.list(labels) else list(labels = labels)
+  n <- nrow(neighbors)
+  other <- if (is.null(batch)) TRUE else matrix(batch[neighbors], n) != batch
+  shares <- vapply(labels, function(v) {
+    # integer codes compare faster than labels
+    v <- as.integer(factor(v))
+    neighbour <- matrix(v[neighbors], n)
+    counted <- other & !is.na(neighbour) & !is.na(v)
+    sum((neighbour == v) & counted) / sum(counted)
+  }, numeric(1))
+  if (is.null(batch)) shares else c(other_batch = mean(other), shares)
 }

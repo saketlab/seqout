@@ -13,15 +13,15 @@ DiseaseFacets(collection, con = .con())
 \item{collection}{Character. \code{"rare"}, \code{"nord"}, or a free-text disease
 name/MONDO term (e.g. \code{"fatty liver disease"}).}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A tibble with \code{facet}, \code{value} and \code{studies} columns.
 }
 \description{
 Study counts per disease category/specialty/group (curated collections) or
-organism/assay/journal/country/year/status (a free-text term); see
+organism/assay/journal/country/year/status (a free-text term). See
 \code{\link[=disease_summary]{disease_summary()}} for the two modes.
 }
 \examples{

@@ -7,7 +7,7 @@
 #' @noRd
 .pnt_num <- function(x) if (is.null(x)) NA_real_ else as.numeric(x)[1]
 
-#' NA (JSON null) means unscreened; FALSE means screened with no hit.
+#' NA (JSON null) means unscreened. FALSE means screened with no hit.
 #' @noRd
 .pnt_lgl <- function(x) if (is.null(x)) NA else as.logical(x)[1]
 
@@ -68,16 +68,19 @@
   assay_display = .pnt_chr,
   assay_is_single_cell = .pnt_lgl,
   calls_ambiguous = .pnt_lgl,
+  # archive-declared. Only library_sources can say SINGLE CELL
+  library_strategies = .pnt_list,
+  library_sources = .pnt_list,
   flags = .pnt_list,
   n_flags = .pnt_int,
   hpv_top_type = .pnt_chr,
   hpv_ambiguous = .pnt_lgl,
-  has_viral_reads = .pnt_lgl,
-  has_bacterial_reads = .pnt_lgl,
   viral_kmer_mass = .pnt_num,
   bacterial_kmer_mass = .pnt_num,
   title = .pnt_chr,
-  tissue = .pnt_chr
+  tissue = .pnt_chr,
+  screened = .pnt_lgl,
+  detections = .cohort_detections
 )
 
 .pnt_study_spec <- list(
@@ -145,12 +148,12 @@
 #' \describe{
 #'   \item{`matrix_and_reads`}{counts and reads, both confirmed}
 #'   \item{`matrix_reads_unscanned`}{counts plus linked FASTQ no read-derived
-#'     call has confirmed yet}
+#'     call confirmed yet}
 #'   \item{`matrix_only`}{counts, no linked reads}
 #'   \item{`reads_only`}{no parsed matrix}
 #' }
 #'
-#' @param accession A study or series accession, or one resolving to a study.
+#' @param accession A study or series accession, or one that resolves to one.
 #' @inheritParams project
 #'
 #' @return A one-row tibble, or an empty one when the accession is unknown to
@@ -197,7 +200,7 @@ project_single_cell_status <- function(accession, con = .con()) {
 
 #' Study-level single-cell summary: cells, reads scanned, microbes
 #'
-#' @param accession A study or series accession, or one resolving to a study.
+#' @param accession A study or series accession, or one that resolves to one.
 #' @inheritParams project
 #'
 #' @return A one-row tibble, empty when the study is not in the Pentimento.
@@ -252,7 +255,7 @@ project_single_cell_summary <- function(accession, con = .con()) {
 #' \describe{
 #'   \item{`matrix_and_reads`}{counts and reads, both confirmed}
 #'   \item{`matrix_reads_unscanned`}{counts plus linked FASTQ no read-derived
-#'     call has confirmed yet}
+#'     call confirmed yet}
 #'   \item{`matrix_only`}{counts, no linked reads}
 #'   \item{`reads_only`}{no parsed matrix}
 #' }
@@ -260,7 +263,7 @@ project_single_cell_summary <- function(accession, con = .con()) {
 #' `"any"` includes reads-only studies and warns when rows lack matrices.
 #'
 #' `reads_only` means Pentimento parsed no matrix. GEO supplementary files
-#' may contain a matrix readable by [seqout_counts()].
+#' can contain a matrix readable by [seqout_counts()].
 #'
 #' @param min_evidence Minimum independent measurements, 1 to 3.
 #' @param data What the study must carry: `"any"`, `"matrix"`, `"fastq"` or
@@ -268,7 +271,7 @@ project_single_cell_summary <- function(accession, con = .con()) {
 #'
 #'   `"matrix"` filters server-side. Other choices read every page before
 #'   `limit` counts.
-#' @param limit Maximum studies; `NULL` reads all, in pages of up to 1000.
+#' @param limit Maximum studies. `NULL` reads all, in pages of up to 1000.
 #' @param offset Number of studies to skip.
 #' @inheritParams project
 #'
@@ -297,7 +300,7 @@ single_cell_studies <- function(con = .con(),
   data <- match.arg(data)
   keep <- .pnt_kinds[[data]]
 
-  # require_matrix excludes reads_only; narrower filters run here
+  # require_matrix excludes reads_only. Narrower filters run here
   require_matrix <- data %in% c("matrix", "both")
   # local filters make limit count kept rows
   walk_all <- !is.null(keep) && !setequal(keep, .pnt_kind_matrix)
@@ -319,7 +322,7 @@ single_cell_studies <- function(con = .con(),
     rows <- if (is.null(res)) list() else .as_record_list(res$studies)
     got <- length(rows)
     if (got == 0) break
-    # n advances offset; kept enforces limit after local filtering
+    # n advances offset, and kept enforces limit after the local filter
     n <- n + got
     if (!is.null(keep)) {
       rows <- Filter(function(r) isTRUE(r$kind %in% keep), rows)
@@ -368,7 +371,7 @@ single_cell_studies <- function(con = .con(),
 
 #' The `kind` values behind each `data` choice
 #'
-#' `NULL` leaves client filtering off; `require_matrix` covers matrix choices.
+#' `NULL` leaves client filtering off. `require_matrix` covers matrix choices.
 #' @noRd
 .pnt_kind_matrix <- c("matrix_and_reads", "matrix_reads_unscanned", "matrix_only")
 
@@ -389,27 +392,31 @@ single_cell_studies <- function(con = .con(),
 #'
 #' One row per sample with matrix dimensions and read-derived calls.
 #'
-#' `cells` counts matrix columns; for unfiltered 10x matrices these are
+#' `cells` counts matrix columns. For unfiltered 10x matrices these are
 #' barcodes, so the number is an upper bound and sums overcount.
 #'
-#' `has_*_reads = NA` means unscreened; `FALSE` means screened with no hit.
-#' `flags` preserves the same distinction.
+#' `flags` is `NULL` when unscreened and empty when screened with no gated hit.
+#' Pass `all_rows = TRUE` to include full microbial provenance (including
+#' background and low-breadth detections) in the `detections` list column.
 #'
 #'
-#' @param accession A study or series accession, or one resolving to a study.
-#' @param limit Maximum samples; `NULL` reads all, in pages of up to 1000.
+#' @param accession A study or series accession, or one that resolves to one.
+#' @param limit Maximum samples. `NULL` reads all, in pages of up to 1000.
 #' @param offset Number of samples to skip.
+#' @param all_rows Logical. When `TRUE`, attach every microbial detection row
+#'   (including background and low-breadth rows) under `detections`.
 #' @inheritParams project
 #'
 #' @return A sample tibble, empty when the study is unprocessed. The `study`
 #'   and `n_samples_total` attributes carry the study row and its total. The
 #'   `longread_chemistry` attribute carries every PacBio/Oxford Nanopore run
-#'   in the study (empty, not `NULL`, when there are none); the server only
+#'   in the study (empty, not `NULL`, when there are none). The server only
 #'   computes it when `offset = 0`.
 #'
 #' @seealso [sample_microbes()] for the per-organism detections behind the
-#'   viral and bacterial flags, [project_longread_chemistry()] to read the
-#'   same run list without an `offset` argument.
+#'   viral and bacterial flags, [microbe_detections()] to flatten `detections`
+#'   across samples, [project_longread_chemistry()] to read the same run list
+#'   without an `offset` argument.
 #'
 #' @export
 #' @examplesIf SeqoutOnline()
@@ -419,7 +426,8 @@ single_cell_studies <- function(con = .con(),
 #' attr(sc, "study")$study_cells
 #' attr(sc, "longread_chemistry")
 #' }
-project_single_cell <- function(accession, limit = NULL, offset = 0, con = .con()) {
+project_single_cell <- function(accession, limit = NULL, offset = 0,
+                                all_rows = FALSE, con = .con()) {
   .need_api(con, "project_single_cell",
     why = "There is no Pentimento table in the dump."
   )
@@ -427,7 +435,11 @@ project_single_cell <- function(accession, limit = NULL, offset = 0, con = .con(
 
   path <- paste0("/project/", toupper(trimws(accession)), "/single-cell")
   page_size <- if (is.null(limit)) .pnt_page else min(limit, .pnt_page)
-  res <- .api_get(con, path, limit = page_size, offset = offset, null_on = 404L)
+  res <- .api_get(
+    con, path,
+    limit = page_size, offset = offset, null_on = 404L,
+    all_rows = if (isTRUE(all_rows)) TRUE
+  )
   if (is.null(res)) {
     return(.pnt_tibble(list(), .pnt_sample_spec))
   }
@@ -442,22 +454,23 @@ project_single_cell <- function(accession, limit = NULL, offset = 0, con = .con(
       nxt <- .api_get(
         con, path,
         limit = min(.pnt_page, wanted - n),
-        offset = offset + n, null_on = 404L
+        offset = offset + n, null_on = 404L,
+        all_rows = if (isTRUE(all_rows)) TRUE
       )
       more <- .as_record_list(nxt$samples)
-      # A stale total would never terminate.
+      # A stale total never terminates.
       if (length(more) == 0) break
       pages[[length(pages) + 1L]] <- more
       n <- n + length(more)
     }
   }
 
-  # repeated c() would be quadratic in the page count
+  # repeated c() is quadratic in the page count
   records <- unlist(pages, recursive = FALSE, use.names = FALSE)
   out <- .pnt_tibble(records, .pnt_sample_spec)
   attr(out, "study") <- .pnt_tibble(list(res), .pnt_study_spec)
   attr(out, "n_samples_total") <- total
-  # NULL when offset != 0; the server only computes it on the first page
+  # NULL when offset != 0: the server only computes it on the first page
   attr(out, "longread_chemistry") <-
     .pnt_tibble(.as_record_list(res$longread_chemistry), .lr_chem_spec())
   out
@@ -486,6 +499,7 @@ project_single_cell <- function(accession, limit = NULL, offset = 0, con = .con(
   organism = .pnt_chr,
   kingdom = .pnt_chr,
   class = .pnt_chr,
+  tier = .pnt_chr,
   measurable = .pnt_lgl,
   total_reads = .pnt_num,
   reads = .pnt_num,
@@ -524,14 +538,14 @@ project_single_cell <- function(accession, limit = NULL, offset = 0, con = .con(
 #'
 #' @param accession A GSM, or the archive sample accession behind one.
 #' @param kind Detection class: `"viral"`, `"bacterial"`, `"both"` or `"all"`.
-#' @param min_breadth Keep only detections covering at least this fraction of
-#'   the reference, overriding the stored gate.
+#' @param min_breadth Keep only detections that cover at least this fraction
+#'   of the reference. Overrides the stored gate.
 #' @param min_kmer_mass Keep only detections at or above this weighted k-mer
 #'   mass.
 #' @param validated_only Keep only detections that pass the stored gates.
 #' @param include_background Include reagent kitome and skin flora, which are
 #'   excluded by default.
-#' @param detail Return per-run rows; the organism view stays on the
+#' @param detail Return per-run rows. The organism view stays on the
 #'   `by_organism` attribute and costs no second request.
 #' @param limit The maximum number of detection rows to read, at most 1000.
 #' @inheritParams project
@@ -563,7 +577,8 @@ sample_microbes <- function(accession, kind = c("all", "viral", "bacterial", "bo
   res <- .api_get(
     con, paste0("/sample/", toupper(trimws(accession)), "/microbes"),
     kind = kind, min_breadth = min_breadth, min_kmer_mass = min_kmer_mass,
-    validated_only = validated_only, include_background = include_background,
+    validated_only = validated_only,
+    exclude_background = !isTRUE(include_background),
     limit = limit
   )
 
@@ -597,5 +612,99 @@ sample_microbes <- function(accession, kind = c("all", "viral", "bacterial", "bo
       i = "See {.code attr(x, \"measurable\")}."
     ))
   }
+  out
+}
+
+
+#' @noRd
+.tissue_microbe_rate_spec <- list(
+  cohort = .pnt_chr,
+  tissue = .pnt_chr,
+  uberon = .pnt_chr,
+  organism = .pnt_chr,
+  class = .pnt_chr,
+  is_background = .pnt_lgl,
+  is_endogenous = .pnt_lgl,
+  screened = .pnt_int,
+  positives = .pnt_int,
+  positives_confirmed = .pnt_int,
+  studies = .pnt_int,
+  rate_pct = .pnt_num
+)
+
+#' @noRd
+.tissue_microbe_tissue_spec <- list(
+  cohort = .pnt_chr,
+  tissue = .pnt_chr,
+  uberon = .pnt_chr,
+  screened = .pnt_int
+)
+
+#' Corpus-wide microbial detection rates by tissue
+#'
+#' Returns Pentimento detection rates per `(cohort, tissue, organism)` across
+#' screened RNA-seq runs. Cells require at least `min_studies` contributing
+#' studies and tissues with at least `min_screened` screened samples.
+#'
+#' Use `cohort = "human"` or `"mouse"` for primary tissue samples (without
+#' cell lines, xenografts, organoids, reference RNA and TCR/BCR libraries), or
+#' `"all"` for every tissue-annotated sample.
+#'
+#' Reads REST.
+#'
+#' @param cohort Optional cohort filter: `"human"`, `"mouse"`, or `"all"`.
+#' @param tissue Optional case-insensitive substring filter on tissue name.
+#' @param organism Optional case-insensitive substring filter on microbe name.
+#' @param exclude_background Logical. Drop reagent kitome and skin flora
+#'   organisms (`is_background == TRUE`).
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
+#'
+#' @return A tibble of `(cohort, tissue, uberon, organism, class,
+#'   is_background, is_endogenous, screened, positives, positives_confirmed,
+#'   studies, rate_pct)`. Carries `tissues` (per-tissue screened denominators),
+#'   `min_studies` and `min_screened` attributes.
+#'
+#' @seealso [sample_microbes()], [sample_search()].
+#'
+#' @export
+#' @examplesIf SeqoutOnline()
+#' \donttest{
+#' tm <- TissueMicrobes(cohort = "human", tissue = "liver", exclude_background = TRUE)
+#' tm[, c("tissue", "organism", "positives", "screened", "rate_pct")]
+#' }
+tissue_microbes <- function(cohort = NULL, tissue = NULL, organism = NULL,
+                            exclude_background = FALSE, con = .con()) {
+  .need_api(
+    con, "tissue_microbes",
+    why = "There is no Pentimento tissue-microbe table in the dump."
+  )
+  if (!is.null(cohort)) {
+    cohort <- match.arg(cohort, c("human", "mouse", "all"))
+  }
+  if (!rlang::is_bool(exclude_background)) {
+    cli::cli_abort("{.arg exclude_background} must be {.code TRUE} or {.code FALSE}.")
+  }
+  res <- .api_get(con, "/stats/tissue-microbes")
+  out <- .pnt_tibble(.as_record_list(res$cells), .tissue_microbe_rate_spec)
+  tissues <- .pnt_tibble(.as_record_list(res$tissues), .tissue_microbe_tissue_spec)
+  if (!is.null(cohort)) {
+    out <- out[!is.na(out$cohort) & out$cohort == cohort, , drop = FALSE]
+    tissues <- tissues[!is.na(tissues$cohort) & tissues$cohort == cohort, , drop = FALSE]
+  }
+  if (!is.null(tissue)) {
+    needle <- tolower(trimws(tissue))
+    out <- out[grepl(needle, tolower(out$tissue), fixed = TRUE), , drop = FALSE]
+    tissues <- tissues[grepl(needle, tolower(tissues$tissue), fixed = TRUE), , drop = FALSE]
+  }
+  if (!is.null(organism)) {
+    needle <- tolower(trimws(organism))
+    out <- out[grepl(needle, tolower(out$organism), fixed = TRUE), , drop = FALSE]
+  }
+  if (exclude_background) {
+    out <- out[!(out$is_background %in% TRUE), , drop = FALSE]
+  }
+  attr(out, "tissues") <- tissues
+  attr(out, "min_studies") <- .pnt_int(res$min_studies)
+  attr(out, "min_screened") <- .pnt_int(res$min_screened)
   out
 }

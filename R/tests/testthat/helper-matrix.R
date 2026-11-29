@@ -27,3 +27,8 @@ mock_counts <- function(accession = "GSE1") {
     .counts_handle = handle
   )
 }
+
+# A reader's matrix as observations by features, whichever way the file stored it
+obs_by_var <- function(res) {
+  if (isTRUE(res$genes_by_cells)) Matrix::t(res$X) else res$X
+}

@@ -10,10 +10,10 @@ project_single_cell_status(accession, con = .con())
 ProjectSingleCellStatus(accession, con = .con())
 }
 \arguments{
-\item{accession}{A study or series accession, or one resolving to a study.}
+\item{accession}{A study or series accession, or one that resolves to one.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A one-row tibble, or an empty one when the accession is unknown to
@@ -24,7 +24,7 @@ both the unified catalogue and the Pentimento.
 \describe{
 \item{\code{matrix_and_reads}}{counts and reads, both confirmed}
 \item{\code{matrix_reads_unscanned}}{counts plus linked FASTQ no read-derived
-call has confirmed yet}
+call confirmed yet}
 \item{\code{matrix_only}}{counts, no linked reads}
 \item{\code{reads_only}}{no parsed matrix}
 }

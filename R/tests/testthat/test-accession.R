@@ -53,7 +53,7 @@ test_that("the archive is named alongside the kind, without a request", {
 
 test_that("a CNCB accession is GSA, not the generic shape it also matches", {
   # PRJC*/SAMC share the PRJ/SAM shapes but belong to GSA, so they are tested
-  # first; the kind is unchanged either way.
+  # first. The kind is unchanged either way.
   expect_equal(
     accession_kind("PRJCA042384", archive = TRUE),
     c(kind = "study", archive = "gsa")
@@ -63,7 +63,7 @@ test_that("a CNCB accession is GSA, not the generic shape it also matches", {
   expect_equal(accession_kind("PRJNA1458007", archive = TRUE)[["archive"]], "bioproject")
   expect_equal(accession_kind("SAMEA7015536", archive = TRUE)[["archive"]], "biosample")
 
-  # The default answer is untouched by any of it.
+  # None of it changes the default answer.
   expect_equal(accession_kind("PRJCA042384"), "study")
   expect_equal(accession_kind("SAMC1234"), "biosample")
 })

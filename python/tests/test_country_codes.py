@@ -1,4 +1,4 @@
-"""The R client carries its own copy of the country table; keep the two equal."""
+"""The R client carries its own copy of the country table. Keep the two equal."""
 
 from __future__ import annotations
 

@@ -10,8 +10,8 @@ longread_summary(con = .con())
 LongreadSummary(con = .con())
 }
 \arguments{
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A one-row tibble of totals.
@@ -20,7 +20,7 @@ A one-row tibble of totals.
 Totals for studies with at least one PacBio or Oxford Nanopore experiment,
 across GEO, SRA, ENA, DDBJ DRA and GSA. A study mirrored in more than one
 archive counts once. \code{studies_hybrid} also sequenced on a short-read
-platform; \code{studies_long_read_only} did not; the remainder have no
+platform. \code{studies_long_read_only} did not. The remainder have no
 experiment rows to judge by (GEO-only entries).
 }
 \examples{

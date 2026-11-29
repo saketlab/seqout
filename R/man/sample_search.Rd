@@ -31,14 +31,14 @@ SampleSearch(
 \item{filters}{Filters as a named list. Names in \code{...} override it.}
 
 \item{...}{The filters, by name, from the set above. At least one is
-required, here or in \code{filters}; an unfiltered call returns the whole corpus.}
+required, here or in \code{filters}. An unfiltered call returns the full corpus.}
 
 \item{single_cell}{How to decide a sample is single-cell: \code{"assay"} reads
 assay text, \code{"flag"} reads \code{assay_is_single_cell}, \code{"either"} accepts both.
 \code{NULL}, the default, does not filter.
 
 \code{"flag"} (and \code{single_cell_only}) drops samples with \code{NA} flags.
-\code{"assay"} and \code{"either"} read every page and filter locally.}
+\code{"assay"} and \code{"either"} filter locally, a page at a time.}
 
 \item{include_descendants}{Expand an ontology filter through the ontology
 graph, so \code{disease_ontology_id = "MONDO:0005061"} also matches the subtypes
@@ -52,8 +52,8 @@ of that term. \code{TRUE} by default. Set \code{FALSE} for the exact term only.}
 \item{limit}{The maximum number of samples. The default, \code{NULL}, returns
 every match.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A sample tibble with \code{total} and \code{filters} attributes.
@@ -69,7 +69,7 @@ Searches harmonised sample metadata. Unharmonised samples are absent.
 \code{ethnicity}, \code{tissue_primary_site}. \code{"liver"} matches
 \code{"liver, left lobe"}.}
 \item{Exact}{\code{organism}, \code{sex}, \code{taxid}, \code{study_accession}.
-Exact matching keeps \code{"male"} from matching \code{"female"}.}
+An exact match keeps \code{"male"} apart from \code{"female"}.}
 \item{Harmonised ontology ID}{\code{disease_ontology_id}, \code{tissue_ontology_id},
 \code{cell_type_ontology_id}, \code{assay_ontology_id},
 \code{development_stage_ontology_id}. Give a CURIE such as
@@ -81,9 +81,10 @@ means "has a recorded age".}
 \item{Matrix}{\code{has_matrix} keeps samples with a parsed cell-by-gene
 matrix.}
 \item{Read-derived}{\code{single_cell_only} (but see \code{single_cell}),
-\code{has_viral_reads}, \code{has_bacterial_reads}, \code{hpv_type}, \code{microbe},
+\code{hpv_type}, \code{microbe},
 \code{microbe_class}, \code{microbe_min_breadth}, \code{microbe_min_kmer_mass},
-\code{microbe_validated_only}.}
+\code{microbe_validated_only}, \code{microbe_tier} (\code{"any"}, \code{"low_breadth"}, or
+\code{"high_breadth"}), \code{microbe_exclude_background}.}
 }
 
 A \verb{microbe*} filter keeps samples with matching detections and attaches them.
@@ -126,5 +127,5 @@ SampleSearch(
 }
 \seealso{
 \code{\link[=sample_microbes]{sample_microbes()}} for every detection in one sample,
-\code{\link[=seqout_search]{seqout_search()}} when the answer should be projects.
+\code{\link[=seqout_search]{seqout_search()}} when the answer must be projects.
 }

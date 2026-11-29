@@ -7,7 +7,11 @@ Filters with conflicting endpoint meanings are rejected.
 
 from __future__ import annotations
 
+import itertools
 import re
+import warnings
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -18,12 +22,12 @@ from seqout.models.api_models import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Iterator
 
 # defined here to avoid the client/import cycle
 SearchParamsType = SearchParams | StructuredSearchParams
 
-# full-text-only fields; exclude_ontology belongs here because expansion does
+# full-text-only fields. exclude_ontology belongs here because expansion does.
 FULLTEXT_ONLY = frozenset(
     {
         "db",
@@ -40,7 +44,7 @@ FULLTEXT_ONLY = frozenset(
 # updated_at matches the full-text endpoint's date field
 LOCAL_FILTERS = frozenset({"date_from", "date_to"})
 
-# structured-only filters; source is translated from db
+# structured-only filters (source is translated from db)
 STRUCTURED_ONLY = frozenset(
     {
         "assay_l1",
@@ -105,7 +109,7 @@ class SearchPlan:
 
     @property
     def has_local_work(self) -> bool:
-        """Whether all pages must be read before applying a limit."""
+        """Whether all pages must be read before a limit applies."""
         return any((self.date_from, self.date_to, self.sortby))
 
 
@@ -144,7 +148,7 @@ def plan_search(
             )
         )
 
-    # structured endpoint uses exact terms; reject full-text-only switches below
+    # structured endpoint uses exact terms, so reject full-text-only switches below
 
     _reject_boolean(q, structured, filters)
     _reject_unanswerable(filters)
@@ -163,19 +167,98 @@ def plan_search(
 
 
 def apply_plan(results: Iterable[SearchResult], plan: SearchPlan) -> list[SearchResult]:
-    """Apply the day bounds and the sort the endpoint could not."""
+    """Apply the day bounds and the sort that the endpoint cannot."""
     rows = list(results)
     if plan.date_from or plan.date_to:
-        rows = [r for r in rows if _within(r.updated_at, plan.date_from, plan.date_to)]
+        rows = [
+            r
+            for r in rows
+            if _within(r.published_at or r.updated_at, plan.date_from, plan.date_to)
+        ]
     if plan.sortby:
         rows.sort(key=_sort_key(plan.sortby), reverse=plan.order == "desc")
     return rows
 
 
-def _within(updated_at: str | None, date_from: str | None, date_to: str | None) -> bool:
-    if not updated_at:
+def microbe_state(client: Any, accession: str) -> str | None:
+    """
+    Say "found" or "none" for a study whose reads were screened.
+
+    None means not screened, which rules nothing out.
+    """
+    summary = client.fetch_single_cell_summary(accession)
+    row = summary.root[0] if summary.root else None
+    if row is None or not row.microbe_measured:
+        return None
+    hits = (row.n_viral_organisms or 0) + (row.n_bacterial_organisms or 0)
+    return "found" if hits else "none"
+
+
+# ponytail: one lookup per study caps the scan; a /search filter removes both
+MICROBE_SCAN = 200
+_LOOKUPS = 8
+
+
+def by_microbes(
+    client: Any, results: Iterable[SearchResult], want: str
+) -> Iterator[SearchResult]:
+    """
+    Keep the studies in the wanted screening state, _LOOKUPS at a time.
+
+    Reads the first MICROBE_SCAN results at most and warns when more remain.
+    """
+    if want not in ("found", "none"):
+        msg = f'microbes must be "found" or "none", not {want!r}'
+        raise ValueError(msg)
+    rest = iter(results)
+    head = itertools.islice(rest, MICROBE_SCAN)
+    # (row, lookup) in result order; a new lookup starts when the oldest ends
+    window: deque[tuple[SearchResult, Future[str | None]]] = deque()
+
+    def oldest() -> list[SearchResult]:
+        row, lookup = window.popleft()
+        return [row] if lookup.result() == want else []
+
+    pool = ThreadPoolExecutor(max_workers=_LOOKUPS)
+    try:
+        for row in head:
+            window.append((row, pool.submit(microbe_state, client, row.accession)))
+            if len(window) == _LOOKUPS:
+                yield from oldest()
+        while window:
+            yield from oldest()
+    finally:
+        # a caller that has enough rows must not wait for the open lookups
+        pool.shutdown(wait=False, cancel_futures=True)
+    if next(rest, None) is not None:
+        warnings.warn(
+            f"Stopped after {MICROBE_SCAN} results. "
+            "Narrow the query to check the rest.",
+            stacklevel=2,
+        )
+
+
+def keep_studies(
+    client: Any,
+    results: Iterable[SearchResult],
+    *,
+    single_cell: bool = False,
+    microbes: str | None = None,
+) -> Iterable[SearchResult]:
+    """Apply the filters that read the returned rows, the cheap one first."""
+    if single_cell:
+        results = (r for r in results if r.is_single_cell)
+    if microbes:
+        results = by_microbes(client, results, microbes)
+    return results
+
+
+def _within(
+    record_date: str | None, date_from: str | None, date_to: str | None
+) -> bool:
+    if not record_date:
         return False
-    day = updated_at[:10]
+    day = record_date[:10]
     if date_from and day < date_from:
         return False
     return not (date_to and day > date_to)
@@ -186,7 +269,7 @@ def _sort_key(sortby: str) -> Callable[[SearchResult], Any]:
         return lambda r: r.citation_count or 0
     if sortby == "journal":
         return lambda r: r.journal or ""
-    return lambda r: r.updated_at or ""  # year
+    return lambda r: r.published_at or r.updated_at or ""  # year
 
 
 def _reject_removed(filters: dict[str, Any]) -> None:

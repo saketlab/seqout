@@ -1,26 +1,31 @@
-#' List count-matrix units for a GEO accession
+#' List count-matrix units for a GEO, ArrayExpress or GEA accession
 #'
-#' Groups supplementary files into readable units without downloading them.
+#' Groups supplementary files into readable units and downloads nothing.
 #'
-#' A unit is a 10x triplet, CellRanger `.h5`, `.h5ad`, `.rds`, tar, or table.
+#' A unit is a 10x triplet, CellRanger `.h5`, `.h5ad`, `.h5mu`, `.loom`,
+#' `.rds`/`.RData`, tar, NanoString `.RCC`/GeoMx `.dcc`, or delimited table.
 #'
 #' `has_metadata` means embedded metadata or a named sidecar was found.
 #'
 #' `preferred` ranks requested assay, filtered output, then format.
 #'
-#' 10x feature class follows `assay`; `feature_type` overrides it.
+#' 10x feature class follows `assay`. `feature_type` overrides it.
 #'
-#' @param con A `seqout_connection`. Defaults to the shared REST connection.
-#' @param accession A GSE or GSM accession.
+#' `assay` in the returned table names the modality read from the file names,
+#' `NA` when none is named. A sample with several becomes a multimodal
+#' object.
+#'
+#' @param accession A GSE or GSM accession, or an ArrayExpress or DDBJ GEA
+#'   experiment (`E-MTAB-*`, `E-GEAD-*`). An experiment attaches its files to the
+#'   experiment, not to a sample, so its units carry no sample accession.
 #' @param assay Assay preference: `"rna"` (default), `"adt"`, `"hto"`,
 #'   `"atac"`, or `NULL`.
-#' @param feature_type 10x feature class to keep, overriding the one implied by
+#' @param feature_type 10x feature class to keep. Overrides the one implied by
 #'   `assay`. `NULL` keeps every row.
 #' @param cache_dir Where downloads land. Defaults to a per-accession directory
 #'   under [tools::R_user_dir()], reused across sessions.
-#'
-#' `assay` names the modality read from the file names, `NA` when none is
-#' named. A sample carrying several becomes a multimodal object.
+#' @param progress Show download and read progress. `FALSE` suppresses it.
+#' @param con A `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A tibble, one row per readable unit.
 #'
@@ -40,13 +45,16 @@
 #'   SeqoutMatrix(sample = "GSM8994520")
 #' }
 seqout_counts <- function(accession, assay = "rna", feature_type = NULL,
-                          cache_dir = NULL, con = .con()) {
+                          cache_dir = NULL, progress = TRUE, con = .con()) {
   .check_connection(con)
   rlang::check_required(accession)
 
   accession <- toupper(trimws(accession))
-  if (!grepl("^(GSE|GSM)", accession)) {
-    cli::cli_abort("{.val {accession}}: only GSE and GSM accessions carry counts files.")
+  if (!.in_archive(accession, .geo_archives)) {
+    cli::cli_abort(c(
+      "{.val {accession}}: only GEO (GSE, GSM), ArrayExpress and DDBJ GEA (E-*) accessions carry counts files.",
+      i = "Other archives hold reads only; see {.fn download_runs}."
+    ))
   }
   if (is.null(feature_type) && !is.null(assay)) {
     feature_type <- .assay_feature_type(assay)
@@ -59,6 +67,7 @@ seqout_counts <- function(accession, assay = "rna", feature_type = NULL,
     list(
       con = con, accession = accession, assay = assay,
       feature_type = feature_type, cache_dir = cache_dir,
+      progress = isTRUE(progress),
       cache = new.env(parent = emptyenv())
     ),
     class = "seqout_counts"
@@ -108,6 +117,16 @@ seqout_counts <- function(accession, assay = "rna", feature_type = NULL,
     }
     rows <- .counts_file_rows(urls, x$accession)
     assign("n_samples", 1L, envir = x$cache)
+  } else if (startsWith(x$accession, "E-")) {
+    # the file list comes first: it refuses the Parquet backend
+    urls <- as.character(supplementary_files(x$accession, con)[["url"]])
+    # a GEA raw tarball outranks the processed one
+    urls <- urls[!is.na(urls) & !grepl("^raw_data_files\\.", basename(urls))]
+    # an experiment without a sample table still has files
+    samples <- tryCatch(project_samples(x$accession, con = con), error = function(e) NULL)
+    assign("samples", samples, envir = x$cache)
+    assign("n_samples", NROW(samples), envir = x$cache)
+    rows <- .counts_file_rows(urls, NA_character_)
   } else {
     samples <- project_samples(x$accession, con = con)
     assign("samples", samples, envir = x$cache)
@@ -159,7 +178,7 @@ seqout_counts <- function(accession, assay = "rna", feature_type = NULL,
 
 #' Supplementary URLs from parsed JSON records
 #'
-#' URLs may be bare strings or stored under `#text` or `url`.
+#' URLs can be bare strings or stored under `#text` or `url`.
 #' @noRd
 .urls_in_records <- function(raw) {
   if (length(raw) == 0) {
@@ -168,12 +187,13 @@ seqout_counts <- function(accession, assay = "rna", feature_type = NULL,
   urls <- vapply(raw, function(item) {
     if (is.character(item)) item[1] else (item[["#text"]] %||% item[["url"]] %||% NA_character_)
   }, character(1))
-  unname(urls[!is.na(urls)])
+  urls <- unname(urls[!is.na(urls)])
+  urls[grepl("^(https?|ftp)://", urls, ignore.case = TRUE)]
 }
 
 #' Supplementary URLs from GEO JSON strings
 #'
-#' URLs may be bare strings or stored under `#text` or `url`.
+#' URLs can be bare strings or stored under `#text` or `url`.
 #'
 #' @return A list of character vectors, one per input string.
 #' @noRd
@@ -190,7 +210,7 @@ seqout_counts <- function(accession, assay = "rna", feature_type = NULL,
 
 #' Supplementary file URLs for many accessions in one query
 #'
-#' DuckDB can unnest series JSON in one query; API fallback reads per accession.
+#' DuckDB can unnest series JSON in one query. API fallback reads per accession.
 #'
 #' @return A list of character vectors, one per accession, in the order given.
 #' @noRd
@@ -222,7 +242,7 @@ seqout_counts <- function(accession, assay = "rna", feature_type = NULL,
     names(urls) <- accessions
     return(urls)
   }
-  df <- df[!is.na(df$url), , drop = FALSE]
+  df <- df[!is.na(df$url) & grepl("^(https?|ftp)://", df$url, ignore.case = TRUE), , drop = FALSE]
   split(df$url, factor(df$accession, levels = levels(levels)))
 }
 
@@ -240,11 +260,7 @@ seqout_counts <- function(accession, assay = "rna", feature_type = NULL,
 .counts_units <- function(x, preferred_only = TRUE) {
   x <- .handle(x)
   if (!exists("units", envir = x$cache, inherits = FALSE)) {
-    files <- .counts_files(x)
-    keep <- files$role != "skip"
-    assign("units", .group_units(files[keep, , drop = FALSE], x$accession, x$assay),
-      envir = x$cache
-    )
+    assign("units", .group_units(.counts_files(x), x$accession, x$assay), envir = x$cache)
   }
   units <- base::get("units", envir = x$cache)
   if (preferred_only) Filter(function(u) isTRUE(u$preferred), units) else units
@@ -268,14 +284,14 @@ seqout_counts <- function(accession, assay = "rna", feature_type = NULL,
 
 #' Choose which samples of a study to read
 #'
-#' Keeps samples matching [sample_search()] with a readable unit.
+#' Keeps samples that match [sample_search()] with a readable unit.
 #'
 #' @param counts A `seqout_counts` tibble from [seqout_counts()], built on a
 #'   GSE.
 #' @param ... Filters for [sample_search()], by name, such as
 #'   `tissue = "liver"`. `study_accession` comes from `counts`.
 #' @param min_cell_count Smallest cell count to keep. Samples with no recorded
-#'   count go too; `NULL` keeps everything.
+#'   count go too. `NULL` keeps everything.
 #'
 #' @return Matching samples, sorted by cells, with `unit` and `format`.
 #'
@@ -292,6 +308,12 @@ counts_samples <- function(counts, ..., min_cell_count = 1L) {
   .check_counts(counts)
   h <- .handle(counts)
   accession <- h$accession
+  if (startsWith(accession, "E-")) {
+    cli::cli_abort(c(
+      "{accession} attaches its files to the experiment, so no unit belongs to a sample.",
+      i = "Select a unit by its label: see {.fn seqout_units}."
+    ))
+  }
   if (!startsWith(accession, "GSE")) {
     cli::cli_abort(c(
       "{accession} is a single sample.",
@@ -324,7 +346,7 @@ counts_samples <- function(counts, ..., min_cell_count = 1L) {
   out
 }
 
-#' Join the annotated samples to the unit each one would be read from
+#' Join the annotated samples to the unit each one is read from
 #' @noRd
 .with_units <- function(rows, m) {
   i <- match(rows$sample, m$sample)
@@ -373,7 +395,8 @@ counts_design <- function(counts) {
 #' @param preferred_only Return only the preferred unit per sample.
 #'
 #' @return A tibble, one row per unit, with `unit`, `sample`, `platform`,
-#'   `format`, `assay`, `preferred`, `has_metadata`, `n_files`, `files` and
+#'   `format`, `assay`, `preferred`, `has_metadata`, `cached` (`"cached"`,
+#'   `"partial"` or `"missing"`: how much of the unit is on disk), `n_files`, `files` and
 #'   `metadata_files`.
 #'
 #' @export
@@ -392,13 +415,64 @@ seqout_units <- function(counts, preferred_only = TRUE) {
     .after = "sample"
   )
   out$metadata_files <- vapply(units, function(u) names_of(u$metadata_files), character(1))
-  out
+  # one list of the cache serves every unit
+  on_disk <- .cache_listing(counts)
+  cached <- vapply(units, function(u) .cache_state(counts, u, on_disk), character(1))
+  tibble::add_column(out, cached = cached, .after = "has_metadata")
 }
 
-#' Download a unit's files without parsing them
+#' The counts with this call's `progress` in place of the one it was made with
+#'
+#' The handle is copied, so the caller's table keeps its own setting.
+#' @noRd
+.with_progress <- function(counts, progress) {
+  h <- attr(counts, ".counts_handle", exact = TRUE)
+  if (is.null(progress) || !is.list(h)) {
+    return(counts)
+  }
+  h$progress <- isTRUE(progress)
+  attr(counts, ".counts_handle") <- h
+  counts
+}
+
+#' @noRd
+.effective_progress <- function(counts) {
+  h <- .handle(counts)
+  if (is.list(h) && !is.null(h$progress)) isTRUE(h$progress) else TRUE
+}
+
+#' How much of a unit is on disk: "cached", "partial" or "missing"
+#' @noRd
+.cache_state <- function(counts, unit, on_disk = .cache_listing(counts)) {
+  urls <- .unit_urls(unit)
+  paths <- .unit_paths(counts, urls)
+  local <- .is_local_path(urls)
+  # a path outside the cache is not in the list, so it is asked for itself
+  have <- function(paths, local) {
+    out <- basename(paths) %in% on_disk
+    out[local] <- file.exists(paths[local])
+    out
+  }
+  whole <- have(paths, local)
+  if (all(whole)) {
+    return("cached")
+  }
+  partial <- .partial_paths(paths)
+  left <- have(partial, rep(local, each = length(partial) %/% length(paths)))
+  if (any(whole, left)) "partial" else "missing"
+}
+
+#' The names in the cache directory, read once for a whole table of units
+#' @noRd
+.cache_listing <- function(counts) {
+  list.files(.handle(counts)$cache_dir, all.files = TRUE, no.. = TRUE)
+}
+
+#' Download a unit's files and do not parse them
 #'
 #' @param counts A `seqout_counts` tibble from [seqout_counts()].
 #' @param sample A unit label or sample accession.
+#' @param progress Show download progress. `NULL` inherits from `counts`.
 #'
 #' @return The paths of the downloaded files.
 #'
@@ -409,17 +483,22 @@ seqout_units <- function(counts, preferred_only = TRUE) {
 #' counts <- SeqoutListCounts("GSE135251", cache_dir = tempdir())
 #' SeqoutCountsFiles(counts, sample = "GSM3998167")
 #' }
-seqout_counts_files <- function(counts, sample = NULL) {
+seqout_counts_files <- function(counts, sample = NULL, progress = NULL) {
   .check_counts(counts)
   unit <- .select_unit(counts, sample)
-  .fetch_unit(counts, unit)
+  .fetch_unit(.with_progress(counts, progress), unit)
 }
 
 #' Read one unit as a counts matrix
 #'
 #' @param counts A `seqout_counts` tibble from [seqout_counts()].
-#' @param sample A unit label or sample accession. Required when the accession
-#'   holds more than one unit.
+#' @param sample A unit label, sample accession, or `"first"` to pick the first
+#'   preferred unit. Required when the accession holds more than one unit.
+#' @param progress Show download progress. `NULL` inherits from `counts`.
+#' @param genes Keep only these features, named by row name or by any text
+#'   column of `var` (a symbol where the row names are Ensembl ids). The whole
+#'   file is still downloaded and read. [matrices()] and [pool_counts()] skip a
+#'   unit that has none of them, with a warning.
 #'
 #' @return A `seqout_matrix`: a list with `X` (features by observations),
 #'   `obs`, `var`, `kind`, `fmt` and `evidence`.
@@ -432,29 +511,119 @@ seqout_counts_files <- function(counts, sample = NULL) {
 #' m <- SeqoutMatrix(counts)
 #' dim(m$X)
 #' }
-seqout_matrix <- function(counts, sample = NULL) {
+seqout_matrix <- function(counts, sample = NULL, progress = NULL, genes = NULL) {
   .check_counts(counts)
   unit <- .select_unit(counts, sample)
-  .read_unit(counts, unit)
+  .keep_genes(.read_unit(.with_progress(counts, progress), unit), genes)
+}
+
+#' Features that `genes` names, by row name or by any column of `var`
+#' @noRd
+.keep_genes <- function(m, genes) {
+  if (is.null(genes)) {
+    return(m)
+  }
+  hit <- rownames(m$X) %in% genes
+  aligned <- is.data.frame(m$var) && nrow(m$var) == nrow(m$X)
+  # the symbol often sits in a column while the row names hold Ensembl ids
+  for (column in if (aligned) names(m$var)) {
+    if (!is.numeric(m$var[[column]])) {
+      hit <- hit | as.character(m$var[[column]]) %in% genes
+    }
+  }
+  if (!any(hit)) {
+    cli::cli_abort("None of the requested {.arg genes} is in the matrix.")
+  }
+  m$X <- m$X[hit, , drop = FALSE]
+  if (aligned) {
+    m$var <- m$var[hit, , drop = FALSE]
+  }
+  m
+}
+
+#' Read several studies into one matrix
+#'
+#' Each accession is read as [seqout_counts()] reads it, and the results are
+#' bound on the features they share. `obs$dataset` names the study of each
+#' cell and `obs$sample` keeps the sample of the study.
+#'
+#' Nothing is harmonised. Studies that name genes differently (Ensembl ids in
+#' one, symbols in another) share no feature, and the bind stops. See
+#' [seqout_gene_names()]. Label columns keep the names that their authors gave
+#' them. See [map_to_ontology()].
+#'
+#' @param accessions GEO, ArrayExpress or GEA accessions.
+#' @param genes Keep only these features in every study. See [seqout_matrix()].
+#' @param max_cells Cap on cells kept per unit, sampled at random.
+#' @param join `"inner"` for the shared features, `"outer"` for the union.
+#' @param cache_dir Where downloads land. Each study takes its own directory
+#'   below it, because two studies often ship a file of the same name.
+#' @param ... Passed to [seqout_counts()], for example `progress`.
+#' @inheritParams seqout_counts
+#'
+#' @return A `seqout_matrix`, as [seqout_matrix()] returns. A warning says how
+#'   many features the shared set drops.
+#'
+#' @export
+#' @examples
+#' \dontrun{
+#' # downloads the counts of two studies
+#' pooled <- PoolCounts(c("GSE126848", "GSE135251"), cache_dir = tempdir())
+#' table(pooled$obs$dataset)
+#' }
+pool_counts <- function(accessions, genes = NULL, max_cells = NULL,
+                        join = c("inner", "outer"), cache_dir = NULL, ...,
+                        con = .con()) {
+  rlang::check_required(accessions)
+  join <- match.arg(join)
+  accessions <- unique(as.character(accessions))
+  parts <- lapply(accessions, function(accession) {
+    own <- if (!is.null(cache_dir)) file.path(cache_dir, accession)
+    counts <- seqout_counts(accession, cache_dir = own, ..., con = con)
+    .counts_as_seqout_matrix(counts, max_cells = max_cells, genes = genes)
+  })
+  out <- .bind_units(parts, labels = accessions, join = join, label = "dataset")
+  if (is.null(out$obs$sample)) out$obs$sample <- NA_character_
+  ends <- c("sample", "dataset")
+  out$obs <- out$obs[c(setdiff(names(out$obs), ends), ends)]
+  out
 }
 
 #' Convert counts to a Seurat object
 #'
-#' `X` becomes counts and `obs` becomes `meta.data`.
+#' `X` becomes counts and `obs` becomes `meta.data`. For 10x Visium and other
+#' spatial units with SpaceRanger coordinate, scale-factor, and tissue-image
+#' files, the default assay is named `"Spatial"` and a spatial image (`VisiumV2`
+#' or `FOV`) is attached under `Images(obj)` ready for `SpatialFeaturePlot()`.
 #' A GSE or GSM accession is resolved through [seqout_counts()].
 #' Requires SeuratObject.
 #'
-#' @param x A `seqout_matrix` from [seqout_matrix()], one GSE/GSM accession,
-#'   or a `seqout_counts` tibble from [seqout_counts()].
-#' @param sample Unit labels or sample accessions to read when `x` is a GSE or
-#'   `seqout_counts`. `NULL` reads every preferred unit.
+#' @param x A `seqout_matrix` from [seqout_matrix()], one GEO/ArrayExpress/GEA
+#'   accession (`GSE*`, `GSM*`, `E-MTAB-*`, `E-GEAD-*`), or a `seqout_counts`
+#'   tibble from [seqout_counts()].
+#' @param sample Unit labels or sample accessions to read when `x` is a study
+#'   or `seqout_counts`. Pass `"first"` to pick the first preferred unit.
+#'   `NULL` reads every preferred unit.
 #' @param max_cells Cap on cells kept per unit, sampled at random. `NULL` keeps
 #'   all cells.
 #' @param multimodal Build one object per modality found, as extra assays.
 #'   `FALSE` reads the preferred unit of each sample.
 #' @param sample_metadata Join the study's sample record onto every cell, by the
 #'   accession the cell came from. A column already in the cell metadata wins.
+#' @param fragments Download ATAC fragments files for the selected samples and
+#'   record them in `SeuratObject::Misc(obj, "fragments")`. When `FALSE` (the
+#'   default), any deposited fragments files are still listed there without
+#'   a download.
+#' @param progress Show download and read progress. `FALSE` suppresses it.
 #' @param ... Passed to [SeuratObject::CreateSeuratObject()].
+#' @param genes Keep only these features (RNA assay), named by row name or by
+#'   any text column of `var`. See [seqout_matrix()].
+#' @param gene_names Name the RNA features by gene name, where the row names
+#'   are Ensembl gene identifiers. The names come from the files. When the
+#'   files give none, they come from [seqout_gene_names()], which needs the
+#'   genevintage package. Identifiers with no name are kept.
+#' @param con A `seqout_connection`, used when `x` is an accession. Defaults
+#'   to the shared connection.
 #'
 #' @return A `Seurat` object.
 #'
@@ -470,18 +639,38 @@ seqout_matrix <- function(counts, sample = NULL) {
 #' obj <- Seqout2Seurat(counts, sample = "GSM8994520")
 #' }
 seqout_seurat <- function(x, sample = NULL, max_cells = NULL, multimodal = TRUE,
-                          sample_metadata = FALSE, ...) {
+                          sample_metadata = FALSE, fragments = FALSE,
+                          progress = NULL, ..., genes = NULL, gene_names = FALSE,
+                          con = .con()) {
   .need("SeuratObject", "Converting to a Seurat object")
-  .seurat_multimodal(
-    .converter_input(x, sample, max_cells, multimodal, sample_metadata), ...
+  inp <- .converter_input(
+    x, sample, max_cells, multimodal, sample_metadata,
+    fragments = fragments, progress = progress, genes = genes,
+    gene_names = gene_names, con = con
   )
+  obj <- .seurat_multimodal(inp$mods, ...)
+  if (!is.null(inp$fragments) && nrow(inp$fragments) > 0L) {
+    # Misc<- calls as.list() and strips tbl_df. @misc preserves the tibble
+    obj@misc[["fragments"]] <- inp$fragments
+  }
+  obj
 }
 
 #' Read the modalities when the selection carries more than one, else NULL
+#'
+#' `units` is the selection, resolved by the caller. `sample` names it for
+#' the units of other modalities that the same samples carry.
 #' @noRd
-.maybe_modalities <- function(counts, sample, max_cells, multimodal) {
+.maybe_modalities <- function(counts, units, sample, max_cells, multimodal, genes = NULL) {
   if (!isTRUE(multimodal) || is.null(counts)) {
     return(NULL)
+  }
+  # one .h5mu with several /mod groups
+  if (length(units) == 1L && identical(units[[1]]$fmt, "h5mu")) {
+    mods_h5mu <- .read_h5mu_unit_modalities(counts, units[[1]], max_cells, genes = genes)
+    if (!is.null(mods_h5mu)) {
+      return(mods_h5mu)
+    }
   }
   # Defer detection errors to the single-modality reader.
   groups <- tryCatch(
@@ -492,32 +681,270 @@ seqout_seurat <- function(x, sample = NULL, max_cells = NULL, multimodal = TRUE,
     return(NULL)
   }
   groups <- groups[.modal_order(names(groups))]
-  cli::cli_inform(
-    "Reading {length(groups)} modalit{?y/ies} ({.val {names(groups)}}) as assays."
-  )
-  .read_modalities(counts, groups, max_cells = max_cells)
+  if (.effective_progress(counts)) {
+    cli::cli_inform(
+      "Reading {length(groups)} modalit{?y/ies} ({.val {names(groups)}}) as assays."
+    )
+  }
+  .read_modalities(counts, groups, max_cells = max_cells, genes = genes)
+}
+
+#' Keep rownames unique under Seurat's '_' -> '-' feature rename
+#' @noRd
+.seurat_safe_features <- function(X) {
+  rn <- rownames(X)
+  if (!is.null(rn) && any(grepl("_", rn, fixed = TRUE))) {
+    dashed <- gsub("_", "-", rn, fixed = TRUE)
+    if (anyDuplicated(dashed) > 0L) {
+      rownames(X) <- make.unique(dashed)
+    }
+  }
+  X
+}
+
+.spatial_coord_pairs <- list(
+  c("pxl_col_in_fullres", "pxl_row_in_fullres"),
+  c("x_centroid", "y_centroid"),
+  c("centroid_x", "centroid_y"),
+  c("centerx_global_px", "centery_global_px"),
+  c("centerx_local_px", "centery_local_px"),
+  c("center_x", "center_y"),
+  c("xcoord", "ycoord"),
+  c("x_um", "y_um"),
+  c("x_location", "y_location"),
+  c("roicoordinatex", "roicoordinatey"),
+  c("roi.coordinate.x", "roi.coordinate.y"),
+  c("roi_coordinate_x", "roi_coordinate_y"),
+  c("spatial_x", "spatial_y"),
+  c("sdimx", "sdimy"),
+  c("imagecol", "imagerow"),
+  c("x", "y")
+)
+
+#' Return `c(x_col, y_col)` spatial coordinate column names in `obs`, or `NULL`
+#' @noRd
+.detect_spatial_coords <- function(obs) {
+  if (!is.data.frame(obs) || nrow(obs) == 0L || ncol(obs) < 2L) {
+    return(NULL)
+  }
+  low_names <- tolower(trimws(names(obs)))
+  for (pair in .spatial_coord_pairs) {
+    ix <- match(pair[1], low_names, nomatch = 0L)
+    iy <- match(pair[2], low_names, nomatch = 0L)
+    if (ix == 0L || iy == 0L) next
+    vx <- obs[[ix]]
+    vy <- obs[[iy]]
+    if (is.logical(vx) || is.logical(vy)) next
+    nx <- suppressWarnings(as.numeric(vx))
+    ny <- suppressWarnings(as.numeric(vy))
+    if (any(is.finite(nx) & is.finite(ny))) {
+      return(c(names(obs)[ix], names(obs)[iy]))
+    }
+  }
+  NULL
+}
+
+#' Coerce a dense or triangular matrix to dgCMatrix so Seurat does not warn
+#' @noRd
+.seurat_matrix <- function(X) {
+  X <- .seurat_safe_features(X)
+  if ((is.matrix(X) || methods::is(X, "Matrix")) && !methods::is(X, "dgCMatrix") &&
+    requireNamespace("Matrix", quietly = TRUE)) {
+    X <- methods::as(
+      methods::as(methods::as(X, "dMatrix"), "generalMatrix"),
+      "CsparseMatrix"
+    )
+  }
+  X
 }
 
 #' @noRd
 .seurat_multimodal <- function(mods, ...) {
   lead <- mods[[1]]
   args <- list(...)
-  args$counts <- lead$X
+  args$counts <- .seurat_matrix(lead$X)
   if (is.null(args$meta.data) && ncol(lead$obs) > 0) {
     args$meta.data <- lead$obs
   }
-  args$assay <- args$assay %||% .assay_name(names(mods)[[1]])
+  coord_pair <- .detect_spatial_coords(lead$obs)
+  has_spatial <- length(lead$spatial_dirs) > 0L ||
+    length(lead$spatial_images) > 0L ||
+    !is.null(coord_pair)
+  default_assay <- if (has_spatial && identical(names(mods)[[1]], "rna")) {
+    "Spatial"
+  } else {
+    .assay_name(names(mods)[[1]])
+  }
+  args$assay <- args$assay %||% default_assay
   obj <- do.call(SeuratObject::CreateSeuratObject, args)
+  # by position: Seurat rewrites "_" in feature names
+  if (ncol(lead$var) > 0 && nrow(lead$var) == nrow(obj[[args$assay]])) {
+    var <- lead$var
+    rownames(var) <- rownames(obj[[args$assay]])
+    obj[[args$assay]] <- SeuratObject::AddMetaData(obj[[args$assay]], metadata = var)
+  }
   for (m in names(mods)[-1]) {
-    X <- mods[[m]]$X[, colnames(obj), drop = FALSE]
+    X <- .seurat_matrix(mods[[m]]$X[, colnames(obj), drop = FALSE])
     obj[[.assay_name(m)]] <- SeuratObject::CreateAssayObject(counts = X)
+  }
+  if (has_spatial) {
+    obj <- .attach_seurat_spatial(obj, lead, assay = args$assay, coord_pair = coord_pair)
+  }
+  obj
+}
+
+#' A Seurat image key from a slice label, or from its position
+#' @noRd
+.slice_name <- function(raw_name, i) {
+  slice_name <- gsub("[^A-Za-z0-9]", "", if (nzchar(raw_name)) raw_name else paste0("slice", i))
+  if (nzchar(slice_name)) slice_name else paste0("slice", i)
+}
+
+#' Cut a spatial image down to the cells of the object, or NULL when it shares none
+#'
+#' @param guarded An image deposited inside an object can be of a class the
+#'   SeuratObject generics reject. Each step then falls back and does not fail.
+#' @noRd
+.fit_slice <- function(img, raw_name, obj_cells, assay, guarded = FALSE) {
+  attempt <- function(expr, otherwise) {
+    if (guarded) tryCatch(expr, error = function(e) otherwise) else expr
+  }
+  img_cells <- attempt(SeuratObject::Cells(img), character(0))
+  if (guarded && length(img_cells) == 0L) {
+    return(NULL)
+  }
+  if (!any(img_cells %in% obj_cells) && nzchar(raw_name)) {
+    prefixed <- paste0(raw_name, "_", img_cells)
+    if (any(prefixed %in% obj_cells)) {
+      img <- attempt(SeuratObject::RenameCells(img, new.names = prefixed), img)
+      img_cells <- if (guarded) attempt(SeuratObject::Cells(img), img_cells) else prefixed
+    }
+  }
+  shared <- intersect(obj_cells, img_cells)
+  if (length(shared) == 0L) {
+    return(NULL)
+  }
+  img <- attempt(img[shared], NULL)
+  if (guarded && is.null(img)) {
+    return(NULL)
+  }
+  attempt(SeuratObject::DefaultAssay(img) <- assay, NULL)
+  img
+}
+
+#' Attach VisiumV2, native S4 spatial images, or per-slice Centroids FOVs onto Seurat
+#' @noRd
+.attach_seurat_spatial <- function(obj, lead, assay, coord_pair) {
+  dirs <- lead$spatial_dirs
+  attached_any <- FALSE
+  obj_cells <- colnames(obj)
+  if (is.list(dirs) && length(dirs) > 0L && requireNamespace("Seurat", quietly = TRUE)) {
+    for (i in seq_along(dirs)) {
+      sd <- dirs[[i]]
+      raw_name <- names(dirs)[i] %||% ""
+      slice_name <- .slice_name(raw_name, i)
+      img_name <- if (file.exists(file.path(sd, "tissue_lowres_image.png"))) {
+        "tissue_lowres_image.png"
+      } else if (file.exists(file.path(sd, "tissue_hires_image.png"))) {
+        "tissue_hires_image.png"
+      } else {
+        NULL
+      }
+      if (is.null(img_name) || !file.exists(file.path(sd, "scalefactors_json.json")) ||
+        length(Sys.glob(file.path(sd, "*tissue_positions*.csv"))) == 0L) {
+        next
+      }
+      img <- tryCatch(
+        Seurat::Read10X_Image(
+          image.dir = sd, image.name = img_name,
+          assay = assay, slice = slice_name, filter.matrix = FALSE
+        ),
+        error = function(e) NULL
+      )
+      if (is.null(img)) next
+      # VisiumV2 scales coordinates by scale.factors$lowres. Swap hires when only hires exists
+      if (identical(img_name, "tissue_hires_image.png") &&
+        inherits(img, "VisiumV2") && !is.null(img@scale.factors[["hires"]])) {
+        img@scale.factors[["lowres"]] <- img@scale.factors[["hires"]]
+      }
+      img <- .fit_slice(img, raw_name, obj_cells, assay)
+      if (is.null(img)) next
+      obj[[slice_name]] <- img
+      attached_any <- TRUE
+    }
+  }
+  # a spatial Seurat .rds brings its own @images
+  imgs <- lead$spatial_images
+  if (!attached_any && is.list(imgs) && length(imgs) > 0L) {
+    for (i in seq_along(imgs)) {
+      img <- imgs[[i]]
+      raw_name <- names(imgs)[i] %||% ""
+      slice_name <- .slice_name(raw_name, i)
+      img <- .fit_slice(img, raw_name, obj_cells, assay, guarded = TRUE)
+      if (is.null(img)) next
+      obj[[slice_name]] <- img
+      attached_any <- TRUE
+    }
+  }
+  # nothing attached yet: a Centroids FOV from the coordinates
+  if (!attached_any && !is.null(coord_pair) && nrow(lead$obs) == length(obj_cells)) {
+    # Seurat's Visium convention: image row on x, image col on y
+    if (identical(tolower(coord_pair), c("pxl_col_in_fullres", "pxl_row_in_fullres"))) {
+      cx <- suppressWarnings(as.numeric(lead$obs[[coord_pair[2]]]))
+      cy <- suppressWarnings(as.numeric(lead$obs[[coord_pair[1]]]))
+    } else {
+      cx <- suppressWarnings(as.numeric(lead$obs[[coord_pair[1]]]))
+      cy <- suppressWarnings(as.numeric(lead$obs[[coord_pair[2]]]))
+    }
+    samp_vec <- if ("sample" %in% names(lead$obs)) as.character(lead$obs[["sample"]]) else NULL
+    uniq_samps <- if (!is.null(samp_vec)) unique(samp_vec[!is.na(samp_vec) & nzchar(samp_vec)]) else character(0)
+    groups <- if (length(uniq_samps) > 1L) {
+      stats::setNames(lapply(uniq_samps, function(s) which(!is.na(samp_vec) & samp_vec == s)), uniq_samps)
+    } else {
+      raw_s <- if (length(uniq_samps) == 1L) {
+        uniq_samps[1]
+      } else if (length(lead$sample) == 1L && !is.na(lead$sample) && nzchar(lead$sample)) {
+        lead$sample
+      } else if (length(lead$accession) == 1L && !is.na(lead$accession) && nzchar(lead$accession)) {
+        lead$accession
+      } else {
+        "slice1"
+      }
+      stats::setNames(list(seq_along(obj_cells)), raw_s)
+    }
+    used_names <- character(0)
+    for (g_i in seq_along(groups)) {
+      idx <- groups[[g_i]]
+      sub_coords <- data.frame(x = cx[idx], y = cy[idx], row.names = obj_cells[idx])
+      sub_coords <- sub_coords[is.finite(sub_coords$x) & is.finite(sub_coords$y), , drop = FALSE]
+      if (nrow(sub_coords) == 0L) next
+      raw_n <- names(groups)[g_i] %||% ""
+      acc_hit <- regmatches(raw_n, regexpr("^GS[EM][0-9]+", raw_n))
+      base_nm <- if (length(acc_hit) == 1L && nzchar(acc_hit)) {
+        acc_hit
+      } else {
+        gsub("[^A-Za-z0-9]", "", raw_n)
+      }
+      if (!nzchar(base_nm)) base_nm <- paste0("slice", g_i)
+      slice_nm <- if (base_nm %in% used_names) paste0(base_nm, g_i) else base_nm
+      used_names <- c(used_names, slice_nm)
+      fov <- tryCatch(
+        SeuratObject::CreateFOV(
+          sub_coords,
+          type = "centroids", assay = assay,
+          key = SeuratObject::Key(slice_nm, quiet = TRUE)
+        ),
+        error = function(e) NULL
+      )
+      if (!is.null(fov)) obj[[slice_nm]] <- fov
+    }
   }
   obj
 }
 
 #' Convert counts to a SingleCellExperiment
 #'
-#' `X` becomes `counts`; `obs` becomes `colData`; `var` becomes `rowData`.
+#' `X` becomes `counts`, `obs` becomes `colData`, `var` becomes `rowData`.
 #' A GSE or GSM accession is resolved through [seqout_counts()].
 #' Requires SingleCellExperiment.
 #'
@@ -526,10 +953,12 @@ seqout_seurat <- function(x, sample = NULL, max_cells = NULL, multimodal = TRUE,
 #' A bulk column is named for its GSM. The submitter's own name for it, such
 #' as the header of a series-level matrix, is kept in `colData()$label`.
 #'
-#' @param x A `seqout_matrix` from [seqout_matrix()], one GSE/GSM accession,
-#'   or a `seqout_counts` tibble from [seqout_counts()].
-#' @param sample Unit labels or sample accessions to read when `x` is a GSE or
-#'   `seqout_counts`. `NULL` reads every preferred unit.
+#' @param x A `seqout_matrix` from [seqout_matrix()], one GEO/ArrayExpress/GEA
+#'   accession (`GSE*`, `GSM*`, `E-MTAB-*`, `E-GEAD-*`), or a `seqout_counts`
+#'   tibble from [seqout_counts()].
+#' @param sample Unit labels or sample accessions to read when `x` is a study
+#'   or `seqout_counts`. Pass `"first"` to pick the first preferred unit.
+#'   `NULL` reads every preferred unit.
 #' @param max_cells Cap on cells kept per unit, sampled at random. `NULL` keeps
 #'   all cells.
 #' @param assay_name Assay name. Defaults to `"counts"`.
@@ -538,9 +967,22 @@ seqout_seurat <- function(x, sample = NULL, max_cells = NULL, multimodal = TRUE,
 #' @param sample_metadata Join the study's sample record onto every cell, by the
 #'   accession the cell came from. A column already in the cell metadata wins.
 #'   The columns of a series-level matrix are matched to GSMs by the sample
-#'   title, description or a characteristic; without a one-to-one match the
+#'   title, description or a characteristic. Without a one-to-one match the
 #'   join is skipped with a warning.
+#' @param fragments Download ATAC fragments files for the selected samples and
+#'   record them in `S4Vectors::metadata(sce)$fragments`. When `FALSE` (the
+#'   default), any deposited fragments files are still listed there without
+#'   a download.
+#' @param progress Show download and read progress. `FALSE` suppresses it.
 #' @param ... Passed to [SingleCellExperiment::SingleCellExperiment()].
+#' @param genes Keep only these features (RNA assay), named by row name or by
+#'   any text column of `var`. See [seqout_matrix()].
+#' @param gene_names Name the RNA features by gene name, where the row names
+#'   are Ensembl gene identifiers. The names come from the files. When the
+#'   files give none, they come from [seqout_gene_names()], which needs the
+#'   genevintage package. Identifiers with no name are kept.
+#' @param con A `seqout_connection`, used when `x` is an accession. Defaults
+#'   to the shared connection.
 #'
 #' @return A `SingleCellExperiment` object.
 #'
@@ -556,40 +998,51 @@ seqout_seurat <- function(x, sample = NULL, max_cells = NULL, multimodal = TRUE,
 #' sce <- Seqout2SCE(counts, sample = "GSM8994520")
 #' }
 seqout_sce <- function(x, assay_name = "counts", sample = NULL, max_cells = NULL,
-                       multimodal = TRUE, sample_metadata = FALSE, ...) {
+                       multimodal = TRUE, sample_metadata = FALSE,
+                       fragments = FALSE, progress = NULL, ...,
+                       genes = NULL, gene_names = FALSE, con = .con()) {
   .need("SingleCellExperiment", "Converting to a SingleCellExperiment", repo = "bioc")
   if (!rlang::is_string(assay_name)) {
     cli::cli_abort("{.arg assay_name} must be one name.")
   }
-  .sce_multimodal(
-    .converter_input(x, sample, max_cells, multimodal, sample_metadata),
-    assay_name = assay_name, ...
+  inp <- .converter_input(
+    x, sample, max_cells, multimodal, sample_metadata,
+    fragments = fragments, progress = progress, genes = genes,
+    gene_names = gene_names, con = con
   )
+  sce <- .sce_multimodal(inp$mods, assay_name = assay_name, ...)
+  if (!is.null(inp$fragments) && nrow(inp$fragments) > 0L) {
+    meta <- methods::slot(sce, "metadata")
+    meta$fragments <- inp$fragments
+    methods::slot(sce, "metadata") <- meta
+  }
+  sce
 }
 
 #' @noRd
-.as_seqout_matrix <- function(x, sample = NULL, max_cells = NULL) {
+.as_seqout_matrix <- function(x, sample = NULL, max_cells = NULL,
+                              genes = NULL, con = .con()) {
   if (inherits(x, "seqout_matrix")) {
-    return(x)
+    return(.keep_genes(x, genes))
   }
   if (inherits(x, "seqout_counts")) {
-    return(.counts_as_seqout_matrix(x, sample = sample, max_cells = max_cells))
+    return(.counts_as_seqout_matrix(x, sample = sample, max_cells = max_cells, genes = genes))
   }
   if (!rlang::is_string(x)) {
     cli::cli_abort(
-      "{.arg x} must be a {.cls seqout_matrix}, a {.cls seqout_counts} table, or one GSE/GSM accession."
+      "{.arg x} must be a {.cls seqout_matrix}, a {.cls seqout_counts} table, or one GEO/ArrayExpress/GEA accession."
     )
   }
   acc <- toupper(trimws(x))
-  if (!grepl("^GS[EM][0-9]+$", acc)) {
+  if (!.in_archive(acc, .geo_archives)) {
     cli::cli_abort(c(
-      "{.val {acc}} is not a GSE or GSM accession.",
+      "{.val {acc}} is not a GEO, ArrayExpress or GEA accession.",
       i = "Pass a {.cls seqout_matrix} or a {.cls seqout_counts} table."
     ))
   }
-  counts <- seqout_counts(acc)
-  if (startsWith(acc, "GSE") || !is.null(sample) || !is.null(max_cells)) {
-    return(.counts_as_seqout_matrix(counts, sample = sample, max_cells = max_cells))
+  counts <- seqout_counts(acc, con = con)
+  if (!startsWith(acc, "GSM") || !is.null(sample) || !is.null(max_cells)) {
+    return(.counts_as_seqout_matrix(counts, sample = sample, max_cells = max_cells, genes = genes))
   }
   units <- counts[counts$preferred, , drop = FALSE]
   if (nrow(units) == 0) {
@@ -604,26 +1057,33 @@ seqout_sce <- function(x, assay_name = "counts", sample = NULL, max_cells = NULL
       i = "Pick one with {.fn seqout_matrix}, then pass that."
     ))
   }
-  seqout_matrix(counts)
+  seqout_matrix(counts, genes = genes)
 }
 
 #' @noRd
-.counts_as_seqout_matrix <- function(counts, sample = NULL, max_cells = NULL) {
+.counts_as_seqout_matrix <- function(counts, sample = NULL, max_cells = NULL, genes = NULL) {
   .check_counts(counts)
+  .units_as_seqout_matrix(counts, .select_units(counts, sample), max_cells = max_cells, genes = genes)
+}
+
+#' Read the selected units and bind them into one matrix
+#' @noRd
+.units_as_seqout_matrix <- function(counts, units, max_cells = NULL, genes = NULL) {
   accession <- .handle(counts)$accession
-  units <- .select_units(counts, sample)
   if (length(units) == 0) {
     cli::cli_abort(c(
       "{accession} has no selected count-matrix units.",
       i = "Inspect the table from {.fn seqout_counts}."
     ))
   }
-  if (startsWith(accession, "GSE") || length(units) > 1) {
+  if ((startsWith(accession, "GSE") || length(units) > 1) && .effective_progress(counts)) {
     cli::cli_inform(
       "Reading {length(units)} count-matrix unit{?s} for {accession}."
     )
   }
-  mats <- matrices(counts, sample = sample)
+  max_cells <- .check_max_cells(max_cells)
+  # a cap on each unit at read keeps one whole unit in memory, not all
+  mats <- .read_selected(counts, units, genes = genes, stream_cap = max_cells)
   if (length(mats) == 0) {
     cli::cli_abort("{accession}: no selected units could be read.")
   }
@@ -641,13 +1101,13 @@ seqout_sce <- function(x, assay_name = "counts", sample = NULL, max_cells = NULL
 #' `join = "outer"` keeps the union and fills absent features with zero.
 #' A zero there means "not in this matrix", not "measured as zero".
 #'
-#' Dense and sparse inputs may be mixed. Dense outer joins exceeding 5e7
+#' Dense and sparse inputs can be mixed. Dense outer joins over 5e7
 #' elements use sparse storage to bound memory when features barely overlap.
 #'
 #' @param x A list of `seqout_matrix` objects, as [matrices()] returns.
 #' @param labels Column-name prefix per matrix. Defaults to the list names.
 #' @param max_cells Cap on columns kept per matrix, sampled at random. `NULL`
-#'   keeps all; set a seed for reproducibility.
+#'   keeps all. Set a seed for reproducibility.
 #' @param strict Stop rather than warn when the feature sets differ. Ignored
 #'   for `join = "outer"`, which drops nothing.
 #' @param join `"inner"` for the shared features, `"outer"` for the union with
@@ -674,10 +1134,10 @@ bind_counts <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
 }
 
 
-#' Warn, or stop, when an inner join would drop features
+#' Warn, or stop, when an inner join drops features
 #'
 #' Peak-by-cell matrices called per sample rarely share a feature space, and
-#' binding them on the intersection discards the difference in silence.
+#' a bind on the intersection discards the difference in silence.
 #' @noRd
 .check_features <- function(labels, features, shared, strict = FALSE) {
   dropped <- lengths(features) - length(shared)
@@ -723,9 +1183,9 @@ bind_counts <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
   as.numeric(length(genes)) * as.numeric(n_cells) > .dense_element_limit
 }
 
-#' Reindex a matrix onto a feature set, filling absent rows with zero
+#' Reindex a matrix onto a feature set and fill absent rows with zero
 #'
-#' Absent features need new rows; zero fills preserve column sums.
+#' Absent features need new rows. Zero fills preserve column sums.
 #' @noRd
 .align_rows <- function(X, genes, complete, sparse = FALSE) {
   if (isTRUE(complete)) {
@@ -740,6 +1200,15 @@ bind_counts <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
   }
   if (methods::is(X, "sparseMatrix")) {
     map <- match(rownames(X), genes)
+    # rows still in order: reuse @p, no triplet expansion or re-sort
+    if (inherits(X, "CsparseMatrix") && inherits(X, "dMatrix") &&
+      !anyNA(map) && !is.unsorted(map, strictly = TRUE)) {
+      return(Matrix::sparseMatrix(
+        i = map[X@i + 1L], p = X@p, x = X@x,
+        dims = c(length(genes), ncol(X)),
+        dimnames = list(genes, colnames(X)), index1 = TRUE, repr = "C"
+      ))
+    }
     tr <- methods::as(X, "TsparseMatrix")
     keep <- !is.na(map[tr@i + 1L])
     return(Matrix::sparseMatrix(
@@ -758,10 +1227,19 @@ bind_counts <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
   out
 }
 
+#' Bind matrices into one `seqout_matrix`
+#'
+#' `label` names the `obs` column that says which matrix a cell came from.
+#' `"sample"` holds the sample accession of a matrix that has one and its
+#' label otherwise. Any other column holds the labels as given.
 #' @noRd
 .bind_units <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
-                        join = c("inner", "outer"), keep_names = FALSE) {
+                        join = c("inner", "outer"), keep_names = FALSE,
+                        label = "sample") {
   join <- match.arg(join)
+  if (!rlang::is_string(label) || !nzchar(label)) {
+    cli::cli_abort("{.arg label} must be one column name.")
+  }
   if (!is.list(x) || length(x) == 0) {
     cli::cli_abort("{.arg x} must be a non-empty list of {.cls seqout_matrix} objects.")
   }
@@ -775,9 +1253,9 @@ bind_counts <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
       i = 'Pass {.code join = "outer"} to keep the union instead.'
     ))
   }
-  labels <- .bind_labels(x, labels)
+  given <- .bind_labels(x, labels)
   # the sample accession is the prefix that lets modalities line up by cell
-  labels <- vapply(seq_along(x), function(i) .unit_sample_label(x[[i]], labels[i]), character(1))
+  labels <- vapply(seq_along(x), function(i) .unit_sample_label(x[[i]], given[i]), character(1))
   if (join == "inner") {
     .check_features(labels, features, genes, strict = strict)
   }
@@ -796,14 +1274,16 @@ bind_counts <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
   }
   obs_cols <- unique(unlist(lapply(x, function(m) names(m$obs)), use.names = FALSE))
   sample_labels <- labels
-  # a deposited obs often names a column "sample" itself; keep the author's
-  kept <- if ("sample" %in% obs_cols) make.unique(c(obs_cols, "sample_orig"))[length(obs_cols) + 1L] else NULL
+  # only the sample column is about a matrix's own accession
+  keys <- if (identical(label, "sample")) sample_labels else given
+  # a deposited obs often names a column "sample" itself. Keep the author's
+  kept <- if (label %in% obs_cols) make.unique(c(obs_cols, paste0(label, "_orig")))[length(obs_cols) + 1L] else NULL
   if (!is.null(kept)) {
-    cli::cli_warn("A unit names an {.field obs} column {.field sample}; it is kept as {.field {kept}}.")
-    obs_cols[obs_cols == "sample"] <- kept
+    cli::cli_warn("A unit names an {.field obs} column {.field {label}}; it is kept as {.field {kept}}.")
+    obs_cols[obs_cols == label] <- kept
   }
 
-  parts <- Map(function(m, label, sample_label, whole) {
+  parts <- Map(function(m, prefix, key, whole) {
     X <- m$X
     i <- if (!is.null(max_cells) && ncol(X) > max_cells) {
       sort(sample.int(ncol(X), max_cells))
@@ -816,8 +1296,8 @@ bind_counts <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
     }
     obs <- .unit_obs(m, ncol(X), cell_names)
     obs <- obs[i, , drop = FALSE]
-    if (!is.null(kept) && "sample" %in% names(obs)) {
-      names(obs)[names(obs) == "sample"] <- kept
+    if (!is.null(kept) && label %in% names(obs)) {
+      names(obs)[names(obs) == label] <- kept
     }
     for (nm in setdiff(obs_cols, names(obs))) {
       obs[[nm]] <- NA
@@ -825,20 +1305,20 @@ bind_counts <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
     if (length(obs_cols) > 0) {
       obs <- obs[obs_cols]
     }
-    obs[["sample"]] <- sample_label
+    obs[[label]] <- key
 
-    # subsetting an unsubsampled matrix would copy it for nothing
+    # a subset of an unsubsampled matrix copies it for nothing
     if (length(i) < ncol(X)) {
       X <- X[, i, drop = FALSE]
     }
     X <- .align_rows(X, genes, complete = whole, sparse = as_sparse)
     named <- cell_names[i]
     # a unit already named by its GSM is not prefixed again
-    new_names <- if (keep_names) named else ifelse(named == label, named, paste0(label, "_", named))
+    new_names <- if (keep_names) named else ifelse(named == prefix, named, paste0(prefix, "_", named))
     colnames(X) <- new_names
     rownames(obs) <- new_names
     list(X = X, obs = obs)
-  }, x, labels, sample_labels, complete)
+  }, x, labels, keys, complete)
 
   X <- do.call(cbind, lapply(parts, function(p) p$X))
   obs <- do.call(rbind, unname(lapply(parts, function(p) p$obs)))
@@ -856,6 +1336,21 @@ bind_counts <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
     rownames(obs) <- fixed
   }
 
+  merged_spatial <- list()
+  merged_images <- list()
+  for (i in seq_along(x)) {
+    sd <- x[[i]]$spatial_dirs
+    if (is.list(sd) && length(sd) > 0L) {
+      names(sd) <- rep(sample_labels[i], length(sd))
+      merged_spatial <- c(merged_spatial, sd)
+    }
+    si <- x[[i]]$spatial_images
+    if (is.list(si) && length(si) > 0L) {
+      names(si) <- rep(sample_labels[i], length(si))
+      merged_images <- c(merged_images, si)
+    }
+  }
+
   structure(
     list(
       X = X, obs = obs, var = .bind_var(x, genes),
@@ -866,7 +1361,9 @@ bind_counts <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
       accession = paste(unique(sample_labels), collapse = ", "),
       source = paste(unique(vapply(x, function(m) m$source %||% "", character(1))),
         collapse = ", "
-      )
+      ),
+      spatial_dirs = if (length(merged_spatial) > 0L) merged_spatial,
+      spatial_images = if (length(merged_images) > 0L) merged_images
     ),
     class = "seqout_matrix"
   )
@@ -968,6 +1465,8 @@ bind_counts <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
 #' @param counts A `seqout_counts` tibble from [seqout_counts()].
 #' @param sample Unit labels or sample accessions to read. `NULL` reads every
 #'   preferred unit.
+#' @param progress Show download progress. `NULL` inherits from `counts`.
+#' @inheritParams seqout_matrix
 #'
 #' @return A named list of `seqout_matrix` objects, keyed by unit label.
 #'
@@ -979,29 +1478,40 @@ bind_counts <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
 #' mats <- Matrices(counts, sample = c("GSM3998167", "GSM3998168"))
 #' names(mats)
 #' }
-matrices <- function(counts, sample = NULL) {
+matrices <- function(counts, sample = NULL, progress = NULL, genes = NULL) {
   .check_counts(counts)
-  units <- .select_units(counts, sample)
+  counts <- .with_progress(counts, progress)
+  .read_selected(counts, .select_units(counts, sample), genes = genes)
+}
+
+#' Download the units in one batch, then read them
+#' @noRd
+.read_selected <- function(counts, units, genes = NULL, stream_cap = NULL) {
   .prefetch_units(counts, units)
-  .read_units(counts, units)
+  .read_units(counts, units, genes = genes, stream_cap = stream_cap)
 }
 
 #' Download every file the units need, in one batch
 #' @noRd
 .prefetch_units <- function(counts, units) {
-  urls <- unique(unlist(lapply(units, .unit_urls), use.names = FALSE))
+  urls <- unique(unlist(
+    lapply(units, function(u) c(.unit_urls(u), .unit_spatial_urls(u))),
+    use.names = FALSE
+  ))
   if (length(urls) > 0) {
-    .download_files(urls, .handle(counts)$cache_dir)
+    .counts_download(counts, urls)
   }
   invisible(urls)
 }
 
-#' Read units into a named list, skipping the ones that will not parse
+#' Read units into a named list and skip the ones that do not parse
 #' @noRd
-.read_units <- function(counts, units, key = function(u) u$label) {
+.read_units <- function(counts, units, key = function(u) u$label, genes = NULL,
+                        stream_cap = NULL) {
   out <- list()
   for (u in units) {
-    m <- tryCatch(.read_unit(counts, u), error = function(e) {
+    # subset here, so that no more than one whole unit is in memory
+    m <- tryCatch(.keep_genes(.read_unit(counts, u, stream_cap), genes), error = function(e) {
       cli::cli_warn("Could not read {u$label}: {conditionMessage(e)}")
       NULL
     })
@@ -1036,7 +1546,7 @@ matrices <- function(counts, sample = NULL) {
     if (length(preferred_units) != 1) {
       cli::cli_abort(c(
         "{accession} has {length(preferred_units)} units.",
-        "i" = "Pass {.arg sample}, or use {.fn matrices}. Inspect the table from {.fn seqout_counts}."
+        "i" = "Pass {.arg sample} (or {.code sample = \"first\"}), or use {.fn matrices}. Inspect the table from {.fn seqout_counts}."
       ))
     }
     return(preferred_units[[1]])
@@ -1049,10 +1559,16 @@ matrices <- function(counts, sample = NULL) {
   }
   samples <- toupper(vapply(all_units, function(u) u$sample %||% "", character(1)))
   hit <- which(samples == want & preferred)
-  if (length(hit) == 0) {
-    cli::cli_abort("No unit for {.val {sample}}; inspect the table from {.fn seqout_counts}.")
+  if (length(hit) > 0) {
+    return(all_units[[hit[1]]])
   }
-  all_units[[hit[1]]]
+  if (identical(want, "FIRST")) {
+    preferred_units <- all_units[preferred]
+    if (length(preferred_units) > 0) {
+      return(preferred_units[[1]])
+    }
+  }
+  cli::cli_abort("No unit for {.val {sample}}; inspect the table from {.fn seqout_counts}.")
 }
 
 #' @noRd
@@ -1078,33 +1594,48 @@ matrices <- function(counts, sample = NULL) {
   dest <- paste0(tar_path, ".extracted")
 
   if (!dir.exists(dest)) {
-    members <- utils::untar(tar_path, list = TRUE)
-    members <- members[file_role(members) != "skip"]
+    is_zip <- .is_zip(tar_path)
+    members <- if (is_zip) utils::unzip(tar_path, list = TRUE)$Name else utils::untar(tar_path, list = TRUE)
+    members <- members[.wanted_member(members) | .is_zip(members)]
     if (length(members) == 0) {
       cli::cli_abort("{basename(tar_path)}: no readable matrix inside.")
     }
-    # extract to scratch and rename; partial dest must fail cache trust
+    # extract to scratch and rename. Partial dest must fail cache trust
     tmp <- tempfile("untar", tmpdir = .handle(counts)$cache_dir)
-    utils::untar(tar_path, files = members, exdir = tmp)
+    extract <- if (is_zip) utils::unzip else utils::untar
+    extract(tar_path, files = members, exdir = tmp)
+    zips <- list.files(tmp, "\\.zip$", recursive = TRUE, full.names = TRUE, ignore.case = TRUE)
+    for (z in zips) {
+      .unzip_members(z, tools::file_path_sans_ext(z))
+      unlink(z)
+    }
+    if (length(list.files(tmp, recursive = TRUE)) == 0) {
+      # an empty directory would pass for the cache of the archive
+      unlink(tmp, recursive = TRUE)
+      cli::cli_abort("{basename(tar_path)}: no readable matrix inside.")
+    }
     file.rename(tmp, dest)
   }
 
   paths <- list.files(dest, recursive = TRUE, full.names = TRUE)
   roles <- file_role(paths)
-  keep <- which(roles != "skip")
-  if (length(keep) == 0) {
+  if (all(roles == "skip")) {
     cli::cli_abort("{basename(tar_path)}: no readable matrix inside.")
   }
+  # spatial members stay skip-role files: they join the unit, they make none
+  keep <- which(roles != "skip" | .is_spatial_asset(paths))
 
   rows <- lapply(keep, function(i) {
-    name <- basename(paths[i])
-    gsm <- regmatches(name, regexpr("GSM[0-9]+", name))
+    # the CellRanger directory keeps two samples' matrix.mtx apart
+    member <- substring(paths[i], nchar(dest) + 2L)
+    # a zip member has its GSM in the directory of the zip
+    gsm <- c(.gsm_in(basename(member)), .gsm_in(member), NA_character_)[1]
     list(
       url = paths[i], role = roles[i],
-      sample = if (length(gsm)) gsm else NA_character_,
+      sample = gsm,
       platform = NA_character_,
-      member = substring(paths[i], nchar(dest) + 2L),
-      name = name
+      member = member,
+      name = member
     )
   })
 
@@ -1123,12 +1654,49 @@ matrices <- function(counts, sample = NULL) {
        ({units[[1]]$label}). Extracted to {.path {dest}}."
     )
   }
-  units[[1]]
+  picked <- units[[1]]
+  # members rarely repeat the GSM, and series-level annotation sits outside
+  if (is.null(picked$sample) || is.na(picked$sample)) picked$sample <- unit$sample %||% NA_character_
+  if (is.null(picked$platform) || is.na(picked$platform)) picked$platform <- unit$platform %||% NA_character_
+  if (length(unit$metadata_files) > 0) {
+    seen <- vapply(picked$metadata_files, function(f) f$url, character(1))
+    extra <- Filter(function(f) !(f$url %in% seen), unit$metadata_files)
+    picked$metadata_files <- c(picked$metadata_files, extra)
+  }
+  # every asset in the archive belongs to the unit read from it
+  picked$spatial_files <- .spatial_for(
+    picked, c(unit$spatial_files, Filter(function(f) f$role == "skip", rows))
+  )
+  picked
+}
+
+#' @noRd
+.is_zip <- function(x) grepl("\\.zip$", x, ignore.case = TRUE)
+
+#' The GSM in a name, or nothing
+#' @noRd
+.gsm_in <- function(x) regmatches(x, regexpr("GSM[0-9]+", x))
+
+#' Whether an archive member is a matrix file or a spatial asset
+#' @noRd
+.wanted_member <- function(x) {
+  file_role(x) != "skip" | .is_spatial_asset(x)
+}
+
+#' Extract the matrix files and spatial assets of a zip into a directory
+#' @noRd
+.unzip_members <- function(path, out) {
+  names <- tryCatch(utils::unzip(path, list = TRUE)$Name, error = function(e) character())
+  names <- names[!grepl("/$", names)]
+  names <- names[.wanted_member(names)]
+  if (length(names) > 0) {
+    utils::unzip(path, files = names, exdir = out)
+  }
 }
 
 #' Whether a unit URL is a local path
 #'
-#' Extracted tar members use local paths, so fetching must skip them.
+#' Extracted tar members use local paths, so the fetch must skip them.
 #' @noRd
 .is_local_path <- function(x) {
   !grepl("^[A-Za-z][A-Za-z0-9+.-]*://", x)
@@ -1136,13 +1704,84 @@ matrices <- function(counts, sample = NULL) {
 
 #' @noRd
 .unit_paths <- function(counts, urls) {
+  if (length(urls) == 0L) {
+    return(character(0))
+  }
   ifelse(.is_local_path(urls), urls, file.path(.handle(counts)$cache_dir, basename(urls)))
 }
 
+#' Take the files of a GEA experiment out of its archives
+#'
+#' GEA lists each file under its own URL, but serves only
+#' `<accession>.processed.zip` and `<accession>.raw.zip`. The per-file URLs
+#' answer 404. The wanted members are unzipped into the cache, where the
+#' download that follows finds them.
 #' @noRd
-.fetch_unit <- function(counts, unit) {
-  urls <- .unit_urls(unit)
-  .download_files(urls[!.is_local_path(urls)], .handle(counts)$cache_dir)
+.fetch_gea_members <- function(counts, urls) {
+  h <- .handle(counts)
+  if (!startsWith(h$accession, "E-GEAD-") || length(urls) == 0L) {
+    return(invisible())
+  }
+  want <- urls[!file.exists(.dest_paths(urls, h$cache_dir)) & !grepl("\\.zip$", urls)]
+  for (kind in c("processed", "raw")) {
+    if (length(want) == 0L) {
+      break
+    }
+    zip_url <- paste0(dirname(want[1]), "/", h$accession, ".", kind, ".zip")
+    # an experiment can have only one of the two archives
+    zip <- tryCatch(
+      .download_files(zip_url, h$cache_dir, quiet = !.effective_progress(counts)),
+      error = function(e) NULL
+    )
+    if (is.null(zip)) {
+      next
+    }
+    members <- tryCatch(utils::unzip(zip, list = TRUE)$Name, error = function(e) {
+      # a truncated archive fails every later call
+      unlink(zip)
+      cli::cli_abort("{.file {basename(zip)}} is not a complete zip archive; it was removed, try again.")
+    })
+    # files = character(0) extracts the whole archive
+    members <- members[basename(members) %in% basename(want)]
+    if (length(members) == 0L) {
+      next
+    }
+    # unzip to scratch and rename. An interrupted copy must not pass for the file
+    tmp <- tempfile("unzip", tmpdir = h$cache_dir)
+    utils::unzip(zip, files = members, exdir = tmp, junkpaths = TRUE)
+    got <- list.files(tmp)
+    file.rename(file.path(tmp, got), file.path(h$cache_dir, got))
+    unlink(tmp, recursive = TRUE)
+    want <- want[!basename(want) %in% got]
+  }
+  if (length(want) > 0L) {
+    cli::cli_abort(
+      "{.val {basename(want)}} {?is/are} in neither the processed nor the raw archive of {h$accession}."
+    )
+  }
+  invisible()
+}
+
+#' The one download of the counts pipeline, so no caller forgets the GEA step
+#' @noRd
+.counts_download <- function(counts, urls, names = NULL) {
+  remote <- !.is_local_path(urls)
+  urls <- urls[remote]
+  if (!is.null(names)) names <- names[remote]
+  if (length(urls) == 0L) {
+    return(character(0))
+  }
+  .fetch_gea_members(counts, urls)
+  .download_files(
+    urls, .handle(counts)$cache_dir,
+    names = names, quiet = !.effective_progress(counts)
+  )
+}
+
+#' @noRd
+.fetch_unit <- function(counts, unit, extra_urls = character(0)) {
+  urls <- unique(c(.unit_urls(unit), extra_urls))
+  .counts_download(counts, urls[!.is_local_path(urls)])
 }
 
 #' Unwrap a tar file of a single file
@@ -1154,7 +1793,7 @@ matrices <- function(counts, sample = NULL) {
   }
   dest <- paste0(path, ".unwrapped")
   if (!dir.exists(dest)) {
-    # extract to scratch and rename; partial dest must fail cache trust
+    # extract to scratch and rename. Partial dest must fail cache trust
     tmp <- tempfile("untar", tmpdir = dirname(path))
     ok <- tryCatch(utils::untar(path, exdir = tmp), error = function(e) 1L)
     if (!identical(as.integer(ok), 0L)) {
@@ -1169,12 +1808,13 @@ matrices <- function(counts, sample = NULL) {
 }
 
 #' @noRd
-.read_unit <- function(counts, unit) {
+.read_unit <- function(counts, unit, stream_cap = NULL) {
   if (identical(unit$fmt, "tar")) {
-    return(.read_unit(counts, .expand_tar(counts, unit)))
+    return(.read_unit(counts, .expand_tar(counts, unit), stream_cap))
   }
-  .fetch_unit(counts, unit)
   h <- .handle(counts)
+  spatial_paths <- .unit_paths(counts, .unit_spatial_urls(unit))
+  .fetch_unit(counts, unit, extra_urls = .unit_spatial_urls(unit))
   file_roles <- vapply(unit$files, function(f) f$role, character(1))
   file_urls <- vapply(unit$files, function(f) f$url, character(1))
   file_names <- vapply(unit$files, function(f) f$name, character(1))
@@ -1182,8 +1822,18 @@ matrices <- function(counts, sample = NULL) {
   by_role <- as.list(.unit_paths(counts, file_urls[first_role]))
   names(by_role) <- file_roles[first_role]
   by_role <- lapply(by_role, .unwrap_single_tar)
+  if (identical(unit$fmt, "10x_mtx") && length(file_roles) > length(by_role)) {
+    picked <- .pick_by_length(
+      by_role[["mtx"]],
+      .unit_paths(counts, file_urls[file_roles == "barcodes"]),
+      .unit_paths(counts, file_urls[file_roles == "features"])
+    )
+    by_role[c("barcodes", "features")] <- picked
+  }
 
-  parsed <- switch(unit$fmt,
+  # grouped on its name beside cell and gene files, yet a dense table
+  dense <- identical(unit$fmt, "10x_mtx") && !.is_matrix_market(by_role[["mtx"]])
+  parsed <- switch(if (dense) "table" else unit$fmt,
     "10x_mtx" = .read_10x_mtx(
       by_role[["mtx"]], by_role[["barcodes"]], by_role[["features"]],
       feature_type = h$feature_type
@@ -1193,9 +1843,12 @@ matrices <- function(counts, sample = NULL) {
       feature_type = h$feature_type, label = unit$label
     ),
     "h5ad" = .read_h5ad(by_role[["h5ad"]], label = unit$label),
+    "h5mu" = .read_h5mu(by_role[["h5mu"]], assay = h$assay, label = unit$label),
+    "loom" = .read_loom(by_role[["loom"]], label = unit$label),
     "rds" = .read_rds(by_role[["rds"]], assay = h$assay),
-    "table" = .read_table(by_role[["table"]]),
+    "table" = .read_table(by_role[["table"]] %||% by_role[["mtx"]]),
     "rcc" = .read_rcc(by_role[["rcc"]], label = unit$label),
+    "dcc" = .read_dcc(by_role[["dcc"]], label = unit$label),
     cli::cli_abort("{unit$label}: no reader for format {.val {unit$fmt}}.")
   )
 
@@ -1210,14 +1863,45 @@ matrices <- function(counts, sample = NULL) {
     .infer_kind(rownames(parsed$obs), n_samples)
   }
 
-  X <- .transpose(parsed$X)
+  .finish_unit(
+    counts, unit, parsed, decided,
+    source = paste(file_names, collapse = ", "),
+    spatial_files = spatial_paths[file.exists(spatial_paths)],
+    stream_cap = stream_cap
+  )
+}
+
+#' Everything a parsed matrix gains from its unit: names, annotation, kind
+#'
+#' The one-matrix read and each modality of an .h5mu both end here, so the two
+#' cannot drift. A modality passes no spatial files and no cap.
+#' @noRd
+.finish_unit <- function(counts, unit, parsed, decided, source,
+                         spatial_files = character(0), stream_cap = NULL) {
+  h <- .handle(counts)
+  # a reader that found the file features by observations says so
+  X <- if (isTRUE(parsed$genes_by_cells)) parsed$X else .transpose(parsed$X)
   dimnames(X) <- list(rownames(parsed$var), rownames(parsed$obs))
   obs <- parsed$obs
+  if (length(unit$metadata_files) > 0) {
+    obs <- .attach_unit_metadata(obs, counts, unit)
+  }
+  obs <- .attach_spatial_metadata(obs, unit, spatial_files)
+  spatial_dir <- .stage_spatial_dir(counts, unit, spatial_files)
+  # each cell's library in a pooled matrix, read below like any column
+  tags <- if (!"library" %in% names(obs)) .library_tags(rownames(obs))
+  if (!is.null(tags)) obs[["library"]] <- tags
   # one-column bulk unit: name it the GSM, keep the submitter name as label
   if (ncol(X) == 1L && grepl("^GSM[0-9]+$", unit$sample %||% "")) {
     if (!"label" %in% names(obs)) obs[["label"]] <- colnames(X)
     colnames(X) <- rownames(obs) <- unit$sample
   }
+  if (!is.null(stream_cap) && ncol(X) > stream_cap) {
+    keep_idx <- sort(sample.int(ncol(X), stream_cap))
+    X <- X[, keep_idx, drop = FALSE]
+    obs <- obs[keep_idx, , drop = FALSE]
+  }
+  slice_key <- unit$sample %||% unit$label
 
   structure(
     list(
@@ -1225,7 +1909,9 @@ matrices <- function(counts, sample = NULL) {
       kind = decided$kind, evidence = decided$evidence,
       fmt = unit$fmt, accession = unit$sample %||% h$accession,
       sample = unit$sample %||% NA_character_, unit = unit$label,
-      source = paste(file_names, collapse = ", ")
+      source = source,
+      spatial_dirs = if (!is.null(spatial_dir)) stats::setNames(list(spatial_dir), slice_key),
+      spatial_images = parsed$spatial_images
     ),
     class = "seqout_matrix"
   )
@@ -1247,14 +1933,14 @@ print.seqout_matrix <- function(x, ...) {
 #' The modality a unit carries, from its file names
 #' @noRd
 .unit_modality <- function(u) {
-  names <- vapply(u$files, function(f) f$name, character(1))
-  found <- stats::na.omit(.modality_in_vec(names))
+  found <- stats::na.omit(.modality_in_vec(.own_names(u)))
   if (length(found) == 0) NA_character_ else found[[1]]
 }
 
 #' Group selected units by modality, keyed by sample
 #'
-#' Only samples carrying more than one modality can make a multimodal object.
+#' Only samples with more than one modality can make a multimodal object.
+#' `sample` holds labels or accessions. The caller resolved `"first"`.
 #' @noRd
 .modal_groups <- function(counts, sample = NULL) {
   units <- .counts_units(counts, preferred_only = FALSE)
@@ -1279,7 +1965,7 @@ print.seqout_matrix <- function(x, ...) {
   if (!any(vapply(per_sample, function(m) length(unique(m)) > 1L, logical(1)))) {
     return(NULL)
   }
-  # a sample missing a modality the others have would misalign the assays
+  # a sample without a modality that the others have misaligns the assays
   shared <- Reduce(intersect, lapply(per_sample, unique))
   if (length(shared) < 2L) {
     return(NULL)
@@ -1290,8 +1976,8 @@ print.seqout_matrix <- function(x, ...) {
 
 #' Keep the best-ranked unit for each sample within a modality
 #'
-#' Units of the same modality share a sample key; extra formats or raw
-#' copies would overwrite the preferred unit.
+#' Units of the same modality share a sample key. Extra formats or raw
+#' copies overwrite the preferred unit.
 #' @noRd
 .one_unit_per_sample <- function(units, assay) {
   keys <- vapply(units, function(u) u$sample %||% NA_character_, character(1))
@@ -1311,27 +1997,43 @@ print.seqout_matrix <- function(x, ...) {
 #' Binding uses the sample accession as the cell-name prefix, so the same cell
 #' carries the same name in every modality.
 #' @noRd
-.read_modalities <- function(counts, groups, max_cells = NULL) {
-  read_group <- function(units) {
-    mats <- .read_units(counts, units, key = function(u) u$sample %||% u$label)
+.read_modalities <- function(counts, groups, max_cells = NULL, genes = NULL) {
+  read_group <- function(units, mod_name) {
+    keep_g <- if (identical(mod_name, "rna")) genes else NULL
+    mats <- .read_units(counts, units, key = function(u) u$sample %||% u$label, genes = keep_g)
     if (length(mats) == 0) NULL else .bind_units(mats, labels = names(mats))
   }
   .prefetch_units(counts, unlist(groups, recursive = FALSE))
-  out <- Filter(Negate(is.null), lapply(groups, read_group))
+  out <- Filter(Negate(is.null), stats::setNames(
+    Map(read_group, groups, names(groups)),
+    names(groups)
+  ))
   if (length(out) < 2L) {
     return(NULL)
   }
-  cells <- Reduce(intersect, lapply(out, function(m) colnames(m$X)))
-  if (length(cells) == 0) {
+  shared <- .on_shared_cells(out, max_cells)
+  if (is.null(shared)) {
     cli::cli_warn(
       "The {length(out)} modalities share no cell names, so they stay separate."
     )
+  }
+  shared
+}
+
+#' Cut every modality to the cells they all have, at most `max_cells` of them
+#'
+#' @return `NULL` when no cell is in every modality.
+#' @noRd
+.on_shared_cells <- function(mods, max_cells = NULL) {
+  max_cells <- .check_max_cells(max_cells)
+  cells <- Reduce(intersect, lapply(mods, function(m) colnames(m$X)))
+  if (length(cells) == 0L) {
     return(NULL)
   }
   if (!is.null(max_cells) && length(cells) > max_cells) {
     cells <- cells[sort(sample.int(length(cells), max_cells))]
   }
-  lapply(out, function(m) {
+  lapply(mods, function(m) {
     m$X <- m$X[, cells, drop = FALSE]
     m$obs <- m$obs[cells, , drop = FALSE]
     m
@@ -1360,14 +2062,14 @@ print.seqout_matrix <- function(x, ...) {
   sce
 }
 
-#' Count features that are NA in every cell, without densifying
+#' Count features that are NA in every cell, with no dense copy
 #'
 #' A sparse matrix stores NA explicitly, so a row is wholly NA only when it
 #' holds one NA per column.
 #' @noRd
 .all_na_rows <- function(X) {
   if (!methods::is(X, "sparseMatrix")) {
-    # anyNA scans without allocating; the common case leaves here
+    # anyNA scans and allocates nothing. The common case leaves here
     if (!anyNA(X)) {
       return(0L)
     }
@@ -1395,7 +2097,7 @@ print.seqout_matrix <- function(x, ...) {
   }
   rows <- as.data.frame(rows)
   if (!any(m$obs$sample %in% rows$accession)) {
-    mapped <- .columns_to_gsm(m, rows)
+    mapped <- .cells_to_gsm(m, rows) %||% .columns_to_gsm(m, rows)
     if (is.null(mapped)) {
       return(m)
     }
@@ -1405,16 +2107,47 @@ print.seqout_matrix <- function(x, ...) {
   i <- match(m$obs$sample, rows$accession)
   for (nm in add) {
     value <- rows[[nm]][i]
-    # a list column would not survive into meta.data
+    # a list column does not survive into meta.data
     if (!is.list(value)) m$obs[[nm]] <- value
   }
   m
 }
 
+#' Name each cell's GSM from a deposited per-cell sample column
+#'
+#' A series-level matrix pools every sample. The submitter's annotation says
+#' which cell came from which, in the words of a sample's title.
+#' @noRd
+.cells_to_gsm <- function(m, rows) {
+  columns <- list()
+  for (nm in setdiff(names(m$obs), "sample")) {
+    v <- m$obs[[nm]]
+    if (!(is.character(v) || is.factor(v))) next
+    v <- as.character(v)
+    values <- unique(v[!is.na(v)])
+    # one value per cell is a cell name, which .columns_to_gsm handles (unless 1 cell)
+    if (length(values) > 0L &&
+      (length(values) < length(v) || (length(v) == 1L && !identical(values, colnames(m$X))))) {
+      columns[[nm]] <- list(v = v, values = values)
+    }
+  }
+  # titles first: sorted populations make "T cell" a characteristic too
+  for (field in .gsm_fields(rows)) {
+    for (col in columns) {
+      gsm <- .match_gsm(col$values, rows, fields = field)
+      if (!is.null(gsm)) {
+        m$obs[["sample"]] <- gsm[match(col$v, col$values)]
+        return(m)
+      }
+    }
+  }
+  NULL
+}
+
 #' Name series-level columns after their GSMs
 #'
-#' Submitter ids sit in a sample's title, description or a characteristic;
-#' only a one-to-one match maps, otherwise the join is skipped with a warning.
+#' Submitter ids sit in a sample's title, description or a characteristic.
+#' Only a one-to-one match maps, otherwise the join is skipped with a warning.
 #' @noRd
 .columns_to_gsm <- function(m, rows) {
   gsm <- .match_gsm(colnames(m$X), rows)
@@ -1435,7 +2168,7 @@ print.seqout_matrix <- function(x, ...) {
 }
 
 #' @noRd
-.match_gsm <- function(cols, rows) {
+.match_gsm <- function(cols, rows, fields = .gsm_fields(rows)) {
   if (length(cols) > nrow(rows)) {
     return(NULL)
   }
@@ -1446,22 +2179,34 @@ print.seqout_matrix <- function(x, ...) {
     v[digits] <- sub("^0+(?=.)", "", v[digits], perl = TRUE)
     v
   }
-  text <- names(rows)[vapply(rows, is.character, logical(1))]
-  fields <- union(intersect(c("title", "description"), text), setdiff(text, "accession"))
   want <- key(cols)
   for (f in fields) {
-    have <- key(rows[[f]])
-    i <- match(want, have)
-    if (!anyNA(i) && !anyDuplicated(i) && all(table(have)[want] == 1L)) {
-      return(rows$accession[i])
+    forms <- list(rows[[f]])
+    # a title can end in the submitter's own id in brackets (GSE178341)
+    if (f == "title") {
+      tail <- regmatches(rows[[f]], regexec("\\[([^]]+)\\]\\s*$", rows[[f]]))
+      forms <- c(forms, list(vapply(tail, function(m) m[2], character(1))))
+    }
+    for (have in lapply(forms, key)) {
+      i <- match(want, have)
+      if (!anyNA(i) && !anyDuplicated(i) && all(table(have)[want] == 1L)) {
+        return(rows$accession[i])
+      }
     }
   }
   NULL
 }
 
-#' The study's sample table, reusing the counts handle's cache
+#' Sample text a submitter id can sit in, in the order to try it
+#' @noRd
+.gsm_fields <- function(rows) {
+  text <- names(rows)[vapply(rows, is.character, logical(1))]
+  union(intersect(c("title", "description"), text), setdiff(text, "accession"))
+}
+
+#' The study's sample table, from the counts handle's cache
 #'
-#' `.counts_files()` fetches this table for a GSE; reuse avoids another request.
+#' `.counts_files()` fetches this table for a GSE. Reuse avoids another request.
 #' @noRd
 .sample_rows <- function(counts) {
   h <- .handle(counts)
@@ -1476,12 +2221,12 @@ print.seqout_matrix <- function(x, ...) {
 
 #' The counts handle behind whatever the caller passed
 #' @noRd
-.counts_of <- function(x, assay = "rna") {
+.counts_of <- function(x, assay = "rna", con = .con()) {
   if (inherits(x, "seqout_counts")) {
     return(x)
   }
-  if (rlang::is_string(x) && grepl("^GS[EM][0-9]+$", toupper(trimws(x)))) {
-    return(tryCatch(seqout_counts(toupper(trimws(x)), assay = assay),
+  if (rlang::is_string(x) && .in_archive(x, .geo_archives)) {
+    return(tryCatch(seqout_counts(toupper(trimws(x)), assay = assay, con = con),
       error = function(e) NULL
     ))
   }
@@ -1525,8 +2270,9 @@ print.seqout_matrix <- function(x, ...) {
 #'
 #' Files download only when `download = TRUE`.
 #'
-#' GEO rarely holds the `.tbi` index Signac wants. Build one after downloading
-#' with `Rsamtools::indexTabix(path, format = "bed")`.
+#' GEO rarely holds the `.tbi` index Signac wants. A deposited one is
+#' downloaded beside its file. Otherwise build one after the download with
+#' `Rsamtools::indexTabix(path, format = "bed")`.
 #'
 #' That works on a CellRanger fragments file, which is bgzipped and sorted by
 #' coordinate. Some deposits are neither: GSE184462 ships plain-gzipped files
@@ -1539,6 +2285,7 @@ print.seqout_matrix <- function(x, ...) {
 #'   in the study.
 #' @param download Fetch the files and report where they landed. `FALSE`, the
 #'   default, only lists them.
+#' @param progress Show download progress. `NULL` inherits from `counts`.
 #'
 #' @return A tibble of `sample`, `file`, `url`, `indexed` and `path`. `path` is
 #'   `NA` until the file is downloaded.
@@ -1558,22 +2305,13 @@ print.seqout_matrix <- function(x, ...) {
 #' frags <- SeqoutFragments(counts, sample = "GSM5065524", download = TRUE)
 #' Rsamtools::indexTabix(frags$path[1], format = "bed")
 #' }
-seqout_fragments <- function(counts, sample = NULL, download = FALSE) {
+seqout_fragments <- function(counts, sample = NULL, download = FALSE,
+                             progress = NULL) {
   .check_counts(counts)
-  h <- .handle(counts)
-  accession <- h$accession
-  rows <- .counts_files(counts)
-  keep <- .is_fragments(rows$name)
-  if (!is.null(sample)) {
-    keep <- keep & rows$sample %in% toupper(trimws(as.character(sample)))
-  }
-  out <- tibble::tibble(
-    sample = rows$sample[keep], file = rows$name[keep], url = rows$url[keep],
-    indexed = paste0(rows$url[keep], ".tbi") %in% rows$url,
-    path = NA_character_
-  )
-  out <- out[order(out$sample, out$file), , drop = FALSE]
+  counts <- .with_progress(counts, progress)
+  out <- .find_fragments(counts, sample = sample, fallback_series = FALSE)
   if (nrow(out) == 0) {
+    accession <- .handle(counts)$accession
     cli::cli_warn(c(
       "{accession} lists no fragments file.",
       i = "Only ATAC and multiome studies ship one."
@@ -1581,11 +2319,9 @@ seqout_fragments <- function(counts, sample = NULL, download = FALSE) {
     return(out)
   }
   if (isTRUE(download)) {
-    .download_files(out$url, h$cache_dir)
-    # .dest_paths holds downloaded names in request order.
-    out$path <- .dest_paths(out$url, h$cache_dir)
+    out <- .download_fragments_tibble(counts, out)
   }
-  if (!any(out$indexed)) {
+  if (!any(out$indexed) && .effective_progress(counts)) {
     cli::cli_inform(
       "No {.file .tbi} index is deposited; build one with {.fn Rsamtools::indexTabix}."
     )
@@ -1593,29 +2329,244 @@ seqout_fragments <- function(counts, sample = NULL, download = FALSE) {
   out
 }
 
-
-#' A named list of matrices, one per assay, for both converters
-#'
-#' Resolving the counts handle once avoids repeated manifest reads.
 #' @noRd
-.converter_input <- function(x, sample, max_cells, multimodal, sample_metadata) {
-  counts <- .counts_of(x, assay = if (isTRUE(multimodal)) NULL else "rna")
-  mods <- .maybe_modalities(counts, sample, max_cells, multimodal)
+.find_fragments <- function(counts, sample = NULL, fallback_series = FALSE) {
+  h <- .handle(counts)
+  rows <- .counts_files(counts)
+  all_frags <- rows[.is_fragments(rows$name), , drop = FALSE]
+  if (nrow(all_frags) == 0L) {
+    return(tibble::tibble(
+      sample = character(), file = character(), url = character(),
+      indexed = logical(), path = character()
+    ))
+  }
+  hits <- if (is.null(sample)) {
+    all_frags
+  } else {
+    want <- toupper(trimws(as.character(sample)))
+    sub <- all_frags[!is.na(all_frags$sample) & toupper(all_frags$sample) %in% want, , drop = FALSE]
+    if (nrow(sub) == 0L && isTRUE(fallback_series)) {
+      all_frags[is.na(all_frags$sample), , drop = FALSE]
+    } else {
+      sub
+    }
+  }
+  if (nrow(hits) == 0L) {
+    return(tibble::tibble(
+      sample = character(), file = character(), url = character(),
+      indexed = logical(), path = character()
+    ))
+  }
+  tbi_plain <- paste0(hits$url, ".tbi") %in% rows$url
+  tbi_gz <- paste0(hits$url, ".tbi.gz") %in% rows$url
+  cand_paths <- .dest_paths(hits$url, h$cache_dir)
+  out <- tibble::tibble(
+    sample = hits$sample, file = hits$name, url = hits$url,
+    indexed = tbi_plain | tbi_gz,
+    path = ifelse(file.exists(cand_paths), cand_paths, NA_character_)
+  )
+  out[order(out$sample, out$file), , drop = FALSE]
+}
+
+#' @noRd
+.download_fragments_tibble <- function(counts, out) {
+  h <- .handle(counts)
+  rows <- .counts_files(counts)
+  out$path <- .dest_paths(out$url, h$cache_dir)
+  idx_urls <- character(0)
+  idx_names <- character(0)
+  for (i in which(out$indexed)) {
+    plain_u <- paste0(out$url[i], ".tbi")
+    if (plain_u %in% rows$url) {
+      idx_urls <- c(idx_urls, plain_u)
+      idx_names <- c(idx_names, paste0(basename(out$path[i]), ".tbi"))
+    } else {
+      idx_urls <- c(idx_urls, paste0(out$url[i], ".tbi.gz"))
+      idx_names <- c(idx_names, paste0(basename(out$path[i]), ".tbi.gz"))
+    }
+  }
+  .counts_download(counts, c(out$url, idx_urls), names = c(basename(out$path), idx_names))
+  # GEO gzips .tbi into .tbi.gz. Decompress beside the fragments file for tabix
+  for (nm in idx_names[endsWith(tolower(idx_names), ".tbi.gz")]) {
+    gz_path <- file.path(h$cache_dir, nm)
+    if (file.exists(gz_path)) .gunzip_beside(gz_path)
+  }
+  out
+}
+
+#' Stage decompressed SpaceRanger files under canonical names for Read10X_Image()
+#' @noRd
+.stage_spatial_dir <- function(counts, unit, files) {
+  if (length(files) == 0L) {
+    return(NULL)
+  }
+  canon <- .spatial_asset_name(files)
+  valid <- !is.na(canon)
+  files <- files[valid]
+  canon <- canon[valid]
+  if (!any(canon %in% c("tissue_positions_list.csv", "tissue_positions.csv", "tissue_positions.parquet"))) {
+    return(NULL)
+  }
+  h <- .handle(counts)
+  unit_bin <- .unit_bin_tag(unit)
+  raw_id <- unit$sample %||% unit$label %||% "slice1"
+  if (!is.na(unit_bin)) raw_id <- paste0(raw_id, "_", unit_bin)
+  safe <- gsub("[^A-Za-z0-9._-]", "_", raw_id)
+  stage <- file.path(h$cache_dir %||% tempdir(), paste0(safe, ".spatial"))
+  dir.create(stage, recursive = TRUE, showWarnings = FALSE)
+  for (i in seq_along(files)) {
+    dst <- file.path(stage, canon[i])
+    if (!file.exists(dst)) {
+      plain <- tryCatch(.gunzip_beside(files[i]), error = function(e) files[i])
+      file.copy(plain, dst, overwrite = FALSE)
+    }
+  }
+  # Read10X_Image() reads csv. Visium HD ships parquet
+  pq_p <- file.path(stage, "tissue_positions.parquet")
+  csv_p <- file.path(stage, "tissue_positions.csv")
+  if (file.exists(pq_p) && !file.exists(csv_p)) {
+    tryCatch(.parquet_to_csv(pq_p, csv_p), error = function(e) NULL)
+  }
+  # Read10X_Image() needs commas. Some deposits are tab or space delimited
+  for (pos_nm in c("tissue_positions.csv", "tissue_positions_list.csv")) {
+    pos_p <- file.path(stage, pos_nm)
+    if (file.exists(pos_p)) {
+      line1 <- readLines(pos_p, n = 1L, warn = FALSE)
+      if (length(line1) == 1L && !grepl(",", line1, fixed = TRUE)) {
+        if (grepl("\t", line1, fixed = TRUE)) {
+          lines <- gsub("\t", ",", readLines(pos_p, warn = FALSE), fixed = TRUE)
+          writeLines(lines, pos_p)
+        } else if (grepl("[[:space:]]+", trimws(line1))) {
+          lines <- gsub("[[:space:]]+", ",", trimws(readLines(pos_p, warn = FALSE)))
+          writeLines(lines, pos_p)
+        }
+      }
+    }
+  }
+  stage
+}
+
+#' Attach SpaceRanger tissue_positions onto obs when deposited beside a unit
+#' @noRd
+.attach_spatial_metadata <- function(obs, unit, files) {
+  pos_files <- files[.is_spatial_positions(files)]
+  if (length(pos_files) == 0L) {
+    return(obs)
+  }
+  for (path in pos_files) {
+    pos <- tryCatch(.read_spatial_positions(path), error = function(e) NULL)
+    if (!is.data.frame(pos) || nrow(pos) == 0L) next
+    hit <- .locate_cells(rownames(obs), pos, unit$sample)
+    if (!is.null(hit)) {
+      obs <- .merge_obs_metadata(obs, pos, hit$key, hit$rows)
+      break
+    }
+  }
+  obs
+}
+
+#' Read all modalities of a single .h5mu unit into seqout_matrix objects
+#' @noRd
+.read_h5mu_unit_modalities <- function(counts, unit, max_cells = NULL, genes = NULL) {
+  .fetch_unit(counts, unit)
+  path <- .unwrap_single_tar(.unit_paths(counts, unit$files[[1]]$url)[1])
+  raw_mods <- tryCatch(.read_h5mu_modalities(path, label = unit$label), error = function(e) NULL)
+  if (is.null(raw_mods) || length(raw_mods) < 2L) {
+    return(NULL)
+  }
+  decided <- list(kind = "single_cell", evidence = "h5mu file")
+  mats <- Map(function(parsed, mod_name) {
+    m <- .finish_unit(counts, unit, parsed, decided, source = unit$files[[1]]$name)
+    if (identical(mod_name, "rna")) m <- .keep_genes(m, genes)
+    # the bind names each cell's sample, as it does for one file per modality
+    .bind_units(list(m), labels = m$accession, keep_names = TRUE)
+  }, raw_mods, names(raw_mods))
+  mats <- .on_shared_cells(mats, max_cells)
+  if (is.null(mats)) {
+    return(NULL)
+  }
+  mats[.modal_order(names(mats))]
+}
+
+#' A named list of matrices, one per assay, plus optional fragments, for both converters
+#'
+#' The counts handle is resolved once, so the manifest is read once.
+#' @noRd
+.converter_input <- function(x, sample, max_cells, multimodal, sample_metadata,
+                             fragments = FALSE, progress = NULL,
+                             genes = NULL, gene_names = FALSE, con = .con()) {
+  counts <- .counts_of(x, assay = if (isTRUE(multimodal)) NULL else "rna", con = con)
+  counts <- .with_progress(counts, progress)
+  resolved <- inherits(counts, "seqout_counts")
+  # the selection is resolved here, once. Everything below takes the units
+  units <- if (resolved) .select_units(counts, sample)
+  first <- rlang::is_string(sample) && identical(toupper(trimws(sample)), "FIRST")
+  if (resolved && first) {
+    # NA for a series-level unit, which no sample accession names
+    first_sample <- units[[1]]$sample
+    sample <- if (is.null(first_sample) || is.na(first_sample)) units[[1]]$label else first_sample
+  }
+  mods <- .maybe_modalities(counts, units, sample, max_cells, multimodal, genes = genes)
   if (is.null(mods)) {
-    # Reuse counts handles; other inputs resolve through x for error reporting.
-    from <- if (inherits(counts, "seqout_counts")) counts else x
-    mods <- list(rna = .as_seqout_matrix(from, sample = sample, max_cells = max_cells))
+    mods <- list(rna = if (resolved) {
+      .units_as_seqout_matrix(counts, units, max_cells = max_cells, genes = genes)
+    } else {
+      # no counts table: x itself says what is wrong
+      .as_seqout_matrix(x, sample = sample, max_cells = max_cells, genes = genes, con = con)
+    })
   }
   if (isTRUE(sample_metadata)) {
     mods[[1]] <- .attach_sample_metadata(mods[[1]], counts)
   }
-  if (isTRUE(multimodal)) mods <- .expand_feature_types(mods) else mods
+  if (isTRUE(multimodal)) {
+    mods <- .expand_feature_types(mods)
+  }
+  # before the fragments, which can be a long download
+  if (isTRUE(gene_names) && "rna" %in% names(mods)) {
+    mods$rna <- .name_by_gene(mods$rna, quiet = isFALSE(progress))
+  }
+  frags <- NULL
+  if (resolved) {
+    found_frags <- tryCatch(
+      .find_fragments(counts, sample = if (first) first_sample else sample, fallback_series = TRUE),
+      error = function(e) NULL
+    )
+    if (!is.null(found_frags) && nrow(found_frags) > 0L) {
+      frags <- if (isTRUE(fragments)) {
+        .download_fragments_tibble(counts, found_frags)
+      } else {
+        found_frags
+      }
+    }
+  }
+  list(mods = mods, fragments = frags)
+}
+
+#' Name the features of a matrix by gene name
+#'
+#' Row names that are not Ensembl gene identifiers stay. The names come from
+#' the symbol column of the files, and from genevintage when there is none.
+#' @noRd
+.name_by_gene <- function(m, quiet = FALSE) {
+  ids <- rownames(m$X)
+  if (mean(grepl("^ENS[A-Z]*G[0-9]+", ids)) <= 0.5) {
+    return(m)
+  }
+  symbol <- m$var$symbol
+  if (is.null(symbol)) {
+    return(seqout_gene_names(m, quiet = quiet))
+  }
+  named <- !is.na(symbol) & nzchar(symbol)
+  rows <- make.unique(ifelse(named, symbol, ids))
+  rownames(m$X) <- rows
+  rownames(m$var) <- rows
+  m
 }
 
 #' Split any modality that turns out to carry several feature classes
 #'
 #' A 10x multiome can carry several feature classes under one filename.
-#' CellRanger feature classes take precedence; existing class matrices are kept.
+#' CellRanger feature classes take precedence. Existing class matrices are kept.
 #' @noRd
 .expand_feature_types <- function(mods) {
   out <- list()

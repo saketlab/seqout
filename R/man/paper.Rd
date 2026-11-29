@@ -10,7 +10,7 @@ paper(id = NULL, pmid = NULL, doi = NULL, con = .con())
 Paper(id = NULL, pmid = NULL, doi = NULL, con = .con())
 }
 \arguments{
-\item{id}{Bare PubMed ID (digits) or DOI starting \code{10.}. URLs error.}
+\item{id}{Bare PubMed ID (digits) or DOI that starts \code{10.}. URLs error.}
 
 \item{pmid}{PubMed ID.}
 

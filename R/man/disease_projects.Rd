@@ -3,7 +3,7 @@
 \name{disease_projects}
 \alias{disease_projects}
 \alias{DiseaseProjects}
-\title{Studies matching a disease collection or a free-text disease term}
+\title{Studies that match a disease collection or a free-text disease term}
 \usage{
 disease_projects(
   collection,
@@ -18,6 +18,8 @@ disease_projects(
   organism = NULL,
   assay_l1 = NULL,
   source = NULL,
+  journal = NULL,
+  country = NULL,
   has_fastq = NULL,
   has_sra = NULL,
   is_single_cell = NULL,
@@ -44,6 +46,8 @@ DiseaseProjects(
   organism = NULL,
   assay_l1 = NULL,
   source = NULL,
+  journal = NULL,
+  country = NULL,
   has_fastq = NULL,
   has_sra = NULL,
   is_single_cell = NULL,
@@ -72,6 +76,9 @@ filters shared by both collections.}
 \item{organism, assay_l1, source}{Character. Filter to one value from
 \code{\link[=disease_facets]{disease_facets()}}.}
 
+\item{journal, country}{Character. Free-text disease terms only. Filter by
+journal or submitter country from \code{\link[=disease_facets]{disease_facets()}}.}
+
 \item{has_fastq, has_sra, is_single_cell, is_long_read}{Logical filters.}
 
 \item{q}{Character. Case-insensitive substring match on title or
@@ -82,29 +89,29 @@ study_accession.}
 
 \item{sort}{A curated collection sorts by \code{"cells"} (default),
 \code{"n_samples"}, \code{"n_diseases"}, \code{"title"}, \code{"study_accession"},
-\code{"assay_category"}, or \code{"organism"}; a free-text term sorts by
+\code{"assay_category"}, or \code{"organism"}. A free-text term sorts by
 \code{"pub_date"} (default), \code{"n_samples"}, \code{"n_experiments"}, \code{"title"},
 \code{"study_accession"}, or \code{"organism"}.}
 
 \item{order}{\code{"desc"}, the default, or \code{"asc"}.}
 
-\item{limit}{Maximum studies; \code{NULL} reads all, in pages of up to 200.}
+\item{limit}{Maximum studies. \code{NULL} reads all, in pages of up to 200.}
 
-\item{offset}{Number of studies to skip. Curated collections only; a
+\item{offset}{Number of studies to skip. Curated collections only. A
 free-text term pages by cursor internally and errors if \code{offset} is set.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A study tibble, with a \code{total} attribute for the filtered count
 before \code{limit} cut it.
 }
 \description{
-One row per study, filtered and sorted; see \code{\link[=disease_summary]{disease_summary()}} for what
+One row per study, filtered and sorted. See \code{\link[=disease_summary]{disease_summary()}} for what
 distinguishes a curated collection from a free-text term. A curated row
 carries the catalogue match (\code{catalogue_diseases}, \code{mondo_ids}), per-scope
-sample counts, and stated/read-derived sex tallies; \code{category}/
+sample counts, and stated/read-derived sex tallies. \code{category}/
 \code{specialty}/\code{group} only apply to \code{"rare"}, \code{nord_type} only to \code{"nord"}.
 A term row carries the study's usual metadata plus
 \code{n_samples_with_disease}, the count of samples resolved to \code{collection}
@@ -112,10 +119,10 @@ specifically (as opposed to \code{n_samples}, the study's total).
 }
 \details{
 \code{has_fastq}/\code{has_sra} are \code{NA} when the study is absent from the
-download-links table (unknown, not unavailable); filtering on them
+download-links table (unknown, not unavailable). A filter on them
 accepts only \code{TRUE} for that reason. \code{scope} (curated only) defaults to
 \code{"human_primary"} (human material that is neither an immortalized line nor
-a derived model); use \code{"patient_derived_model"}, \code{"cell_line"}, or \code{"all"}
+a derived model). Use \code{"patient_derived_model"}, \code{"cell_line"}, or \code{"all"}
 to see what that excludes.
 }
 \examples{

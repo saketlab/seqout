@@ -3,7 +3,7 @@
 \name{linked_geo}
 \alias{linked_geo}
 \alias{LinkedGEO}
-\title{Find the series holding the processed files}
+\title{Find the series that holds the processed files}
 \usage{
 linked_geo(accession, con = .con())
 
@@ -12,8 +12,8 @@ LinkedGEO(accession, con = .con())
 \arguments{
 \item{accession}{A study accession (SRP, ERP, DRP, PRJ).}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 The linked series accession, or \code{NA_character_}.

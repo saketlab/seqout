@@ -1,6 +1,6 @@
 Package: seqout
 Title: Client for Querying the 'Seqout' Genomics Metadata Database
-Version: 0.2.8
+Version: 0.3.0
 Authors@R: c(
     person("Aniruddha", "Mukherjee", role = "aut",
            comment = c(ORCID = "0009-0008-1350-6787")),
@@ -25,6 +25,7 @@ Description: Search and download genomics study metadata from 'Seqout'
 License: BSD_3_clause + file LICENSE
 URL: https://github.com/saketlab/seqout, https://seqout.org, https://seqout.org/cli/R/
 BugReports: https://github.com/saketlab/seqout/issues
+Additional_repositories: https://saketlab.r-universe.dev
 Depends:
     R (>= 4.1.0)
 Imports:
@@ -38,6 +39,7 @@ Imports:
     tools,
     utils
 Suggests:
+    data.table,
     DBI,
     dplyr,
     jsonlite,
@@ -49,6 +51,7 @@ Suggests:
     ggplot2,
     hdf5r,
     Matrix,
+    openssl,
     Rsamtools,
     scales,
     SexSeek,

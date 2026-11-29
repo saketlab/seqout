@@ -14,6 +14,8 @@ seqout_search(
   structured = FALSE,
   expand = TRUE,
   exclude_ontology = NULL,
+  single_cell = FALSE,
+  microbes = NULL,
   con = .con()
 )
 
@@ -26,11 +28,13 @@ SeqoutSearch(
   structured = FALSE,
   expand = TRUE,
   exclude_ontology = NULL,
+  single_cell = FALSE,
+  microbes = NULL,
   con = .con()
 )
 }
 \arguments{
-\item{query}{Character. The text to search for; optional if you give a filter.}
+\item{query}{Character. The text to search for. Optional with a filter.}
 
 \item{...}{The filters, by name, from the set above.}
 
@@ -49,8 +53,15 @@ relevance.}
 expansion, from \code{MONDO}, \code{MeSH}, \code{HGNC}, \code{CHEBI}, \code{UBERON}, \code{CL}, \code{EFO} and
 \code{CVCL}. Shared ontology nodes remain while any source is kept.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{single_cell}{Logical. \code{TRUE} keeps the studies flagged single-cell.}
+
+\item{microbes}{\code{"found"} keeps studies whose reads show a virus or a
+bacterium. \code{"none"} keeps studies that were screened with no detection.
+Unscreened studies match neither. The filter makes one request per result
+and reads the first 200 results at most.}
+
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A tibble of results, with a \code{took_ms} attribute.
@@ -91,12 +102,15 @@ SeqoutSearch(organism = "Mus musculus", assay_l1 = "Transcriptomic", limit = 10)
 # restrict to long-read (PacBio / Oxford Nanopore) studies
 SeqoutSearch("liver fibrosis", long_read = TRUE, limit = 10)
 
+# single-cell studies whose reads were screened and show no microbe
+SeqoutSearch("PBMC Rhapsody", single_cell = TRUE, microbes = "none", limit = 5)
+
 # exact case: LINE retrotransposons, not "cell line"
 SeqoutSearch("LINE", case_sensitive = TRUE, limit = 10)
 }
 \dontshow{\}) # examplesIf}
 }
 \seealso{
-\code{\link[=sample_search]{sample_search()}} when the answer should be samples, and the
+\code{\link[=sample_search]{sample_search()}} when the answer must be samples, and the
 Search article for the filters and the costs.
 }

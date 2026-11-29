@@ -10,6 +10,8 @@ tissue_projects(
   organism = NULL,
   assay_l1 = NULL,
   source = NULL,
+  journal = NULL,
+  country = NULL,
   has_fastq = NULL,
   has_sra = NULL,
   is_single_cell = NULL,
@@ -26,6 +28,8 @@ TissueProjects(
   organism = NULL,
   assay_l1 = NULL,
   source = NULL,
+  journal = NULL,
+  country = NULL,
   has_fastq = NULL,
   has_sra = NULL,
   is_single_cell = NULL,
@@ -40,8 +44,8 @@ TissueProjects(
 \arguments{
 \item{term}{Character. A tissue name or UBERON term, e.g. \code{"liver"}.}
 
-\item{organism, assay_l1, source}{Character. Filter to one value from
-\code{\link[=tissue_facets]{tissue_facets()}}.}
+\item{organism, assay_l1, source, journal, country}{Character. Filter to one
+value from \code{\link[=tissue_facets]{tissue_facets()}}.}
 
 \item{has_fastq, has_sra, is_single_cell, is_long_read}{Logical filters.}
 
@@ -53,25 +57,25 @@ study_accession.}
 
 \item{order}{\code{"desc"}, the default, or \code{"asc"}.}
 
-\item{limit}{Maximum studies; \code{NULL} reads all, in pages of up to 200.}
+\item{limit}{Maximum studies. \code{NULL} reads all, in pages of up to 200.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A study tibble, with a \code{total} attribute for the filtered count
 before \code{limit} cut it.
 
 Pages by cursor internally, as \code{\link[=seqout_search]{seqout_search()}}'s \code{sortby} pagination
-does. There is no \code{offset} argument; \code{limit} caps the rows returned.
+does. There is no \code{offset} argument. \code{limit} caps the rows returned.
 }
 \description{
-One row per study with a sample annotated with a tissue matching \code{term}.
+One row per study with a sample whose tissue annotation matches \code{term}.
 \code{has_fastq}/\code{has_sra} are \code{NA} when the study is absent from the
-download-links table (unknown, not unavailable); filtering on them
+download-links table (unknown, not unavailable). A filter on them
 accepts only \code{TRUE} for that reason. \code{n_samples_with_tissue} counts every
-sample the study has any resolved tissue for; \code{\link[=tissue_summary]{tissue_summary()}}'s
-\code{matched_samples} counts only the ones matching \code{term}.
+sample the study has any resolved tissue for. \code{\link[=tissue_summary]{tissue_summary()}}'s
+\code{matched_samples} counts only the ones that match \code{term}.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

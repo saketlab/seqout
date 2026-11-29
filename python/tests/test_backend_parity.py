@@ -103,6 +103,30 @@ SHARED_METHODS = [
     "single_cell_studies",
     "single_cell_status",
     "single_cell_summary",
+    "fetch_similar",
+    "similar",
+    "convert_accessions",
+    "convert",
+    "fetch_tissue_microbes",
+    "tissue_microbes",
+    "fetch_sample_values",
+    "list_sample_values",
+    "fetch_last_updated",
+    "last_updated",
+    "fetch_search_investigators",
+    "search_investigators",
+    "search",
+    "bulk_search",
+    "map_to_ontology",
+    "download_bams",
+    "classify_accession",
+    "fetch_project_summary",
+    "bulk_fetch_project_summary",
+    "fetch_cross_references",
+    "fetch_project_enriched_metadata",
+    "fetch_experiment_runs",
+    "fetch_sample_metadata",
+    "fetch_sample_detailed_metadata",
     "tables",
 ]
 
@@ -208,7 +232,7 @@ def test_fetch_study_agrees_across_backends():
     assert a.title == p.title
     assert a.num_samples == p.num_samples
     assert a.is_single_cell == p.is_single_cell
-    # the REST API carries no assay breakdown; parquet does
+    # the REST API carries no assay breakdown, but parquet does
     assert a.assay_l2 is None
     assert p.assay_l2
 

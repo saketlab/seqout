@@ -61,10 +61,10 @@ PerturbationProjects(
 \item{perturbation_type}{One of \code{"genetic"}, \code{"chemical"}, \code{"both"},
 \code{"other"}.}
 
-\item{confidence}{One of \code{"high"}, \code{"medium"}, \code{"low"}; matches that tier
+\item{confidence}{One of \code{"high"}, \code{"medium"}, \code{"low"}. Matches that tier
 exactly.}
 
-\item{min_confidence}{One of \code{"high"}, \code{"medium"}, \code{"low"}; matches that
+\item{min_confidence}{One of \code{"high"}, \code{"medium"}, \code{"low"}. Matches that
 tier and stronger, so \code{"medium"} keeps high and medium.}
 
 \item{data_availability}{One of \code{"both"}, \code{"matrix_only"}, \code{"fastq_only"},
@@ -84,12 +84,12 @@ study_accession.}
 
 \item{order}{\code{"desc"}, the default, or \code{"asc"}.}
 
-\item{limit}{Maximum studies; \code{NULL} reads all, in pages of up to 200.}
+\item{limit}{Maximum studies. \code{NULL} reads all, in pages of up to 200.}
 
 \item{offset}{Number of studies to skip.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A study tibble, with a \code{total} attribute for the filtered count
@@ -110,7 +110,7 @@ values, and a ChEBI compound lexicon.
 
 \code{confidence} is \code{"high"}, \code{"medium"} or \code{"low"}. High needs a named method,
 a guide library with screen text, or several compound treatments beside a
-control arm. Medium is corroborated by a second signal. Low is a single weak
+control arm. A second signal corroborates medium. Low is a single weak
 signal and includes false positives, so start from
 \code{min_confidence = "medium"} when you want studies to rely on. \code{evidence}
 lists the signals behind each row. \code{perturbation_type} is \code{"genetic"},

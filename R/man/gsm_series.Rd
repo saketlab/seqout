@@ -12,8 +12,8 @@ GSMSeries(gsm, con = .con())
 \arguments{
 \item{gsm}{A GEO sample accession (GSM).}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 The GSE accession, or \code{NA_character_}.

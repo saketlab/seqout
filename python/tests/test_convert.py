@@ -137,7 +137,7 @@ def conv(acc, to_kind):
         ("SRR1", "pmid", ["111", "222"]),  # child resolves to study first
         ("34764296", "srp", ["SRP1"]),
         ("34764296", "gse", ["GSE1"]),
-        ("34764296", "study", ["GSE1", "SRP1"]),  # no prefix filter -> all
+        ("34764296", "study", ["GSE1", "SRP1"]),  # no prefix filter, so all
         ("10.1/x", "gse", ["GSE1"]),
     ],
 )
@@ -164,7 +164,7 @@ def test_archive_prefixes_route_to_mesh_columns():
 
 
 def test_every_command_target_is_known():
-    # a command whose target isn't handled would silently no-op
+    # a command whose target is not handled does nothing and reports nothing
     special = {"gse", "pmid", "doi"}  # handled outside _TARGET_COL
     for name in _CONVERT_COMMANDS:
         target = name.split("-to-")[1]

@@ -3,22 +3,24 @@
 \name{seqout_counts_files}
 \alias{seqout_counts_files}
 \alias{SeqoutCountsFiles}
-\title{Download a unit's files without parsing them}
+\title{Download a unit's files and do not parse them}
 \usage{
-seqout_counts_files(counts, sample = NULL)
+seqout_counts_files(counts, sample = NULL, progress = NULL)
 
-SeqoutCountsFiles(counts, sample = NULL)
+SeqoutCountsFiles(counts, sample = NULL, progress = NULL)
 }
 \arguments{
 \item{counts}{A \code{seqout_counts} tibble from \code{\link[=seqout_counts]{seqout_counts()}}.}
 
 \item{sample}{A unit label or sample accession.}
+
+\item{progress}{Show download progress. \code{NULL} inherits from \code{counts}.}
 }
 \value{
 The paths of the downloaded files.
 }
 \description{
-Download a unit's files without parsing them
+Download a unit's files and do not parse them
 }
 \examples{
 \dontrun{

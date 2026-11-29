@@ -12,8 +12,8 @@ ResolveStudy(accession, con = .con())
 \arguments{
 \item{accession}{A run, experiment or sample accession.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 The study accession, or \code{NA_character_} when nothing links back.

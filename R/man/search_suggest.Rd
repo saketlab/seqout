@@ -12,8 +12,8 @@ SearchSuggest(query, con = .con())
 \arguments{
 \item{query}{Character. The query as it was typed.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A tibble of suggestions, empty when the query needs no correction.

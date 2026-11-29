@@ -13,10 +13,9 @@
   "age_min_years", "age_max_years",
   "min_cell_count", "max_cell_count", "min_gene_count", "max_gene_count",
   # read-derived (Pentimento)
-  "has_matrix", "single_cell_only", "has_viral_reads", "has_bacterial_reads",
-  "hpv_type",
+  "has_matrix", "single_cell_only", "hpv_type",
   "microbe", "microbe_class", "microbe_min_breadth", "microbe_min_kmer_mass",
-  "microbe_validated_only"
+  "microbe_validated_only", "microbe_tier", "microbe_exclude_background"
 )
 
 #' @noRd
@@ -28,7 +27,7 @@
 #' @noRd
 .cohort_page <- 500L
 
-#' Keep detection objects; `.pnt_list` would flatten them.
+#' Keep detection objects. `.pnt_list` flattens them.
 #' @noRd
 .cohort_detections <- function(x) if (is.null(x)) list(NULL) else list(x)
 
@@ -72,12 +71,13 @@
     development_stage_ontology_name = .pnt_chr,
     cells = .pnt_int,
     genes = .pnt_int,
+    pentimento_screened = .pnt_lgl,
+    unfiltered = .pnt_lgl,
     pentimento_assay = .pnt_chr,
     assay_is_single_cell = .pnt_lgl,
     hpv_top_type = .pnt_chr,
     hpv_ambiguous = .pnt_lgl,
-    has_viral_reads = .pnt_lgl,
-    has_bacterial_reads = .pnt_lgl,
+    has_viral_evidence = .pnt_lgl,
     viral_kmer_mass = .pnt_num,
     bacterial_kmer_mass = .pnt_num,
     microbe_n_detections = .pnt_int,
@@ -100,7 +100,7 @@
 #'     `ethnicity`, `tissue_primary_site`. `"liver"` matches
 #'     `"liver, left lobe"`.}
 #'   \item{Exact}{`organism`, `sex`, `taxid`, `study_accession`.
-#'     Exact matching keeps `"male"` from matching `"female"`.}
+#'     An exact match keeps `"male"` apart from `"female"`.}
 #'   \item{Harmonised ontology ID}{`disease_ontology_id`, `tissue_ontology_id`,
 #'     `cell_type_ontology_id`, `assay_ontology_id`,
 #'     `development_stage_ontology_id`. Give a CURIE such as
@@ -112,9 +112,10 @@
 #'   \item{Matrix}{`has_matrix` keeps samples with a parsed cell-by-gene
 #'     matrix.}
 #'   \item{Read-derived}{`single_cell_only` (but see `single_cell`),
-#'     `has_viral_reads`, `has_bacterial_reads`, `hpv_type`, `microbe`,
+#'     `hpv_type`, `microbe`,
 #'     `microbe_class`, `microbe_min_breadth`, `microbe_min_kmer_mass`,
-#'     `microbe_validated_only`.}
+#'     `microbe_validated_only`, `microbe_tier` (`"any"`, `"low_breadth"`, or
+#'     `"high_breadth"`), `microbe_exclude_background`.}
 #' }
 #'
 #' A `microbe*` filter keeps samples with matching detections and attaches them.
@@ -123,13 +124,13 @@
 #'
 #' @param filters Filters as a named list. Names in `...` override it.
 #' @param ... The filters, by name, from the set above. At least one is
-#'   required, here or in `filters`; an unfiltered call returns the whole corpus.
+#'   required, here or in `filters`. An unfiltered call returns the full corpus.
 #' @param single_cell How to decide a sample is single-cell: `"assay"` reads
 #'   assay text, `"flag"` reads `assay_is_single_cell`, `"either"` accepts both.
 #'   `NULL`, the default, does not filter.
 #'
 #'   `"flag"` (and `single_cell_only`) drops samples with `NA` flags.
-#'   `"assay"` and `"either"` read every page and filter locally.
+#'   `"assay"` and `"either"` filter locally, a page at a time.
 #' @param include_descendants Expand an ontology filter through the ontology
 #'   graph, so `disease_ontology_id = "MONDO:0005061"` also matches the subtypes
 #'   of that term. `TRUE` by default. Set `FALSE` for the exact term only.
@@ -143,7 +144,7 @@
 #' @return A sample tibble with `total` and `filters` attributes.
 #'
 #' @seealso [sample_microbes()] for every detection in one sample,
-#'   [seqout_search()] when the answer should be projects.
+#'   [seqout_search()] when the answer must be projects.
 #'
 #' @export
 #' @examplesIf SeqoutOnline()
@@ -195,12 +196,23 @@ sample_search <- function(filters = NULL, ..., single_cell = NULL,
     # a bare value here is an unnamed filter
     filters <- as.list(filters)
   }
-  # flat override; modifyList() would merge list-valued filters and drop the
+  # flat override: modifyList() merges list-valued filters and drops the
   # unnamed entries .check_filter_names() reports
   dots <- list(...)
   filters <- filters %||% list()
   nms <- names(filters) %||% rep("", length(filters))
   filters <- .compact(c(filters[!nzchar(nms) | !(nms %in% names(dots))], dots))
+  if (!is.null(single_cell) && !is.null(filters$single_cell_only)) {
+    cli::cli_abort(c(
+      "Give {.arg single_cell} or {.arg single_cell_only}, not both.",
+      i = "{.arg single_cell_only} is {.arg single_cell = \"flag\"}."
+    ))
+  }
+  # flag filters server-side. Assay routes need unfiltered rows
+  if (identical(single_cell, "flag")) {
+    filters$single_cell_only <- TRUE
+    single_cell <- NULL
+  }
   if (length(filters) == 0) {
     cli::cli_abort(c(
       "Give at least one filter.",
@@ -211,28 +223,28 @@ sample_search <- function(filters = NULL, ..., single_cell = NULL,
     filters, .cohort_filters, "sample filter",
     help = "See {.code ?sample_search} for the filters."
   )
-  if (!is.null(single_cell) && !is.null(filters$single_cell_only)) {
-    cli::cli_abort(c(
-      "Give {.arg single_cell} or {.arg single_cell_only}, not both.",
-      i = "{.arg single_cell_only} is {.arg single_cell = \"flag\"}."
-    ))
-  }
-  # flag filters server-side; assay routes need unfiltered rows
-  if (identical(single_cell, "flag")) {
-    filters$single_cell_only <- TRUE
-    single_cell <- NULL
-  }
   if (isTRUE(filters$single_cell_only)) {
     .warn_unscored_single_cell()
   }
 
   if (!is.null(limit)) limit <- max(1L, as.integer(limit))
 
+  sc_spec <- .cohort_spec()[
+    c("assay", "assay_ontology_name", "assay_is_single_cell")
+  ]
   pages <- list()
   n <- 0L
+  fetched <- 0L
   offset <- 0L
   repeat {
-    want <- if (is.null(limit)) .cohort_page else min(.cohort_page, limit - n)
+    want <- if (is.null(limit)) {
+      .cohort_page
+    } else if (is.null(single_cell)) {
+      min(.cohort_page, limit - n)
+    } else {
+      # oversample by the hit rate so far. The prior is one match in four
+      as.integer(min(.cohort_page, ceiling((limit - n) * (fetched + 4) / (n + 1))))
+    }
     res <- do.call(.api_get, c(
       list(con = con, path = "/samples/search"),
       filters,
@@ -242,19 +254,25 @@ sample_search <- function(filters = NULL, ..., single_cell = NULL,
       )
     ))
     page <- .as_record_list(res$samples)
+    got <- length(page)
+    fetched <- fetched + got
+    if (!is.null(single_cell)) {
+      keep <- .cohort_is_single_cell(.pnt_tibble(page, sc_spec), single_cell)
+      page <- page[keep]
+    }
     pages[[length(pages) + 1L]] <- page
     n <- n + length(page)
 
     nxt <- res$next_offset
-    # stale next_offset would loop forever
-    if (is.null(nxt) || length(page) == 0) break
+    # stale next_offset loops forever
+    if (is.null(nxt) || got == 0) break
     if (!is.null(limit) && n >= limit) break
     offset <- as.integer(nxt)
   }
 
-  # repeated c() would be quadratic in the page count
+  # repeated c() is quadratic in the page count
   rows <- unlist(pages, recursive = FALSE, use.names = FALSE)
-  # cap rows if the server exceeds limit
+  # cap rows if the server or page filter exceeds limit
   if (!is.null(limit) && length(rows) > limit) {
     rows <- rows[seq_len(limit)]
   }
@@ -262,27 +280,18 @@ sample_search <- function(filters = NULL, ..., single_cell = NULL,
   # total and filters repeat on every page
   attr(out, "total") <- .pnt_int(res$total)
   attr(out, "filters") <- res$filters
-
-  if (!is.null(single_cell)) {
-    keep <- .cohort_is_single_cell(out, single_cell)
-    total <- attr(out, "total")
-    filt <- attr(out, "filters")
-    out <- out[keep, , drop = FALSE]
-    attr(out, "total") <- total
-    attr(out, "filters") <- filt
-  }
   out
 }
 
 #' Single-cell calls by route
 #'
-#' `assay_is_single_cell` is sparse; assay strings cover those samples.
+#' `assay_is_single_cell` is sparse. Assay strings cover those samples.
 #' @noRd
 .cohort_is_single_cell <- function(out, how) {
   by_assay <- grepl(
     .cohort_sc_assay,
     paste(out$assay, out$assay_ontology_name),
-    ignore.case = TRUE
+    ignore.case = TRUE, perl = TRUE
   )
   by_flag <- !is.na(out$assay_is_single_cell) & out$assay_is_single_cell
   switch(how,
@@ -295,8 +304,11 @@ sample_search <- function(filters = NULL, ..., single_cell = NULL,
 #' The assay spellings that mean single-cell or single-nucleus
 #' @noRd
 .cohort_sc_assay <- paste0(
-  "sc|sn|single.?(cell|nucleus)|10x|chromium|",
-  "smart.?seq|drop.?seq|visium|slide.?seq"
+  # a bare sc|sn also matches "transcription"
+  "\\b(sc|sn)[- ]?(rna|atac|dna|multiome|nome|nmt|chip|cut|bs|mc|hi-?c|",
+  "tcr|bcr|vdj)|\\bsci-|single.?(cell|nucleus|nuclei)|10x|chromium|",
+  "smart.?seq|drop.?seq|visium|slide.?seq|",
+  "cel.?seq|cite.?seq|mars.?seq|in.?drop|split.?seq|rhapsody|multiome"
 )
 
 #' Warn on sparse single-cell flags
@@ -318,12 +330,14 @@ sample_search <- function(filters = NULL, ..., single_cell = NULL,
   )
 }
 
-#' The microbial detections behind a cohort, one row each
+#' The microbial detections behind a cohort or study, one row each
 #'
-#' Flattens the `microbes` list column from [sample_search()] into one row
-#' per (sample, organism, run).
+#' Flattens the `microbes` list column from [sample_search()] or the
+#' `detections` list column from [project_single_cell()] into one row per
+#' (sample, organism, run).
 #'
-#' @param x A sample tibble from [sample_search()], carrying `microbes`.
+#' @param x A sample tibble from [sample_search()] (with `microbes`) or
+#'   [project_single_cell()] (with `detections`).
 #' @param validated_only Keep only detections that pass the stored gates.
 #' @param columns Detection fields to keep. The default set covers the organism,
 #'   its class and the two evidence measures.
@@ -331,8 +345,8 @@ sample_search <- function(filters = NULL, ..., single_cell = NULL,
 #' @return A tibble of `sample` plus the requested detection fields, empty when
 #'   nothing was detected.
 #'
-#' @seealso [sample_search()] for the samples, [sample_microbes()] for every
-#'   detection in one sample.
+#' @seealso [sample_search()] for the samples, [project_single_cell()] for a
+#'   study's samples, [sample_microbes()] for every detection in one sample.
 #'
 #' @export
 #' @examplesIf SeqoutOnline()
@@ -351,48 +365,45 @@ microbe_detections <- function(x, validated_only = FALSE,
                                  "organism", "class", "kingdom",
                                  "breadth_frac", "kmer_mass"
                                )) {
-  if (!is.data.frame(x) || !"microbes" %in% names(x)) {
+  rows <- .detection_rows(x)
+  if (is.null(rows)) {
     cli::cli_abort(c(
-      "{.arg x} must be a sample tibble carrying a {.field microbes} column.",
-      i = "{.fn sample_search} adds one when a {.arg microbe*} filter is given."
+      "{.arg x} must be a sample tibble carrying a {.field microbes} or {.field detections} column.",
+      i = "{.fn sample_search} adds {.field microbes} when a {.arg microbe*} filter is given; {.fn project_single_cell} carries {.field detections}."
     ))
   }
-  samples <- x[["sample"]] %||% rep(NA_character_, nrow(x))
-  rows <- Map(function(sample, detections) {
-    if (!length(detections)) {
-      return(NULL)
-    }
-    if (isTRUE(validated_only)) {
-      detections <- Filter(function(d) {
-        isTRUE(d$is_validated_viral) ||
-          isTRUE(d$is_validated_bacterial)
-      }, detections)
-    }
-    if (!length(detections)) {
-      return(NULL)
-    }
-    out <- lapply(columns, function(nm) {
-      vapply(detections, function(d) .scalar_or_na(d[[nm]]), character(1))
+  detections <- rows$detections
+  if (isTRUE(validated_only)) {
+    detections <- lapply(detections, function(ds) {
+      Filter(function(d) {
+        isTRUE(d$is_validated_viral) || isTRUE(d$is_validated_bacterial)
+      }, ds)
     })
-    names(out) <- columns
-    tibble::as_tibble(c(list(sample = rep(sample, length(detections))), out))
-  }, samples, x[["microbes"]])
-
-  rows <- Filter(Negate(is.null), rows)
-  if (!length(rows)) {
-    return(tibble::tibble(sample = character(), !!!stats::setNames(
-      rep(list(character()), length(columns)), columns
-    )))
   }
-  out <- do.call(rbind, rows)
-  # Restore numeric fields after the character round trip.
-  for (nm in intersect(c("breadth_frac", "kmer_mass"), names(out))) {
-    out[[nm]] <- suppressWarnings(as.numeric(out[[nm]]))
-  }
-  out
+  # sample_microbes() types the same fields from this spec
+  spec <- stats::setNames(
+    lapply(columns, function(nm) .pnt_detection_spec[[nm]] %||% .pnt_chr),
+    columns
+  )
+  flat <- unlist(detections, recursive = FALSE, use.names = FALSE)
+  out <- .pnt_tibble(flat, spec)
+  tibble::as_tibble(c(list(sample = rep(rows$sample, lengths(detections))), out))
 }
 
+#' The detections and sample of each row, whichever result they came in
+#'
+#' A sample search names them `microbes` and `sample`. A study's single-cell
+#' table names them `detections` and `sample_accession`.
+#'
+#' @return `NULL` when `x` carries neither list column.
 #' @noRd
-.scalar_or_na <- function(value) {
-  if (is.null(value) || length(value) != 1L) NA_character_ else as.character(value)
+.detection_rows <- function(x) {
+  col <- if (is.data.frame(x)) intersect(c("microbes", "detections"), names(x))
+  if (!length(col)) {
+    return(NULL)
+  }
+  list(
+    detections = x[[col[1]]],
+    sample = x[["sample"]] %||% x[["sample_accession"]] %||% rep(NA_character_, nrow(x))
+  )
 }

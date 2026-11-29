@@ -34,8 +34,8 @@ SampleMicrobes(
 
 \item{kind}{Detection class: \code{"viral"}, \code{"bacterial"}, \code{"both"} or \code{"all"}.}
 
-\item{min_breadth}{Keep only detections covering at least this fraction of
-the reference, overriding the stored gate.}
+\item{min_breadth}{Keep only detections that cover at least this fraction
+of the reference. Overrides the stored gate.}
 
 \item{min_kmer_mass}{Keep only detections at or above this weighted k-mer
 mass.}
@@ -45,13 +45,13 @@ mass.}
 \item{include_background}{Include reagent kitome and skin flora, which are
 excluded by default.}
 
-\item{detail}{Return per-run rows; the organism view stays on the
+\item{detail}{Return per-run rows. The organism view stays on the
 \code{by_organism} attribute and costs no second request.}
 
 \item{limit}{The maximum number of detection rows to read, at most 1000.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 An organism tibble, or a run-by-organism tibble when

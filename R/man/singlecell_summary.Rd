@@ -10,15 +10,15 @@ singlecell_summary(con = .con())
 SingleCellSummary(con = .con())
 }
 \arguments{
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A one-row tibble of totals.
 }
 \description{
 Totals for studies with matrix or read-derived single-cell evidence, or a
-declared single-cell classification; the population
+declared single-cell classification: the population
 \code{\link[=singlecell_projects]{singlecell_projects()}} lists. \code{cells} excludes studies whose only matrix
 is unfiltered (raw 10x barcodes, not real cells).
 }

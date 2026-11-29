@@ -16,7 +16,8 @@ SeqoutUnits(counts, preferred_only = TRUE)
 }
 \value{
 A tibble, one row per unit, with \code{unit}, \code{sample}, \code{platform},
-\code{format}, \code{assay}, \code{preferred}, \code{has_metadata}, \code{n_files}, \code{files} and
+\code{format}, \code{assay}, \code{preferred}, \code{has_metadata}, \code{cached} (\code{"cached"},
+\code{"partial"} or \code{"missing"}: how much of the unit is on disk), \code{n_files}, \code{files} and
 \code{metadata_files}.
 }
 \description{

@@ -121,8 +121,8 @@ class TestDiseaseProjectsPaging:
         out = sq.fetch_disease_projects("liver cancer", limit=None)
         assert [r.study_accession for r in out] == ["GSE1", "GSE2"]
         assert "offset" not in seen[0]
-        assert seen[0]["cursor_sort"] is None
-        assert seen[0]["cursor_acc"] is None
+        assert "cursor_sort" not in seen[0]
+        assert "cursor_acc" not in seen[0]
         assert seen[1]["cursor_sort"] == 0
         assert seen[1]["cursor_acc"] == "GSE1"
 
@@ -133,7 +133,7 @@ class TestDiseaseProjectsPaging:
             [{"total": 0, "count": 0, "offset": 0, "results": []}]
         )
         sq.fetch_disease_projects("rare")
-        assert seen[0]["sort"] is None
+        assert "sort" not in seen[0]
 
 
 class TestDiseaseFacets:

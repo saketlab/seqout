@@ -27,7 +27,7 @@ takes the first each run offers, in that order.}
 The paths of the downloaded files, invisibly.
 }
 \description{
-Runs download their own files; larger accessions download all resolved runs.
+Runs download their own files. Larger accessions download all resolved runs.
 Default mode order is fastq, full SRA, then SRA lite.
 Published checksums are verified.
 }

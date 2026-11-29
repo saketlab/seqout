@@ -31,8 +31,8 @@ SeqoutGeneNames(
 \item{x}{A \code{seqout_matrix} from \code{\link[=seqout_matrix]{seqout_matrix()}}, or a numeric matrix
 (including a sparse \code{Matrix}), with genes on rows.}
 
-\item{ids}{Gene identifiers in row order. Defaults to the matrix row names;
-may instead come from a feature annotation column such as \code{x$var$gene_id}.}
+\item{ids}{Gene identifiers in row order. Defaults to the matrix row names.
+Can instead come from a feature annotation column such as \code{x$var$gene_id}.}
 
 \item{species, release, assembly, source}{Annotation choices passed to
 genevintage. \code{NULL} detects them from the identifiers. \code{source} can be
@@ -48,18 +48,18 @@ mapping, mapping warnings.}
 \value{
 The same kind of object with renamed rows. Counts, row order and
 observation metadata are preserved. For a \code{seqout_matrix}, \code{var} row names
-are updated together with \code{X}; original annotation columns are preserved.
+are updated together with \code{X}. Original annotation columns are preserved.
 An audit is appended to \code{x$gene_annotation} (or the \code{gene_annotation}
 attribute of a plain matrix). Each entry records \code{operation}, \code{annotation}
 and a \code{features} table with the original row, input token, resolved name,
-unique output row name and status. Colliding row names get \code{.1}, \code{.2}, etc.;
-the unsuffixed gene name remains in the audit. Rows are never aggregated.
+unique output row name and status. Colliding row names get \code{.1}, \code{.2}, etc.
+The unsuffixed gene name remains in the audit. Rows are never aggregated.
 }
 \description{
 Uses \code{genevintage::geneid2name()} to detect species and rank compatible
 annotation releases, or \code{genevintage::gene_names()} with a supplied mapping.
 Detection is an estimate, especially for small or filtered gene sets. Pass
-the known annotation explicitly when available. Unmapped IDs are retained.
+the annotation when you know it. Unmapped IDs are retained.
 }
 \examples{
 \dontshow{if (requireNamespace("genevintage", quietly = TRUE)) withAutoprint(\{ # examplesIf}

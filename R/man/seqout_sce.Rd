@@ -12,7 +12,12 @@ seqout_sce(
   max_cells = NULL,
   multimodal = TRUE,
   sample_metadata = FALSE,
-  ...
+  fragments = FALSE,
+  progress = NULL,
+  ...,
+  genes = NULL,
+  gene_names = FALSE,
+  con = .con()
 )
 
 Seqout2SCE(
@@ -22,17 +27,24 @@ Seqout2SCE(
   max_cells = NULL,
   multimodal = TRUE,
   sample_metadata = FALSE,
-  ...
+  fragments = FALSE,
+  progress = NULL,
+  ...,
+  genes = NULL,
+  gene_names = FALSE,
+  con = .con()
 )
 }
 \arguments{
-\item{x}{A \code{seqout_matrix} from \code{\link[=seqout_matrix]{seqout_matrix()}}, one GSE/GSM accession,
-or a \code{seqout_counts} tibble from \code{\link[=seqout_counts]{seqout_counts()}}.}
+\item{x}{A \code{seqout_matrix} from \code{\link[=seqout_matrix]{seqout_matrix()}}, one GEO/ArrayExpress/GEA
+accession (\verb{GSE*}, \verb{GSM*}, \verb{E-MTAB-*}, \verb{E-GEAD-*}), or a \code{seqout_counts}
+tibble from \code{\link[=seqout_counts]{seqout_counts()}}.}
 
 \item{assay_name}{Assay name. Defaults to \code{"counts"}.}
 
-\item{sample}{Unit labels or sample accessions to read when \code{x} is a GSE or
-\code{seqout_counts}. \code{NULL} reads every preferred unit.}
+\item{sample}{Unit labels or sample accessions to read when \code{x} is a study
+or \code{seqout_counts}. Pass \code{"first"} to pick the first preferred unit.
+\code{NULL} reads every preferred unit.}
 
 \item{max_cells}{Cap on cells kept per unit, sampled at random. \code{NULL} keeps
 all cells.}
@@ -43,16 +55,34 @@ all cells.}
 \item{sample_metadata}{Join the study's sample record onto every cell, by the
 accession the cell came from. A column already in the cell metadata wins.
 The columns of a series-level matrix are matched to GSMs by the sample
-title, description or a characteristic; without a one-to-one match the
+title, description or a characteristic. Without a one-to-one match the
 join is skipped with a warning.}
 
+\item{fragments}{Download ATAC fragments files for the selected samples and
+record them in \code{S4Vectors::metadata(sce)$fragments}. When \code{FALSE} (the
+default), any deposited fragments files are still listed there without
+a download.}
+
+\item{progress}{Show download and read progress. \code{FALSE} suppresses it.}
+
 \item{...}{Passed to \code{\link[SingleCellExperiment:SingleCellExperiment]{SingleCellExperiment::SingleCellExperiment()}}.}
+
+\item{genes}{Keep only these features (RNA assay), named by row name or by
+any text column of \code{var}. See \code{\link[=seqout_matrix]{seqout_matrix()}}.}
+
+\item{gene_names}{Name the RNA features by gene name, where the row names
+are Ensembl gene identifiers. The names come from the files. When the
+files give none, they come from \code{\link[=seqout_gene_names]{seqout_gene_names()}}, which needs the
+genevintage package. Identifiers with no name are kept.}
+
+\item{con}{A \code{seqout_connection}, used when \code{x} is an accession. Defaults
+to the shared connection.}
 }
 \value{
 A \code{SingleCellExperiment} object.
 }
 \description{
-\code{X} becomes \code{counts}; \code{obs} becomes \code{colData}; \code{var} becomes \code{rowData}.
+\code{X} becomes \code{counts}, \code{obs} becomes \code{colData}, \code{var} becomes \code{rowData}.
 A GSE or GSM accession is resolved through \code{\link[=seqout_counts]{seqout_counts()}}.
 Requires SingleCellExperiment.
 }

@@ -58,7 +58,7 @@ test_that("a series accession is read and bound before SCE conversion", {
   testthat::local_mocked_bindings(
     seqout_counts = function(accession, ...) mock_counts(accession),
     .select_units = function(counts, sample = NULL) list(list(label = "GSM1"), list(label = "GSM2")),
-    matrices = function(counts, sample = NULL) list(GSM1 = a, GSM2 = b)
+    .read_selected = function(counts, units, ...) list(GSM1 = a, GSM2 = b)
   )
 
   sce <- seqout_sce("GSE297547", sample = c("GSM1", "GSM2"), max_cells = 1)
@@ -72,4 +72,27 @@ test_that("anything that is neither a matrix nor one accession is rejected", {
   skip_if_not_installed("SingleCellExperiment")
 
   expect_error(seqout_sce(c("GSM1", "GSM2")), "seqout_matrix")
+})
+
+test_that("seqout_sce attaches fragments to @metadata when fragments = TRUE", {
+  skip_if_not_installed("SingleCellExperiment")
+  skip_if_not_installed("Matrix")
+  a <- mock_matrix(demo_X(), demo_obs(), demo_var())
+  a$sample <- "GSM1"
+  frag_tbl <- tibble::tibble(
+    sample = "GSM1", file = "GSM1_atac_fragments.tsv.gz",
+    url = "ftp://h/GSM1_atac_fragments.tsv.gz", indexed = TRUE,
+    path = "/tmp/GSM1_atac_fragments.tsv.gz"
+  )
+
+  testthat::local_mocked_bindings(
+    seqout_counts = function(accession, ...) mock_counts(accession),
+    .select_units = function(counts, sample = NULL) list(list(label = "GSM1")),
+    .read_selected = function(counts, units, ...) list(GSM1 = a),
+    .find_fragments = function(counts, sample = NULL, fallback_series = FALSE) frag_tbl,
+    .download_fragments_tibble = function(counts, out) frag_tbl
+  )
+
+  sce <- seqout_sce("GSE156478", sample = "GSM1", fragments = TRUE, progress = FALSE)
+  expect_equal(sce@metadata$fragments, frag_tbl)
 })

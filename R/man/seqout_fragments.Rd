@@ -5,9 +5,9 @@
 \alias{SeqoutFragments}
 \title{Fragments files for an ATAC study}
 \usage{
-seqout_fragments(counts, sample = NULL, download = FALSE)
+seqout_fragments(counts, sample = NULL, download = FALSE, progress = NULL)
 
-SeqoutFragments(counts, sample = NULL, download = FALSE)
+SeqoutFragments(counts, sample = NULL, download = FALSE, progress = NULL)
 }
 \arguments{
 \item{counts}{A \code{seqout_counts} tibble from \code{\link[=seqout_counts]{seqout_counts()}}.}
@@ -17,6 +17,8 @@ in the study.}
 
 \item{download}{Fetch the files and report where they landed. \code{FALSE}, the
 default, only lists them.}
+
+\item{progress}{Show download progress. \code{NULL} inherits from \code{counts}.}
 }
 \value{
 A tibble of \code{sample}, \code{file}, \code{url}, \code{indexed} and \code{path}. \code{path} is
@@ -29,8 +31,9 @@ columns \code{chrom}, \code{start}, \code{end}, \code{barcode} and \code{read_su
 \details{
 Files download only when \code{download = TRUE}.
 
-GEO rarely holds the \code{.tbi} index Signac wants. Build one after downloading
-with \code{Rsamtools::indexTabix(path, format = "bed")}.
+GEO rarely holds the \code{.tbi} index Signac wants. A deposited one is
+downloaded beside its file. Otherwise build one after the download with
+\code{Rsamtools::indexTabix(path, format = "bed")}.
 
 That works on a CellRanger fragments file, which is bgzipped and sorted by
 coordinate. Some deposits are neither: GSE184462 ships plain-gzipped files

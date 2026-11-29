@@ -10,8 +10,8 @@ sample_detail(accession, con = .con())
 \item{accession}{Sample or experiment accession
 (GSM/SRX/DRX/ERX/SRS/DRS/ERS/SAM*).}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A tibble with detailed metadata.

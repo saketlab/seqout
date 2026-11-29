@@ -9,8 +9,8 @@ project_experiments(study, con = .con())
 \arguments{
 \item{study}{Character. Study accession (SRP/ERP/DRP/PRJ*).}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A tibble of experiment metadata.

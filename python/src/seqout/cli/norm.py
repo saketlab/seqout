@@ -73,7 +73,7 @@ _WS_RE = re.compile(r"\s+")
 
 
 def clean_text(s: str) -> str:
-    """Strip HTML tags, URLs, non-alphanumeric symbols; collapse whitespace."""
+    """Strip HTML tags, URLs and non-alphanumeric symbols, then collapse whitespace."""
     if not s:
         return ""
     s = _TAG_RE.sub(" ", str(s))
@@ -279,7 +279,7 @@ def build_records(
 
 
 class EngineError(RuntimeError):
-    """Raised with a user-facing message when an engine can't be prepared."""
+    """Raised with a user-facing message when an engine cannot be prepared."""
 
 
 _HF_TOKEN_ENV = ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_TOKEN")
@@ -312,7 +312,7 @@ def hf_repo_is_private(repo: str) -> bool:
             timeout=10,
         )
     except httpx.HTTPError:
-        return False  # network issue; let the download surface it
+        return False  # network issue: let the download surface it
     return resp.status_code in (401, 403)
 
 
@@ -322,7 +322,7 @@ def _subprocess_env() -> dict:
 
 
 def parse_model_spec(spec: str | None) -> tuple[str, str]:
-    """Parse ENGINE/MODEL into (engine, model), defaulting bare names to ollama."""
+    """Parse ENGINE/MODEL into (engine, model). Bare names default to ollama."""
     if not spec:
         return DEFAULT_ENGINE, DEFAULT_OLLAMA_MODEL
     spec = spec.strip()
@@ -389,7 +389,7 @@ class OllamaEngine:
         return self.model[len("hf.co/") :] if self.model.startswith("hf.co/") else None
 
     def ensure_ready(self, status: Callable[[str], None] | None = None) -> None:
-        """Ensure the ollama server is running and the model is available."""
+        """Start the ollama server if needed and make the model available."""
         if self.detected:
             return
         ollama_path = shutil.which("ollama")
@@ -514,7 +514,7 @@ class LlamaCppEngine(_OpenAICompatEngine):
         self.base = f"http://localhost:{port}/v1"
 
     def ensure_ready(self, status: Callable[[str], None] | None = None) -> None:
-        """Ensure the llama.cpp server is running with the model loaded."""
+        """Start the llama.cpp server if needed, with the model loaded."""
         if self.detected:
             return
         llama_server_path = shutil.which("llama-server")
@@ -560,7 +560,7 @@ class LMStudioEngine(_OpenAICompatEngine):
         self.base = f"http://localhost:{port}/v1"
 
     def ensure_ready(self, status: Callable[[str], None] | None = None) -> None:
-        """Ensure LM Studio server is running and the model is loaded."""
+        """Start the LM Studio server if needed and load the model."""
         if self.detected:
             return
         lms_path = shutil.which("lms")

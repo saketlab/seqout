@@ -10,8 +10,8 @@ spatial_summary(con = .con())
 SpatialSummary(con = .con())
 }
 \arguments{
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A one-row tibble of totals.
@@ -20,7 +20,7 @@ A one-row tibble of totals.
 Totals for studies flagged single-cell modality "Spatial Transcriptomics",
 the same population \code{\link[=spatial_projects]{spatial_projects()}} lists. \code{studies_named_platform}
 counts studies whose own text names a specific platform (Visium, Xenium,
-MERFISH, ...); the rest only say "spatial transcriptomics" generically.
+MERFISH, ...). The rest only say "spatial transcriptomics" generically.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

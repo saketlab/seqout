@@ -1,30 +1,19 @@
 """
-Verify what a given install can actually import.
+Verify what a given install can import.
 """
 
 import argparse
 import importlib
+import pkgutil
 import sys
 
-CORE = [
-    "seqout",
-    "seqout.counts",
-    "seqout.counts_ftp",
-    "seqout.counts_io",
-    "seqout.counts_model",
-    "seqout.counts_names",
-    "seqout.counts_rds",
-    "seqout.counts_readers",
-    "seqout.dataset",
-    "seqout.helpers",
-    "seqout.seqout",
-    "seqout.utils",
-    "seqout.cli.cli",
-    "seqout.clients.api",
-    "seqout.clients.parquet",
-    "seqout.models.api_models",
-    "seqout.models.parquet_models",
-]
+# walked, so a new module is checked with no list entry
+CORE = ["seqout"] + sorted(
+    m.name
+    for m in pkgutil.walk_packages(
+        importlib.import_module("seqout").__path__, "seqout."
+    )
+)
 
 OPTIONAL = ["anndata", "h5py", "rdata", "scipy.io", "scipy.sparse"]
 ACCELERATORS = ["isal"]
@@ -55,17 +44,17 @@ def main() -> int:
     print("core modules:")
     failures = check(CORE, required=True)
 
-    print("optional dependencies:")
-    failures += check(OPTIONAL, required=args.counts)
-
-    print("accelerators:")
-    check(ACCELERATORS, required=False)
-
     if args.base:
         leaked = [m for m in OPTIONAL if m.split(".")[0] in sys.modules]
         if leaked:
             print(f"FAIL: base install imported optional deps: {leaked}")
             return 1
+    else:
+        print("optional dependencies:")
+        failures += check(OPTIONAL, required=args.counts)
+
+    print("accelerators:")
+    check(ACCELERATORS, required=False)
 
     if failures:
         print(f"FAIL: {len(failures)} required import(s) failed")

@@ -135,8 +135,8 @@ test_that(".as_seqout_matrix reads a GSE through matrices", {
       seen$selected <- sample
       list(list(label = "GSM1"), list(label = "GSM2"))
     },
-    matrices = function(counts, sample = NULL) {
-      seen$matrices_sample <- sample
+    .read_selected = function(counts, units, ...) {
+      seen$read <- vapply(units, function(u) u$label, character(1))
       list(GSM1 = a, GSM2 = b)
     }
   )
@@ -146,7 +146,7 @@ test_that(".as_seqout_matrix reads a GSE through matrices", {
   expect_s3_class(out, "seqout_matrix")
   expect_identical(seen$accession, "GSE297547")
   expect_identical(seen$selected, c("GSM1", "GSM2"))
-  expect_identical(seen$matrices_sample, c("GSM1", "GSM2"))
+  expect_identical(seen$read, c("GSM1", "GSM2"))
   expect_identical(out$obs$sample, c("GSM1", "GSM1", "GSM2", "GSM2"))
 })
 
@@ -157,7 +157,7 @@ test_that(".as_seqout_matrix accepts a seqout_counts table", {
 
   testthat::local_mocked_bindings(
     .select_units = function(counts, sample = NULL) list(list(label = "GSM1")),
-    matrices = function(counts, sample = NULL) list(GSM1 = a)
+    .read_selected = function(counts, units, ...) list(GSM1 = a)
   )
 
   out <- .as_seqout_matrix(counts, sample = "GSM1")

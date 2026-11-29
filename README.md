@@ -22,33 +22,36 @@
 Clients for [seqout.org](https://seqout.org), which aggregates study metadata from
 GEO, SRA, ENA, DDBJ, ArrayExpress, GEA and GSA. 
 
-Seqout searches every database, resolves an accession to its records in every archive, accesses harmonised sample metadata, and reads GEO supplementary files as counts matrices.
+Seqout searches every database, resolves an accession to its records in every archive, gives harmonised sample metadata, and reads GEO supplementary files as counts matrices.
 
 ## CLI
 
-Install using `uv`:
+Install with `uv`:
 
 ```bash
 uv tool install seqout
 ```
 
-or using `pip`:
+or with `pip`:
 
 ```bash
 pipx install seqout
 ```
-The CLI can be used for performing search, downloading data, looking up similar datasets and more. 
+Use the CLI to search, download data and look up similar datasets.
 
 ```bash
 seqout search "liver cancer scRNA" --organism "Homo sapiens"
 seqout show GSE151530
+seqout similar GSE151530
 seqout download GSE151530
+seqout metadata GSE151530 --enriched -o samples.csv
+seqout counts GSE297547 -s GSM8994520 -o pbmc.h5ad
 ```
 Learn more about the CLI here: [https://seqout.org/cli/python/cli](https://seqout.org/cli/python/cli/) 
 
 ## Python client
 
-The python package can be installed via both `uv` and `pip`.
+Install the Python package with `uv` or `pip`.
 
 ```bash
 uv add seqout
@@ -70,7 +73,7 @@ Learn more here: [seqout.org/cli/python](https://seqout.org/cli/python/)
 
 ## R package
 
-Install using `pak`:
+Install with `pak`:
 
 ```R
 pak::pak("saketlab/seqout/R")
@@ -98,7 +101,7 @@ The Python and R clients fetch counts, cell-level metadata, and sample-level met
 
 Supplementary files are grouped into units that read as one matrix: a 10x triplet,
 a CellRanger `.h5`, an `.h5ad`, an `.rds` or a table. The manifest resolves them
-without downloading anything, and the donor covariates come from the same
+and downloads nothing, and the donor covariates come from the same
 accession.
 
 ```python
@@ -106,8 +109,8 @@ from seqout import SeqoutListCounts
 
 counts = SeqoutListCounts("GSE297547")
 counts.manifest()                        # units found, nothing downloaded yet
-m = counts.matrix(sample="GSM8994520")   # genes x cells, obs carries the donor
-adata = counts.anndata()                 # every sample, concatenated
+m = counts.matrix(sample="GSM8994520")   # cells x genes (CountMatrix), obs carries the donor
+adata = counts.anndata()                 # every sample, concatenated into AnnData
 counts.design                            # sample-level covariates
 ```
 
@@ -120,7 +123,7 @@ CountsSamples(counts, min_cell_count = 1000)
 
 ## Issues and Support
 
-Found a bug or have a feature request? Please use [GitHub Issues](https://github.com/saketlab/seqout/issues).
+Report a bug or request a feature in [GitHub Issues](https://github.com/saketlab/seqout/issues).
 
 ## License
 

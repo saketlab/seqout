@@ -13,21 +13,21 @@ DiseaseSummary(collection, con = .con())
 \item{collection}{Character. \code{"rare"}, \code{"nord"}, or a free-text disease
 name/MONDO term (e.g. \code{"fatty liver disease"}).}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
-A one-row tibble. Columns depend on \code{collection}; see Details.
+A one-row tibble. Columns depend on \code{collection}. See Details.
 }
 \description{
 \code{collection} is either a curated catalogue name (\code{"rare"} for NIH GARD,
 \code{"nord"} for NORD) or any other string, resolved as free text against the
 full MONDO ontology and expanded to its descendants. The two modes return
 different columns: a curated summary carries per-scope study counts and
-stated/read-derived sex tallies; a term summary carries
-\code{term}/\code{resolution}/\code{matched_labels} describing how the text resolved,
+stated/read-derived sex tallies. A term summary carries
+\code{term}/\code{resolution}/\code{matched_labels} that describe how the text resolved,
 plus \code{matched_samples} scoped to exactly the resolved MONDO ids (\code{samples}
-is every sample in a matching study, not just the ones that resolved).
+is every sample in a matched study, resolved or not).
 }
 \details{
 A free-text term with no MONDO match 404s.

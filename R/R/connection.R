@@ -36,12 +36,12 @@
 #' * `"parquet"` reads the Parquet dump with DuckDB through `httpfs`. It
 #'   answers SQL and can read a local dump. Requires the `duckdb` package.
 #'
-#' Select Parquet explicitly; one lookup can become a dump scan.
+#' Select Parquet explicitly: one lookup can become a dump scan.
 #'
 #' @param backend `"api"`, the default, or `"parquet"`. See the description.
 #' @param base_url Seqout server URL. Defaults to `SEQOUT_BASE_URL`, then
 #'   `"https://seqout.org"`.
-#' @param data_dir Directory or URL holding the `.parquet` files. `NULL` reads
+#' @param data_dir Directory or URL with the `.parquet` files. `NULL` reads
 #'   `"<base_url>/data"`. The `"api"` backend ignores it.
 #' @param read_only Make the DuckDB connection read-only. The default is
 #'   `FALSE`, so that [cache_table()] can write views to local storage. The
@@ -166,7 +166,7 @@ seqout_default <- function(con) {
 #' Require a REST connection
 #'
 #' Some API data is absent from the dump.
-#' @param why An extra hint naming what the dump is missing.
+#' @param why An extra hint that names what the dump is missing.
 #' @noRd
 .need_api <- function(con, what, why = NULL) {
   .check_connection(con)
@@ -196,7 +196,11 @@ seqout_default <- function(con) {
     "to query the Seqout Parquet tables (REST-only functions do not need it)."
   )
 
-  drv <- duckdb::duckdb()
+  drv <- if ("shared_home" %in% names(formals(duckdb::duckdb))) {
+    duckdb::duckdb(shared_home = FALSE)
+  } else {
+    duckdb::duckdb()
+  }
   db <- DBI::dbConnect(drv, read_only = con$read_only)
 
   for (ext in c("httpfs", "json")) {
@@ -226,9 +230,52 @@ seqout_default <- function(con) {
   db
 }
 
+#' Read one local Parquet file on an isolated in-memory DuckDB connection
+#'
+#' Kept beside `.duckdb()` so every `DBI::dbGetQuery()` call stays in the
+#' connection layer (and never touches remote Seqout views).
+#' @noRd
+.read_local_parquet <- function(path) {
+  db <- .local_duckdb()
+  on.exit(DBI::dbDisconnect(db, shutdown = TRUE), add = TRUE)
+  df <- DBI::dbGetQuery(db, "SELECT * FROM read_parquet(?)", params = list(path))
+  as.data.frame(df, stringsAsFactors = FALSE)
+}
+
+#' Write a local Parquet file as CSV and do not bring it into R
+#'
+#' COPY takes no bound parameter, so the two paths are quoted into the statement.
+#' @noRd
+.copy_local_parquet <- function(path, dst) {
+  db <- .local_duckdb()
+  on.exit(DBI::dbDisconnect(db, shutdown = TRUE), add = TRUE)
+  # a copy that stops halfway must not pass for the file
+  tmp <- paste0(dst, ".tmp")
+  on.exit(unlink(tmp), add = TRUE)
+  DBI::dbExecute(db, sprintf(
+    "COPY (SELECT * FROM read_parquet(%s)) TO %s (FORMAT CSV, HEADER)",
+    DBI::dbQuoteString(db, path), DBI::dbQuoteString(db, tmp)
+  ))
+  file.rename(tmp, dst)
+  dst
+}
+
+#' An in-memory DuckDB for a local file, with no home directory of its own
+#' @noRd
+.local_duckdb <- function() {
+  rlang::check_installed("DBI", "to read a Parquet sidecar file.")
+  rlang::check_installed("duckdb", "to read a Parquet sidecar file.")
+  drv <- if ("shared_home" %in% names(formals(duckdb::duckdb))) {
+    duckdb::duckdb(dbdir = ":memory:", shared_home = FALSE)
+  } else {
+    duckdb::duckdb(dbdir = ":memory:")
+  }
+  DBI::dbConnect(drv)
+}
+
 #' Register the remote Parquet views
 #'
-#' Views are lazy; catalog reads need them registered first.
+#' Views are lazy. Catalog reads need them registered first.
 #'
 #' @param con A Parquet `seqout_connection` from [seqout_connect()].
 #' @param tables Which tables to register. Defaults to all of them.
@@ -304,7 +351,7 @@ register_tables <- function(con = .con(), tables = NULL,
 
 #' Close a Seqout connection
 #'
-#' Parquet closes its DuckDB handle; REST has no handle.
+#' Parquet closes its DuckDB handle. REST has no handle.
 #'
 #' @param con A `seqout_connection` returned by [seqout_connect()].
 #'

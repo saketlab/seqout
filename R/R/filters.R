@@ -3,7 +3,7 @@
 #' Enumerates values accepted by [seqout_search()], with record counts.
 #'
 #' `list_assays()` returns both assay levels in a `level` column.
-#' These functions read REST; [query()] can count from the dump.
+#' These functions read REST. [query()] can count from the dump.
 #'
 #' @param con A `seqout_connection`. Defaults to the shared REST connection.
 #' @param limit The maximum number of values. Only `list_journals()` and
@@ -74,7 +74,7 @@ list_organisms <- function(con = .con(), common_names = FALSE) {
       list(scientific_name = .pnt_chr, common_name = .pnt_chr)
     ))
   }
-  # bare strings would become one column per organism name
+  # bare strings become one column per organism name
   tibble::tibble(
     scientific_name = as.character(unlist(res$organisms, use.names = FALSE))
   )
@@ -143,7 +143,7 @@ list_platforms <- function(con = .con()) {
 
 #' Refuse the server ceiling before a 422
 #'
-#' Clamping would make a short result look complete.
+#' A clamp makes a short result look complete.
 #' @noRd
 .cap <- function(limit, max = .filter_limit_max) {
   ok <- (rlang::is_scalar_double(limit) || rlang::is_scalar_integer(limit)) &&
@@ -152,4 +152,63 @@ list_platforms <- function(con = .con()) {
     cli::cli_abort("{.arg limit} must be one number between 1 and {max}.")
   }
   as.integer(limit)
+}
+
+#' The 17 harmonised sample columns served by `/stats/enriched/{column}`
+#' @noRd
+.enriched_columns <- c(
+  "tissue", "cell_type", "disease", "assay", "assay_category", "sex",
+  "organism", "development_stage", "sample_type", "strain", "treatment",
+  "cell_line", "ethnicity", "phenotype", "genetic_modification",
+  "tissue_primary_site", "tissue_site_type"
+)
+
+#' Discover harmonised sample columns and their top values
+#'
+#' Enumerates the harmonised sample metadata columns used by [sample_search()].
+#' With `column = NULL`, lists all 17 columns with `filled` and `distinct`
+#' counts (plus `enriched_projects` and `enriched_samples` attributes). With a
+#' column name (e.g. `"tissue"`, `"assay_category"`, `"sample_type"`), returns
+#' up to 100 top values and sample counts for that column.
+#'
+#' Reads REST.
+#'
+#' @param column Optional harmonised sample column name. `NULL` (default)
+#'   lists all 17 columns with coverage counts.
+#' @param limit Maximum top values to return when `column` is given, 1 to 100.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
+#'
+#' @return A tibble of `(name, filled, distinct)` when `column` is `NULL`, or
+#'   `(value, count)` when `column` is given.
+#'
+#' @seealso [sample_search()], [filter_values].
+#'
+#' @export
+#' @examplesIf SeqoutOnline()
+#' \donttest{
+#' ListSampleValues()
+#' ListSampleValues("sample_type", limit = 15)
+#' }
+list_sample_values <- function(column = NULL, limit = 50, con = .con()) {
+  .need_api(con, "list_sample_values")
+  if (is.null(column)) {
+    res <- .api_get(con, "/stats/enriched")
+    out <- .pnt_tibble(
+      .as_record_list(res$columns),
+      list(name = .pnt_chr, filled = .pnt_num, distinct = .pnt_num)
+    )
+    attr(out, "enriched_projects") <- .pnt_num(res$enriched_projects)
+    attr(out, "enriched_samples") <- .pnt_num(res$enriched_samples)
+    return(out)
+  }
+  col <- tolower(trimws(as.character(column)[1]))
+  if (is.na(col) || !nzchar(col)) {
+    cli::cli_abort("{.arg column} must name a harmonised sample column.")
+  }
+  .check_filter_names(
+    stats::setNames(list(TRUE), col), .enriched_columns, "harmonised sample column"
+  )
+  lim <- .cap(limit, max = 100L)
+  res <- .api_get(con, paste0("/stats/enriched/", col), limit = lim)
+  .pnt_tibble(res$values %||% list(), list(value = .pnt_chr, count = .pnt_num))
 }

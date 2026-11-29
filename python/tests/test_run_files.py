@@ -1,4 +1,4 @@
-"""Run-file listing and download choice, matching the R client's run_files()."""
+"""Run-file listing and download choice, the same as the R client's run_files()."""
 
 from __future__ import annotations
 

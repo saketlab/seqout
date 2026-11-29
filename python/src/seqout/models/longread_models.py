@@ -7,7 +7,9 @@ where the enclosing study supplies `study_accession`.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from seqout.models.models import Facets, FacetValue, OffsetPage, TotalContainer
 
@@ -24,7 +26,7 @@ class LongreadRun(BaseModel):
     chemistry: str | None = None
     # exact=bam header, declared=ont protocol, bucket=instrument_model, else unknown
     chemistry_confidence: str | None = None
-    # display spelling of chemistry_confidence; sort and filter on that instead
+    # display spelling of chemistry_confidence. Sort and filter on that instead.
     chemistry_confidence_label: str | None = None
     chemistry_source: str | None = None
     basecaller_software: str | None = None
@@ -109,6 +111,21 @@ class LongreadProject(BaseModel):
     n_chemistry_runs: int | None = None
     n_chemistry_exact: int | None = None
 
+    @field_validator(
+        "accessions",
+        "archives",
+        "technologies",
+        "platforms",
+        "instrument_models",
+        "library_strategies",
+        "organisms",
+        mode="before",
+    )
+    @classmethod
+    def _null_is_empty(cls, v: Any) -> Any:
+        # the server sends null for a study with no experiment rows
+        return [] if v is None else v
+
 
 LongreadFacets = Facets
 
@@ -117,4 +134,4 @@ LongreadProjectsResponse = OffsetPage[LongreadProject]
 
 
 class LongreadProjects(TotalContainer[LongreadProject]):
-    """Studies matching `fetch_longread_projects`, with the server's total."""
+    """Studies that match `fetch_longread_projects`, with the server's total."""

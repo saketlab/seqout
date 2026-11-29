@@ -33,8 +33,8 @@ SearchFacets(
 \item{exclude_ontology}{Ontologies to keep out of the query expansion. See
 \code{\link[=seqout_search]{seqout_search()}}.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A tibble of \code{facet}, \code{value}, \code{count} and \code{score}, with \code{total} and

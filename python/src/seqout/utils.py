@@ -7,7 +7,13 @@ from urllib.parse import urlparse
 
 import pandas as pd
 
-from seqout.constants import COUNTRY_CODE_MAP, COUNTRY_NAME_MAP
+from seqout.constants import (
+    COUNTRY_ALPHA2_TO_ALPHA3,
+    COUNTRY_ALPHA3_TO_ALPHA2,
+    COUNTRY_CODE_MAP,
+    COUNTRY_NAME_ALIASES,
+    COUNTRY_NAME_MAP,
+)
 from seqout.models.api_models import RunFile, StudyRunsResult
 
 logger = logging.getLogger(__name__)
@@ -18,7 +24,7 @@ StudyRunDownloadMode = Literal["fastq", "sra", "sra_lite"]
 def _run_files_to_fetch(
     runs: Iterable[StudyRunsResult], mode: StudyRunDownloadMode | None
 ) -> list[RunFile]:
-    """Pick each run's files in `mode`; skip runs not served so, fail if all are."""
+    """Pick each run's files in `mode`. Skip runs not served so, fail if all are."""
     per_run = [(r.run_accession, r.files(mode)) for r in runs]
     files = [f for _, fs in per_run for f in fs]
     if not files:
@@ -47,6 +53,13 @@ def _url_destinations(
     return dest
 
 
+def _md5_by_url(urls: list[str], md5s: list[str | None] | None) -> dict[str, str]:
+    """Key each checksum by its normalized URL, as `_url_destinations` keys paths."""
+    return {
+        _normalize_url(u): m for u, m in zip(urls, md5s or [], strict=bool(md5s)) if m
+    }
+
+
 def _normalize_num_workers(num_workers: int | None) -> int:
     if num_workers is None:
         cpu_count = os.cpu_count() or 1
@@ -67,14 +80,56 @@ def _normalize_url(url: str) -> str:
     return url
 
 
-def country_name_to_code(name: str) -> str | None:
-    """Return the ISO 3166-1 alpha-3 code for a country name, or None."""
-    return COUNTRY_NAME_MAP.get(name)
+_COUNTRY_NAME_LOWER: dict[str, str] = {
+    k.lower(): v for k, v in COUNTRY_NAME_MAP.items()
+}
+
+
+def country_name_to_code(name: str, *, alpha2: bool = False) -> str | None:
+    """
+    Return the ISO 3166-1 code for a country name, or None.
+
+    Returns an alpha-3 code by default (`"IND"`), or alpha-2 (`"IN"`) when
+    `alpha2=True`. Matching is case-insensitive and recognizes common short
+    names such as `"United States"` and `"UK"`.
+    """
+    cleaned = name.strip()
+    a3 = COUNTRY_NAME_MAP.get(cleaned) or _COUNTRY_NAME_LOWER.get(cleaned.lower())
+    if a3 is None:
+        alias = COUNTRY_NAME_ALIASES.get(cleaned.lower())
+        if alias and len(alias) == 2:  # noqa: PLR2004
+            return alias if alpha2 else None
+        a3 = alias
+    if a3 is None:
+        return None
+    return COUNTRY_ALPHA3_TO_ALPHA2.get(a3) if alpha2 else a3
 
 
 def country_code_to_name(code: str) -> str | None:
-    """Return the country name for an ISO 3166-1 alpha-3 code, or None."""
-    return COUNTRY_CODE_MAP.get(code)
+    """
+    Return the country name for an ISO 3166-1 alpha-2 or alpha-3 code, or None.
+
+    Accepts both `"IN"` and `"IND"`, case-insensitively.
+    """
+    key = code.strip().upper()
+    if len(key) == 2:  # noqa: PLR2004
+        key = COUNTRY_ALPHA2_TO_ALPHA3.get(key, "")
+    return COUNTRY_CODE_MAP.get(key)
+
+
+def _normalize_country_alpha2(code: str) -> str:
+    """Accept an alpha-2 code, alpha-3 code, or country name for `/country/{code}`."""
+    raw = code.strip()
+    up = raw.upper()
+    if up in COUNTRY_ALPHA3_TO_ALPHA2:
+        return COUNTRY_ALPHA3_TO_ALPHA2[up]
+    if up in ("TWN", "HKG"):
+        return COUNTRY_NAME_ALIASES[up.lower()]
+    if len(up) != 2:  # noqa: PLR2004
+        found = country_name_to_code(raw, alpha2=True)
+        if found:
+            return found
+    return up
 
 
 def _characteristics(channel: Any) -> dict[str, str]:

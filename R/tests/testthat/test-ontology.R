@@ -60,7 +60,7 @@ test_that("ontology refuses a Parquet connection", {
   )
 })
 
-# "t cell" carries its own CL id; "nbc" carries none and has to borrow from a
+# "t cell" carries its own CL id. "nbc" carries none and has to borrow from a
 # synonym one hop away.
 graph_tibble <- function(term) {
   rows <- list(
@@ -131,4 +131,48 @@ test_that("map_to_ontology adds one column per column, and refuses Parquet", {
 
   expect_error(map_to_ontology(meta, "nope"), "not a column")
   expect_error(map_to_ontology(meta, "celltype", con = fake_con()), "REST API")
+})
+
+test_that("map_to_ontology(fuzzy = TRUE) takes the term that ontology_match finds", {
+  testthat::local_mocked_bindings(ontology_match = function(labels, ontology = NULL, ...) {
+    expect_equal(ontology, "CL")
+    data.frame(label = "CD14 Mono", id = "CL:0001054", name = "cd14 positive monocyte", match = "fuzzy")
+  })
+  out <- map_to_ontology(data.frame(label = c(" CD14 Mono", "Doublet", NA)), "label", ontology = "CL", fuzzy = TRUE)
+  expect_equal(out$label_ontology_id, c("CL:0001054", NA, NA))
+  expect_equal(out$label_ontology_name, c("cd14 positive monocyte", NA, NA))
+  expect_equal(out$label_ontology_match, c("fuzzy", NA, NA))
+  expect_error(map_to_ontology(data.frame(l = "x"), "l", use_synonyms = TRUE, fuzzy = TRUE), "use_synonyms")
+})
+
+test_that("ontology_descendants walks down and keeps one ontology", {
+  graph <- list(
+    "t cell" = list(
+      name = "t cell", xrefs = list("CL:1", "MeSH:D1"),
+      children = list(
+        list(name = "cd4 t cell", xrefs = list("CL:2"), has_children = TRUE),
+        list(name = "jurkat", xrefs = list("CVCL_0065"), has_children = TRUE)
+      )
+    ),
+    "cd4 t cell" = list(
+      name = "cd4 t cell", xrefs = list("CL:2"),
+      children = list(list(name = "th1 cell", xrefs = list("CL:3")))
+    )
+  )
+  asked <- character()
+  local_mocked_bindings(.api_get = function(con, path, ..., term) {
+    asked <<- c(asked, term)
+    graph[[term]]
+  })
+  con <- seqout_connect("api")
+  expect_equal(ontology_descendants("t cell", ontology = "CL", con = con), c("CL:1", "CL:2", "CL:3"))
+  # the cell line has no CL identifier, so its children are not read
+  expect_equal(asked, c("t cell", "cd4 t cell"))
+  expect_equal(ontology_descendants("t cell", depth = 1, ontology = "CL", con = con), c("CL:1", "CL:2"))
+})
+
+test_that("seqout_example lists the bundled files and gives a path", {
+  expect_true("sex/GSE135251-liver-excerpt.tsv.gz" %in% seqout_example())
+  expect_true(file.exists(seqout_example("sex/GSE135251-liver-excerpt.tsv.gz")))
+  expect_error(seqout_example("no-such-file"))
 })

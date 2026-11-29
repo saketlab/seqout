@@ -9,12 +9,13 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     field_validator,
     model_validator,
 )
 
-from seqout.constants import ONTOLOGIES
 from seqout.models.models import BaseContainer
+from seqout.ontology_match import check_ontology
 
 _MAX_QUERY_LENGTH = 500
 
@@ -42,9 +43,9 @@ class SearchParams(BaseModel):
     q: str | None = None  # optional when at least one filter is set (query-less)
     db: Literal["geo", "sra", "arrayexpress", "ena", "gsa", "dra", "gea"] | None = None
     organism: str | None = None
-    library_strategy: list[str] | None = None  # GEO/SRA only; NULL elsewhere
-    library_source: list[str] | None = None  # SRA only; NULL elsewhere
-    platform: list[str] | None = None  # GEO/SRA only; NULL elsewhere
+    library_strategy: list[str] | None = None  # GEO/SRA only, NULL elsewhere
+    library_source: list[str] | None = None  # SRA only, NULL elsewhere
+    platform: list[str] | None = None  # GEO/SRA only, NULL elsewhere
     country: list[str] | None = None
     journal: list[str] | None = None
     instrument_model: list[str] | None = None
@@ -53,7 +54,7 @@ class SearchParams(BaseModel):
     long_read: bool | None = None
     sortby: Literal["citations", "journal", "year"] | None = None
     order: Literal["asc", "desc"] | None = "desc"
-    date_from: str | None = None  # ISO yyyy-mm-dd; server filters on updated_at
+    date_from: str | None = None  # ISO yyyy-mm-dd. Server filters on updated_at.
     date_to: str | None = None
     # exact-term search flag for boolean syntax and expansion-off queries
     structured: bool | None = None
@@ -72,16 +73,8 @@ class SearchParams(BaseModel):
         """Match the id whatever the caller capitalised: MeSH is easy to lose."""
         if v is None:
             return None
-        known = {o.casefold(): o for o in ONTOLOGIES}
-        out = [known.get(str(o).strip().casefold(), str(o).strip()) for o in v]
-        unknown = [o for o in out if o not in ONTOLOGIES]
-        if unknown:
-            msg = (
-                f"unknown ontology {', '.join(unknown)}; "
-                f"available: {', '.join(ONTOLOGIES)}"
-            )
-            raise ValueError(msg)
-        return out
+        # an empty name names no ontology
+        return [o for o in (check_ontology(str(o).strip()) for o in v) if o]
 
     @field_validator("q")
     @classmethod
@@ -104,7 +97,7 @@ class StructuredSearchParams(BaseModel):
     """
     Parameters accepted by the ``/search/structured`` endpoint.
 
-    Unsupported full-text fields are forbidden here because FastAPI would drop
+    Unsupported full-text fields are forbidden here because FastAPI drops
     undeclared query parameters silently.
     """
 
@@ -132,7 +125,7 @@ class StructuredSearchParams(BaseModel):
     geo_lng: float | None = None
     geo_radius_km: float | None = None
     # day-granularity bounds. published_* is study release date.
-    # pub_date_* is linked paper date; full day-level dates only.
+    # pub_date_* is linked paper date. Full day-level dates only.
     published_after: str | None = None
     published_before: str | None = None
     pub_date_after: str | None = None
@@ -188,7 +181,7 @@ class InstituteFacet(BaseModel):
 
 
 class PublicationLookupResult(BaseModel):
-    """Reverse lookup: a publication (pmid/doi) -> its linked projects."""
+    """Reverse lookup: the projects linked to a publication (pmid/doi)."""
 
     pmid: str | None = None
     doi: str | None = None
@@ -205,11 +198,14 @@ class PublicationLookupResult(BaseModel):
 
 class SearchResult(BaseModel):
     accession: str
+    alias: list[str] = []
     title: str
     summary: str | None = None
+    published_at: str | None = None
     updated_at: str | None = None
     organisms: list[str] = []
     countries: list[str] = []
+    library_strategies: list[str] = []
     rank: float | None = None  # NULL on query-less (filter-only) search: no FTS score
     source: str | None = None  # absent on /author/projects rows (derive from prefix)
     total_count: int | None = None
@@ -227,11 +223,21 @@ class SearchResult(BaseModel):
     single_cell_modality: str | None = None
 
     @field_validator(
-        "organisms", "countries", "instrument_models", "publications", mode="before"
+        "alias",
+        "organisms",
+        "countries",
+        "library_strategies",
+        "instrument_models",
+        "publications",
+        mode="before",
     )
     @classmethod
     def _null_to_empty_list(cls, v: Any) -> list:
-        return v or []
+        if not v:
+            return []
+        if isinstance(v, str):
+            return [v]
+        return v
 
     @field_validator("citation_count", mode="before")
     @classmethod
@@ -261,9 +267,9 @@ class SearchResult(BaseModel):
 
 
 class NextCursor(BaseModel):
-    rank: float | None = None  # rank-based paging; absent when sorting
+    rank: float | None = None  # rank-based paging, absent for a sorted search
     accession: str
-    sort_value: float | None = None  # present when paging a sorted search
+    sort_value: float | None = None  # present for a sorted search
 
 
 class SearchCorrection(BaseModel):
@@ -292,9 +298,13 @@ class SearchResponse(BaseModel):
     took_ms: float
     next_cursor: NextCursor | None = None
     correction: SearchCorrection | None = None
+    # /search/nl only: how the server read the sentence
+    parsed: dict[str, Any] | None = None
 
     def to_results(self) -> SearchResults:
-        return SearchResults(self.results)
+        out = SearchResults(self.results)
+        out._parsed = self.parsed  # noqa: SLF001 - the container is this module's
+        return out
 
 
 class SupplementaryFile(BaseModel):
@@ -346,7 +356,7 @@ class BamFile(BaseModel):
     One submitted alignment file and where it can be read.
 
     `url`/`https_url` are anonymous. `s3_url` is requester-pays and bills the
-    caller, so callers see it without fetching.
+    caller, so callers see it without a fetch.
     """
 
     run_accession: str | None = None
@@ -411,7 +421,7 @@ class BamsResponse(BaseModel):
 
 
 class SearchTotal(BaseModel):
-    """Just the count from /search/facets; the facet buckets are ignored."""
+    """The count from /search/facets. The facet buckets are ignored."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -420,6 +430,13 @@ class SearchTotal(BaseModel):
 
 class SearchResults(BaseContainer[SearchResult]):
     """Search hits with subsetting and summary helpers."""
+
+    _parsed: dict[str, Any] | None = PrivateAttr(default=None)
+
+    @property
+    def parsed(self) -> dict[str, Any] | None:
+        """How the server read the sentence. Set by `search_nl()` only."""
+        return self._parsed
 
     def offset(self, n: int) -> SearchResults:
         """Drop the first n hits."""
@@ -523,8 +540,15 @@ class SearchResults(BaseContainer[SearchResult]):
         return self.sort_by("citation_count", reverse=True).limit(n)
 
     def most_recent(self, n: int = 10) -> SearchResults:
-        """Return the n most recently updated hits."""
-        return self.sort_by("updated_at", reverse=True).limit(n)
+        """Return the n most recently published (or updated) hits."""
+        dated = [r for r in self.root if (r.published_at or r.updated_at) is not None]
+        undated = [r for r in self.root if (r.published_at or r.updated_at) is None]
+        ordered = sorted(
+            dated,
+            key=lambda r: r.published_at or r.updated_at or "",
+            reverse=True,
+        )
+        return SearchResults(ordered + undated).limit(n)
 
 
 class AuthorProjectsResponse(BaseModel):
@@ -604,7 +628,7 @@ class ProjectMetadataResult(BaseModel):
     accession: str
     alias: list[str] = []
     title: str
-    # GEO/GEA send summary and SRA sends abstract, matching the frontend fallback.
+    # GEO/GEA send summary and SRA sends abstract, as in the frontend fallback.
     summary: str | None = Field(
         default=None,
         validation_alias=AliasChoices("summary", "abstract"),
@@ -633,11 +657,15 @@ class ProjectMetadataResult(BaseModel):
     is_single_cell: bool | None = None
     single_cell_modality: str | None = None
     has_long_read: bool | None = None
+    has_enriched: bool | None = None
+    linked_accessions: list[str] = []
+    submitter_alias: str | None = None
+    library_strategies: list[str] = []
 
     @field_validator("supplementary_data", mode="before")
     @classmethod
     def _flatten_supplementary_data(cls, v: Any) -> list[tuple[str, str]]:
-        # GEO uses {"#text": url, "@type": kind}; DDBJ/GEA uses {"url", "name"}.
+        # GEO uses {"#text": url, "@type": kind}. DDBJ/GEA uses {"url", "name"}.
         out: list[tuple[str, str]] = []
         for item in v or []:
             if not isinstance(item, dict):
@@ -649,6 +677,8 @@ class ProjectMetadataResult(BaseModel):
 
     @field_validator(
         "alias",
+        "linked_accessions",
+        "library_strategies",
         "relations",
         "neighbors",
         "samples_ref",
@@ -692,7 +722,7 @@ class ProjectCrossReferenceResult(BaseModel):
     accession: str
     link_type: str
     source: str
-    # via_pmid marks a publication match, which may cover different samples.
+    # via_pmid marks a publication match, which can cover different samples.
     via_pmid: str | None = None
     title: str | None = None
 
@@ -787,17 +817,17 @@ class AccessionClassification(BaseModel):
     archive: str | None = None
 
 
-# best host first; mirrors the R client's .run_modes
+# best host first. Mirrors the R client's .run_modes.
 RUN_MODES: dict[str, tuple[str, ...]] = {
     "fastq": ("fastq_ftp",),
     "sra": ("ncbi_sra_url_aws", "ncbi_sra_normalized_url", "sra_ftp"),
     "sra_lite": ("ncbi_sra_lite_url", "ncbi_sra_url"),
 }
-# fastq needs no conversion; SRA lite bins quality scores
+# fastq needs no conversion. SRA lite bins quality scores.
 RUN_AUTO_ORDER = ("fastq", "sra", "sra_lite")
 # requester-pays buckets bill the caller
 _REQUESTER_PAYS = ("s3", "gcs")
-# archive-owned copies publish checksums; NCBI SRA copies do not
+# archive-owned copies publish checksums. NCBI SRA copies do not.
 _RUN_MD5_OF = {"fastq_ftp": "fastq_md5", "sra_ftp": "sra_md5"}
 _RUN_BYTES_OF = {
     "fastq_ftp": "fastq_bytes",
@@ -870,7 +900,7 @@ class StudyRunsResult(BaseModel):
 
         `mode=None` takes the first of fastq, sra and sra_lite the run offers.
         A paired run lists both mates. `bytes`/`md5` are `None` where the archive
-        publishes none; NCBI copies carry no checksum.
+        publishes none. NCBI copies carry no checksum.
         """
         check_run_mode(mode)
         for m in (mode,) if mode else RUN_AUTO_ORDER:
@@ -905,16 +935,16 @@ class StudyRunsResult(BaseModel):
 
 class StudyRunsResults(BaseContainer[StudyRunsResult]):
     def files(self, mode: str | None = None) -> list[RunFile]:
-        """Return every run's files in `mode`; runs not served that way add none."""
+        """Return every run's files in `mode`. Runs not served that way add none."""
         return [f for r in self for f in r.files(mode)]
 
     def total_bytes(self, mode: str | None = None) -> int:
-        """Bytes across every run's files in `mode`; files without a size add 0."""
+        """Bytes across every run's files in `mode`. Files without a size add 0."""
         return sum(f.bytes or 0 for f in self.files(mode))
 
     def formats(self) -> dict[str, int]:
         """How many runs are served in each download mode."""
-        # a set URL column is enough; skips building RunFiles
+        # a set URL column is enough, so no RunFiles are built
         return {
             m: sum(
                 1
@@ -968,7 +998,7 @@ class ExperimentSampleChannel(BaseModel):
     @field_validator("characteristics", mode="before")
     @classmethod
     def _flatten_characteristics(cls, v: Any) -> dict[str, str]:
-        if isinstance(v, dict):  # single characteristic isn't wrapped in a list
+        if isinstance(v, dict):  # single characteristic is not wrapped in a list
             v = [v]
         result: dict[str, str] = {}
         for item in v or []:
@@ -995,7 +1025,7 @@ class ExperimentSample(BaseModel):
     def _flatten_supplementary_data(cls, v: Any) -> list[str]:
         if not v:
             return []
-        if isinstance(v, dict):  # single file isn't wrapped in a list
+        if isinstance(v, dict):  # single file is not wrapped in a list
             v = [v]
         return [item["#text"] for item in v]
 
@@ -1045,8 +1075,23 @@ class OntologyName(BaseModel):
     name: str
     # Source CURIEs: UBERON:0002107, MeSH:D008099, HGNC:5, CVCL_0030.
     xrefs: list[str] = []
-    # Sent for children only; a synonym is the same node, so it never has any.
+    # Sent for children only. A synonym is the same node, so it never has any.
     has_children: bool = False
+
+
+class OntologyHit(OntologyName):
+    """One term a fuzzy name search found, with the index's relevance score."""
+
+    score: float = 0.0
+
+
+class OntologySearchResult(BaseModel):
+    """Terms whose names resemble a query, best first."""
+
+    model_config = ConfigDict(extra="allow")
+
+    query: str = ""
+    terms: list[OntologyHit] = []
 
 
 class OntologyTerm(BaseModel):
@@ -1075,3 +1120,119 @@ class OntologyTerm(BaseModel):
         """The ontologies behind this term: the prefix of each xref, deduped."""
         seen = {x.split(":")[0].split("_")[0] for x in self.xrefs}
         return sorted(seen)
+
+
+class SimilarStudy(BaseModel):
+    """One precomputed nearest neighbor of a study in embedding space."""
+
+    model_config = ConfigDict(extra="allow")
+
+    accession: str
+    distance: float | None = None
+    title: str | None = None
+    organisms: list[str] = []
+    source: str | None = None
+
+    @field_validator("organisms", mode="before")
+    @classmethod
+    def _null_to_empty_list(cls, v: Any) -> list:
+        return v or []
+
+
+class SimilarStudies(BaseContainer[SimilarStudy]):
+    """Studies closest to a given accession in embedding space."""
+
+    def __init__(self, root: list[SimilarStudy], /, **kwargs: Any) -> None:
+        super().__init__(root)
+        self.__dict__["accession"] = kwargs.get("accession")
+
+    @property
+    def accession(self) -> str | None:
+        """The seed accession whose neighbors were retrieved."""
+        return self.__dict__["accession"]
+
+
+class SimilarStudiesResponse(BaseModel):
+    """The `/project/{accession}/similar` envelope."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    accession: str | None = None
+    total: int = 0
+    similar: list[SimilarStudy] = []
+
+
+class ConvertedAccession(BaseModel):
+    """One accession's cross-archive resolution and existence check."""
+
+    model_config = ConfigDict(extra="allow")
+
+    input: str
+    valid: bool = False
+    exists: bool = False
+    kind: str | None = None
+    database: str | None = None
+    project: str | None = None
+    related: dict[str, list[str]] = {}
+    inferred: list[dict[str, Any]] | None = None
+    targets: list[str] | None = None
+
+    @field_validator("related", mode="before")
+    @classmethod
+    def _null_to_empty_dict(cls, v: Any) -> dict:
+        return v or {}
+
+
+class ConvertedAccessions(BaseContainer[ConvertedAccession]):
+    """Cross-archive conversion results for one or more accessions."""
+
+
+class ConvertAccessionsResponse(BaseModel):
+    """The `POST /convert` envelope."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    total: int = 0
+    results: list[ConvertedAccession] = []
+
+
+class LastUpdatedSource(BaseModel):
+    """Latest indexed release timestamp for one archive."""
+
+    source: str
+    last_updated: str | None = None
+
+
+class LastUpdated(BaseContainer[LastUpdatedSource]):
+    """Index freshness per archive, with overall timestamp and server version."""
+
+    def __init__(self, root: list[LastUpdatedSource], /, **kwargs: Any) -> None:
+        super().__init__(root)
+        self.__dict__["last_updated"] = kwargs.get("last_updated")
+        self.__dict__["server_version"] = kwargs.get("server_version")
+
+    @property
+    def last_updated(self) -> str | None:
+        """Most recent timestamp across the queried archive(s)."""
+        return self.__dict__["last_updated"]
+
+    @property
+    def by_source(self) -> dict[str, str | None]:
+        """Per-archive latest timestamps."""
+        return {r.source: r.last_updated for r in self.root}
+
+    @property
+    def server_version(self) -> str | None:
+        """Deployed backend version string."""
+        return self.__dict__["server_version"]
+
+
+class LastUpdatedResponse(BaseModel):
+    """The `/stats/last-updated` envelope."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    db: str | None = None
+    last_updated: str | None = None
+    by_source: dict[str, str | None] | None = None
+    server_version: str | None = None

@@ -70,4 +70,4 @@ SpatialProjectsResponse = OffsetPage[SpatialProject]
 
 
 class SpatialProjects(TotalContainer[SpatialProject]):
-    """Studies matching `fetch_spatial_projects`, with the server's total."""
+    """Studies that match `fetch_spatial_projects`, with the server's total."""

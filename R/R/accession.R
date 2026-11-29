@@ -1,7 +1,7 @@
 #' Accession registry
 #'
 #' Rows map accession shape to entity, archive, table, and child table.
-#' Order matters: E-GEAD-N precedes E-[A-Z]{4}-N; PRJC*/SAMC precede PRJ*/SAM*.
+#' Order matters: E-GEAD-N precedes E-[A-Z]{4}-N. PRJC*/SAMC precede PRJ*/SAM*.
 #' @noRd
 .accession_registry <- list(
   list(
@@ -58,7 +58,7 @@
   ),
   list(pattern = "^(CRR|HRR)\\d+$", entity = "run", archive = "gsa"),
   list(pattern = "^(CRX|HRX)\\d+$", entity = "experiment", archive = "gsa"),
-  list(pattern = "^HRS\\d+$", entity = "sample", archive = "gsa")
+  list(pattern = "^(CRS|HRS)\\d+$", entity = "sample", archive = "gsa")
 )
 
 #' Registry row for an accession, or NULL
@@ -76,7 +76,7 @@
 #' @noRd
 .sq_shapes <- paste0(
   "GSE/GSM (GEO), SRP/SRX/SRS/SRR (SRA), ERP/DRP (ENA, DDBJ), ",
-  "CRA/HRA/CRX/HRX/CRR/HRR/HRS (GSA), E-MTAB-N and E-GEAD-N ",
+  "CRA/HRA/CRX/HRX/CRR/HRR/CRS/HRS (GSA), E-MTAB-N and E-GEAD-N ",
   "(ArrayExpress, GEA), PRJ and SAM (BioProject, BioSample)"
 )
 

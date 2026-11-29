@@ -8,7 +8,9 @@ Seqout = SeqoutAPIClient
 
 
 @overload
-def connect_to_seqout(backend: Literal["api"], **kwargs: Any) -> SeqoutAPIClient: ...
+def connect_to_seqout(
+    backend: Literal["api"] = "api", **kwargs: Any
+) -> SeqoutAPIClient: ...
 @overload
 def connect_to_seqout(
     backend: Literal["parquet"], **kwargs: Any
@@ -41,6 +43,9 @@ def connect_to_seqout(
             return SeqoutAPIClient(**kwargs)
         case "parquet":
             return SeqoutParquetClient(**kwargs)
+        case _:
+            msg = f"backend must be 'api' or 'parquet', got {backend!r}"
+            raise ValueError(msg)
 
 
 connect = connect_to_seqout

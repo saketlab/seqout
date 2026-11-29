@@ -27,7 +27,7 @@ sample_detail <- function(accession, con = .con()) {
   }
 
   result <- .api_get(con, paste0("/sample-detail/", accession))
-  # return the record the accession names; seqout_get() reaches the envelope
+  # return the record the accession names. seqout_get() reaches the envelope
   record <- if (identical(result$sample_type, "sra_experiment")) {
     result$experiment
   } else {

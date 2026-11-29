@@ -79,11 +79,11 @@ def test_disease_aliases_resolves_a_known_name():
 
 
 @pytest.mark.network
-def test_tissue_and_disease_term_are_not_yet_deployed():
-    """/tissue and free-text /disease 404 until deployed; then assert real data."""
+def test_tissue_and_disease_term_endpoints_return_real_data():
+    """/tissue and free-text /disease resolve ontology terms on the live API."""
     sq = connect("api")
     with _skip_if_offline():
-        with pytest.raises(requests.HTTPError):
-            sq.fetch_tissue_summary("liver")
-        with pytest.raises(requests.HTTPError):
-            sq.fetch_disease_summary("fatty liver disease")
+        tissue = sq.fetch_tissue_summary("liver")
+        disease = sq.fetch_disease_summary("fatty liver disease")
+    assert tissue.studies > 0
+    assert disease.studies > 0

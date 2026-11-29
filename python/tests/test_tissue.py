@@ -77,15 +77,15 @@ class TestTissueProjectsPaging:
         )
         out = sq.fetch_tissue_projects("liver", limit=None)
         assert [r.study_accession for r in out] == ["GSE1", "GSE2"]
-        assert seen[0]["cursor_sort"] is None
-        assert seen[0]["cursor_acc"] is None
+        assert "cursor_sort" not in seen[0]
+        assert "cursor_acc" not in seen[0]
         assert seen[1]["cursor_sort"] == 0
         assert seen[1]["cursor_acc"] == "GSE1"
 
     def test_a_null_next_cursor_stops_the_walk_even_with_room_left(
         self, mock_paginated_client
     ):
-        # next_cursor decides the last page; a stale total would page forever
+        # next_cursor decides the last page. A stale total pages forever
         sq, seen = mock_paginated_client(
             [{"total": 9, "count": 0, "next_cursor": None, "results": []}]
         )

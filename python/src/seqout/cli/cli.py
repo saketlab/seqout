@@ -13,8 +13,11 @@ import math
 import os
 import re
 import sys
+import warnings
+from concurrent.futures import ThreadPoolExecutor
+from importlib.metadata import version
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import questionary
 from rich.console import Console
@@ -22,7 +25,13 @@ from rich.live import Live
 from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.table import Table
+from rich_argparse import RichHelpFormatter
 
+from seqout.aria2 import install_aria2c
+from seqout.cli.collections import add_parser as add_collection_parser
+from seqout.cli.collections import cmd_collection
+from seqout.cli.counts import add_parser as add_counts_parser
+from seqout.cli.counts import cmd_counts
 from seqout.cli.norm import (
     LABEL_FIELDS,
     SYS_PROMPT,
@@ -38,11 +47,24 @@ from seqout.cli.norm import (
     parse_model_spec,
     set_hf_token,
 )
+from seqout.cli.save import FORMATS, save_rows
+from seqout.cli.tables import TABLES, cmd_table, show_table
+from seqout.cli.tables import add_parsers as add_table_parsers
 from seqout.clients.parquet import (
     _ALL_PARQUET_FILES,
     SeqoutParquetClient,
 )
 from seqout.constants import ONTOLOGIES, PARQUET_DUMP_BASE_URL
+from seqout.dataset import (
+    _ACCESSION_TABLE,
+    _EXP_PREFIXES,
+    _GEO_PREFIXES,
+    _RUN_PREFIXES,
+    _SAMPLE_PREFIXES,
+    _STUDY_PREFIXES,
+    dump_records,
+    flatten_records,
+)
 from seqout.models.api_models import (
     ExperimentSample,
     RunFile,
@@ -53,16 +75,19 @@ from seqout.models.api_models import (
     StudyRunsResults,
 )
 from seqout.models.parquet_models import GeoSample
-from seqout.search_plan import apply_plan, plan_search
+from seqout.search_plan import MICROBE_SCAN, apply_plan, keep_studies, plan_search
 from seqout.seqout import connect_to_seqout
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
+
+    from rich.style import StyleType
 
     from seqout.clients.api import SeqoutAPIClient
     from seqout.utils import StudyRunDownloadMode
 
-VALID_PREFIXES = ("GSE", "GSM", "SRP", "SRS", "SRX")
+# projects, plus the three child shapes the default command resolves. No runs
+VALID_PREFIXES = (*_GEO_PREFIXES, *_STUDY_PREFIXES, "GSM", "SRS", "SRX")
 
 
 def _accession(value: str) -> str:
@@ -80,7 +105,7 @@ _YEAR_DIGITS = 4
 
 
 def _date_bound(s: str, *, is_end: bool) -> datetime.date | None:
-    """Parse one date bound; yyyy expands to Jan 1 or Dec 31 by side."""
+    """Parse one date bound. A yyyy expands to Jan 1 or Dec 31 by side."""
     s = s.strip()
     if not s:
         return None
@@ -108,17 +133,23 @@ def _date_range(value: str) -> DateRange:
 def _run_download(args: argparse.Namespace) -> None:
     parquet = args.parquet is not None
     source = args.parquet or None
+    show = not getattr(args, "quiet", False)
     if args.supplementary:
         cmd_download_supplementary(
-            args.accession, args.out, parquet=parquet, source=source
+            args.accession, args.out, parquet=parquet, source=source, progress=show
         )
     elif args.sample_supplementary:
         cmd_download_sample_supplementary(
-            args.accession, args.out, parquet=parquet, source=source
+            args.accession, args.out, parquet=parquet, source=source, progress=show
         )
     elif args.runs_mode:
         cmd_download_runs(
-            args.accession, args.out, args.runs_mode, parquet=parquet, source=source
+            args.accession,
+            args.out,
+            args.runs_mode,
+            parquet=parquet,
+            source=source,
+            progress=show,
         )
     elif sys.stdin.isatty() and sys.stdout.isatty():
         cmd_download_interactive(
@@ -136,23 +167,66 @@ def _add_parquet_flag(p: argparse.ArgumentParser) -> None:
         const="",
         default=None,
         metavar="SRC",
-        help="use the local/remote parquet backend instead of the API; "
-        "optionally pass a URL or local dir (default: configured source)",
+        help="read the Parquet dump, not the API. SRC is a URL or a local "
+        "directory (default: the configured source)",
     )
 
 
+class _HelpFormatter(RichHelpFormatter):
+    """
+    Help in the colours of the command output.
+
+    The defaults of rich-argparse are fixed 256-colour values (dark_orange,
+    grey50). The named ANSI colours follow the theme of the terminal, so they
+    stay readable on a light background.
+    """
+
+    styles: ClassVar[dict[str, StyleType]] = {
+        **RichHelpFormatter.styles,
+        "argparse.groups": "bold green",
+        "argparse.args": "bold cyan",
+        "argparse.metavar": "cyan",
+        "argparse.prog": "bold",
+    }
+
+
+class _Parser(argparse.ArgumentParser):
+    """
+    An ArgumentParser whose help Rich renders.
+
+    Subparsers are built from the class of their parent, so each subcommand
+    gets the same help style.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("formatter_class", _HelpFormatter)
+        super().__init__(*args, **kwargs)
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(
+    """Run the `seqout` command."""
+    try:
+        _run()
+    except BrokenPipeError:
+        # a closed pipe (| head): the flush at exit must not fail too
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
+def _run() -> None:
+    parser = _Parser(
         prog="seqout",
-        description="Command line interface for seqout.org",
+        description="Search and download sequencing metadata from seqout.org.",
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {version('seqout')}"
     )
     parser.add_argument(
         "--enriched",
         type=_accession,
         metavar="ACCESSION",
         help=(
-            "fetch LLM-enriched sample metadata for an accession "
-            f"({', '.join(VALID_PREFIXES)}), e.g. --enriched GSE12345"
+            "show the LLM-enriched sample metadata of an accession. "
+            "Same as `seqout enrichment ACCESSION`"
         ),
     )
     parser.add_argument(
@@ -160,17 +234,16 @@ def main() -> None:
         type=_accession,
         metavar="ACCESSION",
         help=(
-            "normalize a project's sample metadata with a local model "
-            f"({', '.join(VALID_PREFIXES)}), e.g. --norm GSE12345"
+            "normalize the sample metadata of an accession with a local model "
+            f"({', '.join(VALID_PREFIXES)})"
         ),
     )
     parser.add_argument(
         "--model",
         metavar="ENGINE/MODEL",
         help=(
-            "model to use with --norm, as engine/model "
-            "(ollama, llamacpp, lmstudio). "
-            "Defaults to ollama/hf.co/saketlab/seqoutlm-1B-GGUF"
+            "the model for --norm. ENGINE is ollama, llamacpp or lmstudio "
+            "(default: ollama/hf.co/saketlab/seqoutlm-1B-GGUF)"
         ),
     )
     parser.add_argument(
@@ -178,8 +251,8 @@ def main() -> None:
         type=int,
         metavar="PORT",
         help=(
-            "port the local model server listens on. A running server there is "
-            "reused; otherwise --model is started on it "
+            "the port of the local model server. A server on this port is "
+            "used. If there is none, --model starts on it "
             "(default: 8080 llamacpp, 1234 lmstudio, 11434 ollama)"
         ),
     )
@@ -187,65 +260,72 @@ def main() -> None:
         "--base-url",
         metavar="URL",
         help=(
-            "talk to an already-running OpenAI-compatible server at this URL "
-            "(e.g. http://host:8080/v1); never starts one. Overrides --model/--port"
+            "use the OpenAI-compatible server at URL, e.g. http://host:8080/v1. "
+            "No server is started. Overrides --model and --port"
         ),
     )
 
-    sub = parser.add_subparsers(dest="command", metavar="COMMAND")
+    sub = parser.add_subparsers(dest="command", metavar="COMMAND", title="Commands")
 
     p_show = sub.add_parser(
         "show",
-        help="show a project's samples/experiments as a table",
+        help="show the samples or experiments of a study",
         description=(
-            "Show the samples (GEO/ArrayExpress) or experiments (SRA/ENA) of a project."
+            "Show the samples of a GEO or ArrayExpress study, or the "
+            "experiments of an SRA or ENA study."
         ),
     )
     p_show.add_argument(
         "accession",
-        help="project accession, e.g. GSE12345, SRP123456, E-MTAB-1234",
+        help="a study accession, e.g. GSE12345, SRP123456, E-MTAB-1234",
     )
     _add_parquet_flag(p_show)
 
     p_pmid = sub.add_parser(
         "pmid",
-        help="show all datasets linked to a publication (PMID or DOI)",
-        description="List every dataset linked to a PubMed ID or DOI.",
+        help="list the studies linked to a paper (PMID or DOI)",
+        description="List the studies linked to a PubMed ID or a DOI.",
     )
-    p_pmid.add_argument("id", help="a PubMed ID (e.g. 34764296) or DOI (10.xxxx/...)")
+    p_pmid.add_argument(
+        "id", help="a PubMed ID, e.g. 34764296, or a DOI, e.g. 10.xxxx/..."
+    )
     _add_parquet_flag(p_pmid)
 
     p_author = sub.add_parser(
         "author",
-        help="show all datasets linked to an author",
-        description="List every dataset an author is linked to via its publication.",
+        help="list the studies linked to an author",
+        description="List the studies whose paper names the author.",
     )
-    p_author.add_argument("name", help="author name, e.g. 'Saket Choudhary'")
+    p_author.add_argument("name", help="the author name, e.g. 'Saket Choudhary'")
     _add_parquet_flag(p_author)
 
     p_dl = sub.add_parser(
         "download",
-        help="download a project's or sample's metadata to a local JSON file",
-        description="Save metadata for a project or sample as JSON.",
+        help="download the metadata, supplementary files or run files of an accession",
+        description=(
+            "Write the metadata of a study (JSON and CSV) or of a sample (JSON). "
+            "With a flag, download files and write no metadata."
+        ),
     )
-    p_dl.add_argument("accession", help="project or sample accession")
+    p_dl.add_argument("accession", help="a study or sample accession")
     p_dl.add_argument(
         "-o",
         "--out",
-        help="output file/dir for metadata (default ./<accession>.json), "
-        "or output dir for data files (default ./<accession>/)",
+        metavar="PATH",
+        help="the file or directory for metadata (default: ./ACCESSION.json), "
+        "or the directory for files (default: ./ACCESSION/)",
     )
     g = p_dl.add_mutually_exclusive_group()
     g.add_argument(
         "--supplementary",
         action="store_true",
-        help="download the project's supplementary files instead of metadata",
+        help="download the supplementary files of the study",
     )
     g.add_argument(
         "--sample-supplementary",
         dest="sample_supplementary",
         action="store_true",
-        help="download per-sample supplementary files (GEO series or GSM sample)",
+        help="download the supplementary files of each sample (GEO series or GSM)",
     )
     for flag, mode in [
         ("--fastq", "fastq"),
@@ -257,37 +337,45 @@ def main() -> None:
             dest="runs_mode",
             action="store_const",
             const=mode,
-            help=(
-                "download study run files in"
-                f" {mode} format (study accession, e.g. SRP/PRJ)"
-            ),
+            help=(f"download the run files of a study (SRP, PRJ) in {mode} format"),
         )
+    p_dl.add_argument(
+        "-q",
+        "--quiet",
+        "--no-progress",
+        dest="quiet",
+        action="store_true",
+        help="show no download progress",
+    )
     _add_parquet_flag(p_dl)
 
     p_bams = sub.add_parser(
         "bams",
-        help="list or download the alignment files a submitter sent",
+        help="list or download the submitted BAM files of a study",
         description=(
-            "The submitter's own BAMs, aligned to a reference they chose. Not "
-            "the reads. Most sit in requester-pays storage that no anonymous "
-            "client can read, so this lists before it fetches."
+            "List the BAM files that the submitter aligned, and download them "
+            "with -o. For the reads, use `seqout fastqs`. Most BAM files are in "
+            "requester-pays storage, which an anonymous client cannot read."
         ),
     )
-    p_bams.add_argument("accession", help="a study accession, or one resolving to it")
+    p_bams.add_argument(
+        "accession",
+        help="a study accession, or the accession of one of its samples or runs",
+    )
     p_bams.add_argument(
         "-o",
         "--out",
         type=Path,
         metavar="DIR",
-        help="download the openly readable files into DIR (default: list only)",
+        help="download the open files into DIR (default: list the files)",
     )
     p_bams.add_argument(
         "--save-to",
         dest="save_to",
         type=Path,
         metavar="FILE",
-        help="write every row, with its URLs and checksums, to FILE instead of "
-        "downloading; format from the extension (.json, .tsv, else csv)",
+        help="write every row, with its URLs and checksums, to FILE and "
+        f"download nothing ({FORMATS})",
     )
     p_bams.add_argument(
         "-m",
@@ -296,17 +384,21 @@ def main() -> None:
         type=int,
         default=20,
         metavar="N",
-        help="rows to list (default: 20). Does not limit a download",
+        help="rows to list (default: 20). A download gets every file",
     )
+
+    add_collection_parser(sub)
+    add_counts_parser(sub)
+    add_table_parsers(sub)
 
     p_onto = sub.add_parser(
         "onto",
-        help="look terms up in the ontology graph the search expands with",
+        help="look up terms in the ontology graph that the search uses",
         description=(
-            "The vocabulary behind a keyword search: a query for 'masld' also "
-            "finds 'nonalcoholic fatty liver disease' because the graph joins "
-            "them. Prints the source identifiers, the synonyms, and the terms "
-            "below each one."
+            "Show how a keyword search expands a term. A query for 'masld' "
+            "also finds 'nonalcoholic fatty liver disease', because the graph "
+            "links them. For each term, the command prints the source "
+            "identifiers, the synonyms and the child terms."
         ),
     )
     p_onto.add_argument(
@@ -318,13 +410,13 @@ def main() -> None:
         type=int,
         default=2,
         metavar="N",
-        help="how far to walk the synonym links, 1-4 (default: 2)",
+        help="synonym links to follow, 1 to 4 (default: 2)",
     )
     p_onto.add_argument(
         "--no-children",
         dest="children",
         action="store_false",
-        help="skip the hierarchy children, which is much faster",
+        help="do not list the child terms. This is much faster",
     )
     p_onto.add_argument(
         "-m",
@@ -333,30 +425,33 @@ def main() -> None:
         type=int,
         default=25,
         metavar="N",
-        help="synonyms and children to list per term (default: 25)",
+        help="synonyms and child terms to list for each term (default: 25)",
     )
 
     p_search = sub.add_parser(
         "search",
-        help="full-text search for projects",
-        description="Full-text search across GEO, SRA, ArrayExpress and ENA.",
+        help="search the studies by text and filters",
+        description=(
+            "Search the studies of GEO, SRA, ENA, ArrayExpress, GSA, DRA and "
+            "GEA by text and filters."
+        ),
     )
     p_search.add_argument(
         "query",
         nargs="?",
-        help='search text, e.g. "lung cancer single cell". Optional if at least '
-        "one filter (-O/-S/-P/-C/-d/--db) is given",
+        help='the search text, e.g. "lung cancer single cell". Optional with '
+        "a filter (-O, -S, -P, -C, -d or --db)",
     )
     p_search.add_argument(
         "--db",
         choices=["geo", "sra", "arrayexpress", "ena", "gsa", "dra", "gea"],
-        help="restrict to one source (default: all)",
+        help="search one archive only (default: all)",
     )
     p_search.add_argument(
         "-O",
         "--organism",
         metavar="NAME",
-        help='filter by exact scientific name, e.g. "Homo sapiens"',
+        help='keep one organism, by its exact scientific name, e.g. "Homo sapiens"',
     )
     p_search.add_argument(
         "-S",
@@ -364,14 +459,14 @@ def main() -> None:
         dest="library_strategy",
         nargs="+",
         metavar="STRATEGY",
-        help="filter by library strategy, e.g. RNA-Seq ATAC-seq (GEO/SRA only)",
+        help="keep these library strategies, e.g. RNA-Seq ATAC-seq (GEO and SRA only)",
     )
     p_search.add_argument(
         "-P",
         "--platform",
         nargs="+",
         metavar="PLATFORM",
-        help="filter by sequencing platform, e.g. ILLUMINA (GEO/SRA only)",
+        help="keep these sequencing platforms, e.g. ILLUMINA (GEO and SRA only)",
     )
     p_search.add_argument(
         "-C",
@@ -379,44 +474,71 @@ def main() -> None:
         dest="library_source",
         nargs="+",
         metavar="SOURCE",
-        help="filter by library source, e.g. GENOMIC TRANSCRIPTOMIC (SRA only)",
+        help="keep these library sources, e.g. GENOMIC TRANSCRIPTOMIC (SRA only)",
     )
     p_search.add_argument(
         "--country",
         nargs="+",
         metavar="NAME",
-        help="filter by the study's country, e.g. Japan",
+        help="keep these countries, e.g. Japan",
     )
     p_search.add_argument(
         "--journal",
         nargs="+",
         metavar="NAME",
-        help="filter by the linked paper's journal, e.g. Nature",
+        help="keep these journals of the linked paper, e.g. Nature",
     )
     p_search.add_argument(
         "--instrument",
         dest="instrument_model",
         nargs="+",
         metavar="MODEL",
-        help='filter by instrument, e.g. "Illumina NovaSeq 6000"',
+        help='keep these instruments, e.g. "Illumina NovaSeq 6000"',
     )
     p_search.add_argument(
         "--multi-platform",
         dest="multi_platform",
         action="store_true",
-        help="only studies that used two or more platforms",
+        help="keep the studies that used two or more platforms",
+    )
+    p_search.add_argument(
+        "--long-read",
+        dest="long_read",
+        action="store_true",
+        help="keep the studies with a PacBio or Oxford Nanopore experiment",
+    )
+    p_search.add_argument(
+        "--single-cell",
+        dest="single_cell",
+        action="store_true",
+        help="keep the studies that seqout calls single-cell",
+    )
+    p_search.add_argument(
+        "--microbes",
+        choices=("found", "none"),
+        help=(
+            "keep the studies whose reads were screened for microbes. "
+            "'found': a microbe was detected. 'none': no microbe was detected. "
+            "Each result needs one lookup: a broad query is slow"
+        ),
+    )
+    p_search.add_argument(
+        "--nl",
+        dest="natural_language",
+        action="store_true",
+        help="let the server read the query as one English sentence",
     )
     p_search.add_argument(
         "--assay",
         dest="assay_l2",
         metavar="ASSAY",
-        help="filter by assay method, e.g. RNA-seq ATAC-seq ChIP-seq",
+        help="keep one assay, e.g. RNA-seq, ATAC-seq or ChIP-seq",
     )
     p_search.add_argument(
         "--assay-class",
         dest="assay_l1",
         metavar="CLASS",
-        help="filter by broad assay class, e.g. Transcriptomic",
+        help="keep one assay class, e.g. Transcriptomic",
     )
     p_search.add_argument(
         # --no-expand is the website alias for exact terms.
@@ -424,8 +546,8 @@ def main() -> None:
         "--no-expand",
         dest="structured",
         action="store_true",
-        help="read the query as a boolean expression and take its terms "
-        'exactly: no ontology expansion. Supports (), "", * and OR/AND/NOT',
+        help="read the query as a boolean expression with exact terms and no "
+        'ontology expansion. It takes (), "", *, OR, AND and NOT',
     )
     p_search.add_argument(
         "--exclude-ontology",
@@ -433,15 +555,15 @@ def main() -> None:
         action="append",
         choices=ONTOLOGIES,
         metavar="NAME",
-        help="drop one ontology from the term expansion; repeatable. "
+        help="do not expand terms with this ontology. Repeat it for more. "
         f"One of: {', '.join(ONTOLOGIES)}",
     )
     p_search.add_argument(
         "--case-sensitive",
         dest="case_sensitive",
         action="store_true",
-        help="match the query words in their exact case, in the title or "
-        'summary: "LINE" drops "cell line"',
+        help="match the case of the query words in the title or summary: "
+        '"LINE" does not match "cell line"',
     )
     p_search.add_argument(
         "-o",
@@ -449,14 +571,13 @@ def main() -> None:
         dest="save_to",
         type=Path,
         metavar="FILE",
-        help="write results to FILE instead of paging; format from extension "
-        "(.json, .tsv, else csv)",
+        help=f"write the results to FILE and show no pages ({FORMATS})",
     )
     p_search.add_argument(
         "--sort",
         dest="sortby",
         choices=["citations", "journal", "year"],
-        help="sort results by this field",
+        help="sort the results by this field",
     )
     p_search.add_argument(
         "-p",
@@ -465,7 +586,7 @@ def main() -> None:
         type=int,
         default=20,
         metavar="N",
-        help="results per page in interactive mode (default: 20)",
+        help="results on each page of the interactive view (default: 20)",
     )
     p_search.add_argument(
         "-d",
@@ -473,7 +594,7 @@ def main() -> None:
         dest="date_range",
         type=_date_range,
         metavar="DATE[:DATE]",
-        help="filter by date (dd-mm-yyyy or yyyy), e.g. 2020, "
+        help="keep a date or a date range (dd-mm-yyyy or yyyy), e.g. 2020, "
         "15-08-2020, 2018:2022, 01-06-2018:31-12-2022, :2022",
     )
     p_search.add_argument(
@@ -483,14 +604,17 @@ def main() -> None:
         type=int,
         default=None,
         metavar="N",
-        help="stop after this many results total (default: unlimited)",
+        help="stop after N results (default: no limit)",
     )
 
     # generic convert covers ArrayExpress/GEA accessions
     p_conv = sub.add_parser(
         "convert",
-        help="convert accessions to a related kind (any source)",
-        description="Map accessions to related ones using seqout's metadata.",
+        help=(
+            "convert accessions to a related kind. Shortcuts: "
+            "gse-to-srp, srr-to-gsm, pmid-to-gse and others"
+        ),
+        description="Convert accessions to the related accessions of another kind.",
     )
     p_conv.add_argument("accession", nargs="+", help="one or more accessions")
     p_conv.add_argument(
@@ -498,139 +622,192 @@ def main() -> None:
         dest="to_kind",
         required=True,
         choices=_CONVERT_TO_CHOICES,
-        help="target kind: study/experiment/sample/run or srp/srx/srs/srr/gsm/gse",
+        help="the kind to get, by level (study, experiment, sample, run) or by name",
     )
     p_conv.add_argument(
-        "-o", "--saveto", dest="save_to", metavar="FILE", help="write results to FILE"
+        "-o",
+        "--saveto",
+        dest="save_to",
+        metavar="FILE",
+        help="write the results to FILE",
     )
     _add_parquet_flag(p_conv)
 
     # source names in a-to-b commands are hints
     for name in _CONVERT_COMMANDS:
         tgt = name.split("-to-")[1].upper()
-        p_c = sub.add_parser(name, help=f"get {tgt} accessions")
+        # No help=: argparse then leaves the shortcuts out of `seqout --help`.
+        p_c = sub.add_parser(
+            name, description=f"Convert accessions to {tgt} accessions."
+        )
         p_c.add_argument("accession", nargs="+", help="one or more accessions")
         p_c.add_argument(
             "-o",
             "--saveto",
             dest="save_to",
             metavar="FILE",
-            help="write results to FILE",
+            help="write the results to FILE",
         )
         _add_parquet_flag(p_c)
 
-    p_pq = sub.add_parser(
-        "parquet",
-        help="parquet backend: download, query, and explore local data dumps",
+    p_sim = sub.add_parser(
+        "similar",
+        help="list the studies most similar to a study",
         description=(
-            "Work with the parquet-based local backend: download the seqout "
-            "parquet dump, run SQL queries, and fetch studies/samples/experiments."
+            "List the nearest studies of a GEO or SRA study, by precomputed "
+            "embedding distance."
         ),
     )
-    pq_sub = p_pq.add_subparsers(dest="pq_command", metavar="COMMAND")
+    p_sim.add_argument("accession", help="a study accession, e.g. GSE126848, SRP123456")
+    p_sim.add_argument(
+        "-n",
+        "--limit",
+        type=int,
+        default=10,
+        metavar="N",
+        help="studies to return, 1 to 100 (default: 10)",
+    )
+    p_sim.add_argument(
+        "-o",
+        "--saveto",
+        dest="save_to",
+        type=Path,
+        metavar="FILE",
+        help=f"write the results to FILE ({FORMATS})",
+    )
+
+    p_aria = sub.add_parser(
+        "install-aria2c",
+        help="install aria2c, so that a download uses several connections",
+        description=(
+            "Download a static aria2c for this machine into the data directory "
+            "of seqout. A download then opens several connections to each file. "
+            "The archive must match a pinned sha256 before it is unpacked."
+        ),
+    )
+    p_aria.add_argument(
+        "--force",
+        action="store_true",
+        help="install again when aria2c is already there",
+    )
+
+    p_pq = sub.add_parser(
+        "parquet",
+        help="use the Parquet dump: download it, query it or show a study",
+        description=(
+            "Use the Parquet dump of seqout: download it, run SQL on it, or "
+            "show a study from it."
+        ),
+    )
+    pq_sub = p_pq.add_subparsers(
+        dest="pq_command", metavar="COMMAND", title="Commands", required=True
+    )
 
     pq_dl = pq_sub.add_parser(
         "download",
-        help="download parquet data files to a local directory",
-        description="Download the seqout parquet dumps to a local directory.",
+        help="download the Parquet files to a directory",
+        description="Download the Parquet files of seqout to a local directory.",
     )
     pq_dl.add_argument(
         "output_dir",
         type=Path,
-        help="directory to store the downloaded parquet files",
+        help="the directory for the Parquet files",
     )
     pq_dl.add_argument(
         "--files",
         nargs="*",
         choices=list(_ALL_PARQUET_FILES),
         default=_ALL_PARQUET_FILES,
-        help="specific parquet files to download (default: all)",
+        metavar="NAME",
+        help="the files to download, e.g. geo_series sra_runs (default: all)",
     )
     pq_dl.add_argument(
         "--with-pbar",
         action="store_true",
-        help="show a progress bar during download",
+        help="show a progress bar",
     )
     pq_dl.add_argument(
         "--num-workers",
         type=int,
         default=None,
-        help="number of parallel download workers",
+        metavar="N",
+        help="files to download at the same time",
     )
     pq_dl.add_argument(
         "--source",
         default=None,
-        help="base URL to download from (default: the configured/seqout source)",
+        help="the base URL of the files (default: the configured source)",
     )
 
     pq_query = pq_sub.add_parser(
         "query",
-        help="run a raw SQL query against the parquet files",
+        help="run SQL on the Parquet files",
         description=(
-            "Run a SQL query on the parquet files. Table names are resolved "
-            "automatically to their parquet file paths."
+            "Run one SQL query on the Parquet files. "
+            "The name of a table is the name of its file."
         ),
     )
     pq_query.add_argument(
         "--source",
         default=None,
-        help="URL or local dir with the parquet files "
-        "(default: configured source, else seqout's hosted dump)",
+        help="a URL or a local directory with the Parquet files "
+        "(default: the configured source, or the dump on seqout.org)",
     )
     pq_query.add_argument(
         "sql",
-        help="SQL query to execute (e.g. SELECT * FROM unified_metadata LIMIT 5)",
+        help='the SQL query, e.g. "SELECT * FROM unified_metadata LIMIT 5"',
     )
     pq_query.add_argument(
         "--csv",
         action="store_true",
-        help="output results as CSV instead of a rich table",
+        help="print CSV, not a table",
     )
     pq_query.add_argument(
         "-n",
         "--limit",
         type=int,
         default=50,
-        help="max rows to display (default: 50)",
+        metavar="N",
+        help="rows to show (default: 50)",
     )
 
     pq_show = pq_sub.add_parser(
         "show",
-        help="show a study or its samples/experiments from parquet",
+        help="show a study, its samples or its experiments from the Parquet files",
         description=(
-            "Display study metadata, samples (GEO/AE), or experiments "
-            "(SRA/ENA) from the parquet dump."
+            "Show the metadata of a study from the Parquet files, or its "
+            "samples or experiments."
         ),
     )
     pq_show.add_argument(
         "--source",
         default=None,
-        help="URL or local dir with the parquet files "
-        "(default: configured source, else seqout's hosted dump)",
+        help="a URL or a local directory with the Parquet files "
+        "(default: the configured source, or the dump on seqout.org)",
     )
     pq_show.add_argument(
         "accession",
-        help="study accession, e.g. GSE12345, SRP123456, PRJDB13493",
+        help="a study accession, e.g. GSE12345, SRP123456, PRJDB13493",
     )
     pq_show.add_argument(
         "--samples",
         action="store_true",
-        help="show samples instead of study metadata (GEO/AE only)",
+        help="show the samples (GEO and ArrayExpress only)",
     )
     pq_show.add_argument(
         "--experiments",
         action="store_true",
-        help="show experiments instead of study metadata (SRA/ENA only)",
+        help="show the experiments (SRA and ENA only)",
     )
 
     pq_source = pq_sub.add_parser(
         "set-source",
-        help="set the default parquet source (a URL or local directory)",
-        description="Persist the parquet source used by query/show/download.",
+        help="set the default Parquet source: a URL or a local directory",
+        description="Save the Parquet source that query, show and download use.",
     )
     pq_source.add_argument(
         "source",
-        help="a URL (https://host/path) or a local directory with the parquet files",
+        help="a URL (https://host/path) or a local directory with the Parquet files",
     )
 
     args = parser.parse_args()
@@ -655,9 +832,14 @@ def main() -> None:
             args.assay_l2,
             args.exclude_ontology,
             multi_platform=args.multi_platform,
+            long_read=args.long_read,
+            single_cell=args.single_cell,
+            microbes=args.microbes,
+            natural_language=args.natural_language,
             structured=args.structured,
             case_sensitive=args.case_sensitive,
         ),
+        "similar": lambda: cmd_similar(args.accession, args.limit, args.save_to),
         "bams": lambda: cmd_bams(args.accession, args.out, args.max_rows, args.save_to),
         "onto": lambda: cmd_onto(
             args.terms, args.max_hops, args.max_rows, children=args.children
@@ -681,8 +863,16 @@ def main() -> None:
             source=args.parquet or None,
         ),
         "download": lambda: _run_download(args),
+        "install-aria2c": lambda: sys.stdout.write(
+            f"{install_aria2c(force=args.force)}\n"
+        ),
         "parquet": lambda: cmd_parquet(args),
+        "collection": lambda: cmd_collection(args),
+        "counts": lambda: cmd_counts(args),
     }
+    if args.command in TABLES:
+        cmd_table(args)
+        return
     handler = subcommands.get(args.command)
     if handler is not None:
         handler()
@@ -698,31 +888,17 @@ def main() -> None:
         return
 
     if args.enriched is None and args.norm is None:
-        raise SystemExit(1)
+        # A bare `seqout` asks what the tool does; silence answers nothing.
+        parser.print_help()
+        return
     if args.norm is not None:
         run_norm(args.norm, args.model, port=args.port, base_url=args.base_url)
     if args.enriched is not None:
-        with connect_to_seqout(backend="api") as sq:
-            result = sq.fetch_project_enriched_metadata(args.enriched)
-        if not result:
-            raise SystemExit(1)
-
-
-# Prefix fallback mirrors the backend classifier when classify is unreachable.
-_PREFIX_ENTITY: list[tuple[tuple[str, ...], str, str]] = [
-    (("GSE",), "series", "geo"),
-    (("E-",), "experiment", "arrayexpress"),  # ArrayExpress / GEA (project-level)
-    (("PRJ", "CRA", "HRA"), "bioproject", "bioproject"),
-    (("SRP", "ERP", "DRP"), "study", "sra"),
-    (("SRX", "ERX", "DRX", "CRX", "HRX"), "experiment", "sra"),
-    (("SRR", "ERR", "DRR", "CRR", "HRR"), "run", "sra"),
-    (("GSM",), "sample", "geo"),
-    (("SRS", "ERS", "DRS", "HRS", "SAM"), "sample", "sra"),
-]
+        cmd_enriched(args.enriched)
 
 
 def _classify(sq: SeqoutAPIClient, acc: str) -> tuple[str | None, str | None]:
-    """Ask the backend (entity, database) for an accession; fall back to prefixes."""
+    """Ask the backend (entity, database) for an accession, else use prefixes."""
     try:
         info = sq.classify_accession(acc)
         if info.valid and info.entity:
@@ -730,7 +906,8 @@ def _classify(sq: SeqoutAPIClient, acc: str) -> tuple[str | None, str | None]:
     except Exception:  # noqa: S110
         pass
     up = acc.upper()
-    for prefixes, entity, database in _PREFIX_ENTITY:
+    # the prefix table mirrors the backend classifier when classify is unreachable
+    for prefixes, entity, database in _ACCESSION_TABLE:
         if up.startswith(prefixes):
             return entity, database
     return None, None
@@ -865,7 +1042,10 @@ def cmd_show(
                 e.instrument_model,
                 str(len(e.samples)),
             )
-    _page(console, panel, table)
+    tip = (
+        f"[dim]Tip: `seqout metadata {acc}` gives every field, and saves it with -o.[/]"
+    )
+    _page(console, panel, table, tip)
 
 
 def _cmd_show_parquet(acc: str, source: str | None) -> None:
@@ -878,7 +1058,7 @@ def _cmd_show_parquet(acc: str, source: str | None) -> None:
         cmd_show_run(client, acc, console)  # parquet.fetch_run returns StudyRunsResult
         return
 
-    is_geo_ae = up.startswith(("GSE", "E-"))
+    is_geo_ae = up.startswith(_GEO_PREFIXES)
     if not (is_geo_ae or up.startswith(_STUDY_PREFIXES)):
         console.print(
             f"[yellow]{acc}: sample-level detail isn't available on the parquet "
@@ -1020,7 +1200,7 @@ def _source_from_prefix(acc: str) -> str | None:
     up = acc.upper()
     if up.startswith("E-GEAD"):
         return "gea"
-    for prefixes, _entity, database in _PREFIX_ENTITY:
+    for prefixes, _entity, database in _ACCESSION_TABLE:
         if up.startswith(prefixes):
             return database
     return None
@@ -1041,35 +1221,16 @@ _SAVE_COLS = [
 
 
 def _save_results(results: list, path: Path) -> None:
-    """Write results to path; format from extension (.json, .tsv, else csv)."""
+    """Write results to path in the format its extension names."""
     if path.suffix.lower() == ".json":
-        path.write_text(
-            json.dumps([r.model_dump(mode="json") for r in results], indent=2),
-        )
-        return
-    delimiter = "\t" if path.suffix.lower() == ".tsv" else ","
-    with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f, delimiter=delimiter)
-        writer.writerow(_SAVE_COLS)
-        for r in results:
-            writer.writerow(
-                [
-                    r.accession,
-                    r.source,
-                    r.title,
-                    "; ".join(r.organisms),
-                    "; ".join(r.countries),
-                    r.citation_count,
-                    r.journal or "",
-                    r.doi or "",
-                    r.pmid or "",
-                    r.updated_at or "",
-                ]
-            )
+        rows = [r.model_dump(mode="json") for r in results]
+    else:
+        rows = [{c: getattr(r, c) for c in _SAVE_COLS} for r in results]
+    save_rows(rows, path)
 
 
 def _page(console: Console, *renderables: object) -> None:
-    """Use the system pager on TTYs; LESS flags preserve color and wide tables."""
+    """Use the system pager on TTYs. LESS flags preserve color and wide tables."""
     if not sys.stdout.isatty():
         for r in renderables:
             console.print(r)
@@ -1100,7 +1261,7 @@ def _project_header(
 
 
 def _read_key() -> str:
-    """Read one POSIX keypress, returning arrow names when decoded."""
+    """Read one POSIX keypress and return arrow names when decoded."""
     # lazy POSIX imports keep the module importable on Windows
     import select  # noqa: PLC0415
     import termios  # noqa: PLC0415
@@ -1206,7 +1367,7 @@ def _merge_augmented(
 
 
 def _print_correction(console: Console, correction: SearchCorrection | None) -> None:
-    """Surface the backend's spelling correction, mirroring the web banner."""
+    """Surface the backend's spelling correction, as the web banner does."""
     if correction is None:
         return
     orig, fixed = correction.original_query, correction.corrected_query
@@ -1220,6 +1381,53 @@ def _print_correction(console: Console, correction: SearchCorrection | None) -> 
             f"[yellow]Did you mean[/] {fixed!r}? "
             f"[dim]added {len(correction.extra_results)} match(es) below[/]"
         )
+
+
+def cmd_enriched(accession: str) -> None:
+    """Run the older seqout --enriched ACC, which is seqout enrichment ACC."""
+    show_table("enrichment", accession, max_rows=sys.maxsize)
+
+
+def cmd_similar(accession: str, limit: int, save_to: Path | None) -> None:
+    """List precomputed nearest-neighbor studies in embedding space."""
+    console = Console()
+    err = Console(stderr=True)
+    try:
+        with connect_to_seqout(backend="api") as sq:
+            hits = sq.fetch_similar(accession, limit=limit)
+    except Exception as e:
+        err.print(f"[red]Failed:[/] {e}")
+        raise SystemExit(1) from e
+    if not hits:
+        err.print(f"[yellow]No precomputed similar studies for {accession}.[/]")
+        return
+    rows = hits.model_dump(mode="json")
+    if save_to is not None or not sys.stdout.isatty():
+        save_rows(rows, save_to)
+        if save_to is not None:
+            console.print(
+                f"[green]Saved {len(rows)} similar study(ies) to[/] {save_to}"
+            )
+        return
+    table = Table(
+        title=f"Studies similar to {accession.strip().upper()} ({len(rows)})",
+        header_style="bold green",
+    )
+    table.add_column("accession", style="bold cyan", no_wrap=True)
+    table.add_column("distance", justify="right", no_wrap=True)
+    table.add_column("source", no_wrap=True)
+    table.add_column("organisms", overflow="fold")
+    table.add_column("title", overflow="fold")
+    for h in hits:
+        dist = f"{h.distance:.4f}" if h.distance is not None else "—"
+        table.add_row(
+            h.accession,
+            dist,
+            h.source or "—",
+            ", ".join(h.organisms) or "—",
+            h.title or "—",
+        )
+    console.print(table)
 
 
 def cmd_search(
@@ -1242,10 +1450,38 @@ def cmd_search(
     exclude_ontology: list[str] | None = None,
     *,
     multi_platform: bool = False,
+    long_read: bool = False,
+    single_cell: bool = False,
+    microbes: Literal["found", "none"] | None = None,
+    natural_language: bool = False,
     structured: bool = False,
     case_sensitive: bool = False,
 ) -> None:
     console = Console()
+    if natural_language and (single_cell or microbes):
+        console.print("[red]--single-cell and --microbes do not combine with --nl.[/]")
+        raise SystemExit(1)
+    if natural_language:
+        if not query:
+            console.print("[red]--nl requires a plain-English query sentence.[/]")
+            raise SystemExit(1)
+        try:
+            with connect_to_seqout(backend="api") as sq:
+                nl_limit = min(max_results or limit, 200)
+                found = sq.search_nl(query, limit=nl_limit, source=db)
+        except Exception as e:
+            console.print(f"[red]Search failed:[/] {e}")
+            raise SystemExit(1) from e
+        results = list(found)
+        if not results:
+            console.print(f"[yellow]No results for[/] {query}.")
+            return
+        if save_to is not None:
+            _save_results(results, save_to)
+            console.print(f"[green]Saved {len(results)} result(s) to[/] {save_to}")
+            return
+        console.print(_results_table(f"{query} — {len(results)} result(s)", results))
+        return
     date_from, date_to = date_range or (None, None)
     filters = {
         "db": db,
@@ -1257,6 +1493,7 @@ def cmd_search(
         "journal": journal,
         "instrument_model": instrument_model,
         "multi_platform": multi_platform or None,
+        "long_read": long_read or None,
         "assay_l1": assay_l1,
         "assay_l2": assay_l2,
         "date_from": date_from.isoformat() if date_from else None,
@@ -1264,7 +1501,7 @@ def cmd_search(
         "exclude_ontology": exclude_ontology,
         "case_sensitive": case_sensitive or None,
     }
-    # match switches; they do not satisfy the query requirement
+    # match switches: they do not satisfy the query requirement
     switches = {"exclude_ontology", "case_sensitive"}
     if not query and not any(v for k, v in filters.items() if k not in switches):
         console.print(
@@ -1290,10 +1527,20 @@ def cmd_search(
             if plan.has_local_work:
                 # local work preserves filters the endpoint cannot apply
                 it = iter(apply_plan(it, plan))
+            if microbes:
+                Console(stderr=True).print(
+                    "[dim]Looking up the microbe screen of each result "
+                    f"(the first {MICROBE_SCAN} at most)…[/]"
+                )
+            kept = keep_studies(sq, it, single_cell=single_cell, microbes=microbes)
+            it = _warnings_to_stderr(kept)
+            if single_cell or microbes:
+                # the server counted the rows before these filters
+                total = None
             _print_correction(console, correction)
             augmented = correction and correction.mode == "augmented"
             if augmented and correction.extra_results:
-                # augmented corrected matches display first, matching the web app
+                # augmented corrected matches display first, as in the web app
                 it = _merge_augmented(correction.extra_results, it)
             if save_to is None and sys.stdin.isatty() and sys.stdout.isatty():
                 if max_results is not None:
@@ -1301,7 +1548,7 @@ def cmd_search(
                 _paged_search(console, label, it, limit, total)
                 return
             with console.status("[bold]Searching…[/]"):
-                # -p controls interactive pages; exports read to max_results
+                # -p controls interactive pages. Exports read to max_results.
                 results = (
                     list(itertools.islice(it, max_results))
                     if max_results is not None
@@ -1330,6 +1577,15 @@ def cmd_search(
     )
     console.print(_results_table(f"{label} — {shown} result(s)", results))
     console.print("[dim]Tip: `seqout show <accession>` to inspect a result.[/]")
+
+
+def _warnings_to_stderr(rows: Iterable[SearchResult]) -> Iterator[SearchResult]:
+    """Print the warnings of a lazy library filter as CLI notes."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        yield from rows
+    for w in caught:
+        Console(stderr=True).print(f"[yellow]{w.message}[/]")
 
 
 @contextlib.contextmanager
@@ -1434,7 +1690,7 @@ def cmd_onto(terms: list[str], max_hops: int, max_rows: int, *, children: bool) 
 
 def _experiment_titles(sq: Any, accession: str) -> dict[str, str]:
     """
-    Experiment accession -> its title, for the BAM listing's title column.
+    Map each experiment accession to its title, for the BAM listing's title column.
 
     Missing titles leave the listing available.
     """
@@ -1459,21 +1715,6 @@ def _pretty_bytes(n: int | None) -> str:
     return f"{n / 1000**i:.1f} {units[i]}"
 
 
-_BAM_COLS = (
-    "run_accession",
-    "experiment_accession",
-    "experiment_title",
-    "filename",
-    "semantic_name",
-    "size",
-    "md5",
-    "url",
-    "https_url",
-    "s3_url",
-    "requester_pays",
-)
-
-
 def _save_bams(bams: Any, exp_titles: dict[str, str], path: Path) -> None:
     """Write every row with URLs, including requester-pays entries."""
     rows = [
@@ -1492,14 +1733,7 @@ def _save_bams(bams: Any, exp_titles: dict[str, str], path: Path) -> None:
         }
         for b in _by_size(bams)
     ]
-    if path.suffix.lower() == ".json":
-        path.write_text(json.dumps(rows, indent=2))
-        return
-    delimiter = "\t" if path.suffix.lower() == ".tsv" else ","
-    with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=_BAM_COLS, delimiter=delimiter)
-        writer.writeheader()
-        writer.writerows(rows)
+    save_rows(rows, path)
 
 
 def cmd_bams(
@@ -1580,7 +1814,7 @@ def cmd_bams(
                 console.print("[yellow]Nothing here can be fetched anonymously.[/]")
                 return
 
-            # The paid ones were reported above; the library would say it again.
+            # The paid ones were reported above, so the library must not say it again.
             with _quiet_logger("seqout.clients.api"):
                 paths = sq.download_bams(acc, out)
             console.print(f"[green]Downloaded {len(paths)} file(s) to[/] {out}")
@@ -1589,22 +1823,7 @@ def cmd_bams(
         raise SystemExit(1) from e
 
 
-SAMPLE_PREFIXES = (
-    "GSM",
-    "SRS",
-    "SRX",
-    "SRR",
-    "ERS",
-    "ERX",
-    "ERR",
-    "DRS",
-    "DRX",
-    "DRR",
-    "SAM",
-)
-
-
-_STUDY_PREFIXES = ("SRP", "ERP", "DRP", "CRA", "HRA", "PRJ")
+SAMPLE_PREFIXES = (*_SAMPLE_PREFIXES, *_EXP_PREFIXES, *_RUN_PREFIXES)
 
 
 def _resolve_accession(sq: SeqoutAPIClient, acc: str, want: str) -> str | None:
@@ -1614,7 +1833,7 @@ def _resolve_accession(sq: SeqoutAPIClient, acc: str, want: str) -> str | None:
     want="runs" returns an SRA/ENA/GSA/BioProject study. want="geo" returns a
     GEO/ArrayExpress series. Returns None when no linked project exists.
     """
-    targets = _STUDY_PREFIXES if want == "runs" else ("GSE", "E-")
+    targets = _STUDY_PREFIXES if want == "runs" else _GEO_PREFIXES
     if acc.upper().startswith(targets):
         return acc
     # client-owned cross-source lookup keeps this backend-agnostic
@@ -1635,6 +1854,7 @@ def cmd_download(
         )
         raise SystemExit(1)
 
+    table: list[dict[str, Any]] = []
     try:
         with (
             _open_backend(parquet=parquet, source=source) as sq,
@@ -1647,16 +1867,25 @@ def cmd_download(
                     detail = sq.fetch_sample_detailed_metadata(acc)
                 data = detail.model_dump()
             else:
-                is_geo = up.startswith(("GSE", "E-"))
-                try:
-                    meta = sq.fetch_project_metadata(acc)
-                    project = meta.model_dump()
-                except Exception:
-                    project = None  # Header is best effort; samples are the payload.
-                rows = (
-                    sq.fetch_samples(acc) if is_geo else sq.fetch_study_experiments(acc)
-                )
+                is_geo = up.startswith(_GEO_PREFIXES)
+
+                def header() -> dict[str, Any] | None:
+                    try:
+                        return sq.fetch_project_metadata(acc).model_dump()
+                    except Exception:
+                        return None  # Best effort. Samples are the payload.
+
+                fetch = sq.fetch_samples if is_geo else sq.fetch_study_experiments
+                if parquet:
+                    # two threads cannot share one DuckDB connection
+                    project, rows = header(), fetch(acc)
+                else:
+                    with ThreadPoolExecutor(max_workers=1) as pool:
+                        pending = pool.submit(header)
+                        rows = fetch(acc)
+                        project = pending.result()
                 data = {"accession": acc, "project": project, "samples": rows.to_dict()}
+                table = flatten_records(dump_records(rows))
     except Exception as e:
         console.print(f"[red]Failed to fetch {acc}:[/] {e}")
         raise SystemExit(1) from e
@@ -1669,12 +1898,23 @@ def cmd_download(
     console.print(
         f"[green]✓[/] wrote [bold]{dest}[/]  [dim]({dest.stat().st_size:,} bytes)[/]"
     )
+    if table:
+        # the same samples as a table
+        flat = dest.with_suffix(".csv")
+        save_rows(table, flat)
+        console.print(f"[green]✓[/] wrote [bold]{flat}[/]")
 
 
 def cmd_download_supplementary(
-    accession: str, out: str | None, *, parquet: bool = False, source: str | None = None
+    accession: str,
+    out: str | None,
+    *,
+    parquet: bool = False,
+    source: str | None = None,
+    progress: bool = True,
 ) -> None:
-    console = Console()
+    console = Console(quiet=not progress)
+    err = Console(stderr=True)
     acc = accession.strip()
     out_dir = Path(out) if out else Path(acc)
     try:
@@ -1691,17 +1931,17 @@ def cmd_download_supplementary(
             console.print(
                 f"Downloading [bold]{n}[/] supplementary file(s) → [bold]{out_dir}/[/]"
             )
-            sq.download_project_supplementary_data(meta, out_dir)
+            sq.download_project_supplementary_data(meta, out_dir, with_pbar=progress)
     except RuntimeError as e:
-        console.print(f"[red]{e}[/]")
+        err.print(f"[red]{e}[/]")
         raise SystemExit(1) from e
     except Exception as e:
-        console.print(f"[red]Failed:[/] {e}")
+        err.print(f"[red]Failed:[/] {e}")
         raise SystemExit(1) from e
     console.print(f"[green]✓[/] done → [bold]{out_dir}/[/]")
 
 
-RUN_PREFIXES = ("SRR", "ERR", "DRR")
+RUN_PREFIXES = _RUN_PREFIXES
 
 
 def _resolve_run_study(sq: SeqoutAPIClient, run_acc: str) -> str | None:
@@ -1733,14 +1973,11 @@ def _select_run_files(
             )
             for i, f in enumerate(files)
         ]
-        plain = questionary.Style(
-            [("highlighted", "noreverse"), ("selected", "noreverse")]
-        )
         picks = questionary.checkbox(
             f"{run.run_accession}: select {files[0].mode} files "
             "(space to toggle, enter to confirm)",
             choices=choices,
-            style=plain,
+            **_QPROMPT,
         ).ask()
         if picks is None:  # cancelled (ctrl-c / esc)
             console.print("[yellow]Cancelled.[/]")
@@ -1761,8 +1998,10 @@ def cmd_download_runs(
     *,
     parquet: bool = False,
     source: str | None = None,
+    progress: bool = True,
 ) -> None:
-    console = Console()
+    console = Console(quiet=not progress)
+    err = Console(stderr=True)
     acc = accession.strip()
     up = acc.upper()
     out_dir = Path(out) if out else Path(acc)
@@ -1772,14 +2011,12 @@ def cmd_download_runs(
                 with console.status(f"[bold]Resolving {acc}…[/]"):
                     study = _resolve_run_study(sq, acc)
                     if study is None:
-                        console.print(
-                            f"[yellow]Couldn't find the study for run {acc}.[/]"
-                        )
+                        err.print(f"[yellow]Couldn't find the study for run {acc}.[/]")
                         raise SystemExit(1)
                     runs = sq.fetch_study_runs(study, full=True)
                 run = next((r for r in runs if r.run_accession.upper() == up), None)
                 if run is None:
-                    console.print(f"[yellow]Run {acc} not found in {study}.[/]")
+                    err.print(f"[yellow]Run {acc} not found in {study}.[/]")
                     raise SystemExit(1)
                 console.print(f"[dim]{acc} → {study}[/]")
                 files = _select_run_files(console, run, mode)
@@ -1793,13 +2030,14 @@ def cmd_download_runs(
                     [f.url for f in files],
                     out_dir,
                     names=[f.name for f in files],
-                    with_pbar=True,
+                    md5s=[f.md5 for f in files],
+                    with_pbar=progress,
                 )
             else:
                 with console.status(f"[bold]Fetching runs for {acc}…[/]"):
                     study = _resolve_accession(sq, acc, "runs")
                     if study is None:
-                        console.print(
+                        err.print(
                             "[yellow]No SRA/ENA study linked to"
                             f" {acc}; can't fetch runs.[/]"
                         )
@@ -1815,22 +2053,34 @@ def cmd_download_runs(
                     f" [bold]{mode or 'first available copy'}[/]"
                     f" → [bold]{out_dir}/[/]"
                 )
-                sq.download_study_runs_data(runs, out_dir, mode=mode)
+                sq.download_study_runs_data(
+                    runs, out_dir, mode=mode, with_pbar=progress
+                )
     except ValueError as e:
-        console.print(f"[red]{e}[/]")
+        err.print(f"[red]{e}[/]")
         raise SystemExit(1) from e
     except RuntimeError as e:
-        console.print(f"[red]{e}[/]")
+        err.print(f"[red]{e}[/]")
         raise SystemExit(1) from e
     except Exception as e:
-        console.print(f"[red]Failed:[/] {e}")
+        err.print(f"[red]Failed:[/] {e}")
         raise SystemExit(1) from e
     console.print(f"[green]✓[/] done → [bold]{out_dir}/[/]")
 
 
-_PLAIN_QSTYLE = questionary.Style(
-    [("highlighted", "noreverse"), ("selected", "noreverse")]
-)
+# The row in focus has a pointer, bold text and the accent colour, so colour is
+# never the only signal. ANSI names follow the theme of the terminal.
+_QPROMPT: dict[str, Any] = {
+    "pointer": "❯",  # noqa: RUF001
+    "style": questionary.Style(
+        [
+            ("pointer", "fg:ansicyan bold"),
+            ("highlighted", "fg:ansicyan bold noreverse"),
+            ("selected", "noreverse"),
+            ("answer", "bold"),
+        ]
+    ),
+}
 
 
 def _sample_supplementary_urls(sq: SeqoutAPIClient, acc: str) -> list[str]:
@@ -1840,19 +2090,25 @@ def _sample_supplementary_urls(sq: SeqoutAPIClient, acc: str) -> list[str]:
         if up.startswith("GSM"):
             detail = sq.fetch_geo_sample_detailed_metadata(acc)
             return list(detail.sample.supplementary_data or [])
-        if up.startswith(("GSE", "E-")):
+        if up.startswith(_GEO_PREFIXES):
             return [
                 u for s in sq.fetch_samples(acc) for u in (s.supplementary_data or [])
             ]
-    except Exception:  # best-effort inventory; absence hides the option
+    except Exception:  # best-effort inventory: absence hides the option
         return []
     return []
 
 
 def cmd_download_sample_supplementary(
-    accession: str, out: str | None, *, parquet: bool = False, source: str | None = None
+    accession: str,
+    out: str | None,
+    *,
+    parquet: bool = False,
+    source: str | None = None,
+    progress: bool = True,
 ) -> None:
-    console = Console()
+    console = Console(quiet=not progress)
+    err = Console(stderr=True)
     acc = accession.strip()
     out_dir = Path(out) if out else Path(acc)
     try:
@@ -1867,12 +2123,12 @@ def cmd_download_sample_supplementary(
             console.print(
                 f"Downloading [bold]{len(urls)}[/] sample file(s) → [bold]{out_dir}/[/]"
             )
-            sq.download_files(urls, out_dir)
+            sq.download_files(urls, out_dir, with_pbar=progress)
     except RuntimeError as e:
-        console.print(f"[red]{e}[/]")
+        err.print(f"[red]{e}[/]")
         raise SystemExit(1) from e
     except Exception as e:
-        console.print(f"[red]Failed:[/] {e}")
+        err.print(f"[red]Failed:[/] {e}")
         raise SystemExit(1) from e
     console.print(f"[green]✓[/] done → [bold]{out_dir}/[/]")
 
@@ -1915,7 +2171,7 @@ def _download_run_group(
         "Format?",
         choices=modes,
         default="fastq" if "fastq" in modes else modes[0],
-        style=_PLAIN_QSTYLE,
+        **_QPROMPT,
     ).ask()
     if mode is None:
         return
@@ -1924,7 +2180,7 @@ def _download_run_group(
     if not questionary.confirm(
         f"Download {len(runs)} run(s) as {mode}{size} into {out_dir}/?",
         default=False,
-        style=_PLAIN_QSTYLE,
+        style=_QPROMPT["style"],
     ).ask():
         console.print("[yellow]Cancelled.[/]")
         return
@@ -1957,7 +2213,9 @@ def cmd_download_interactive(
                             }
                         )
                 else:
-                    groups.append({"kind": "metadata", "label": "Metadata (JSON)"})
+                    groups.append(
+                        {"kind": "metadata", "label": "Metadata (JSON and CSV)"}
+                    )
                     geo = _resolve_accession(sq, acc, "geo")
                     if geo:
                         try:
@@ -2004,30 +2262,11 @@ def cmd_download_interactive(
                 return
             if len(groups) == 1 and groups[0]["kind"] == "metadata":
                 console.print(f"[dim]Only metadata is available for {acc}.[/]")
-            choice = questionary.select(
+            picks = questionary.select(
                 f"{acc}: what do you want to download?",
-                choices=[
-                    questionary.Choice(g["label"], value=i)
-                    for i, g in enumerate(groups)
-                ],
-                style=_PLAIN_QSTYLE,
+                choices=_download_choices(groups),
+                **_QPROMPT,
             ).ask()
-            if choice is None:
-                console.print("[yellow]Cancelled.[/]")
-                return
-            g = groups[choice]
-
-            if g["kind"] == "sample_supp":
-                console.print(
-                    f"Downloading [bold]{len(g['urls'])}[/] file(s) →"
-                    f" [bold]{out_dir}/[/]"
-                )
-                sq.download_files(g["urls"], out_dir)
-                console.print(f"[green]✓[/] done → [bold]{out_dir}/[/]")
-                return
-            if g["kind"] == "runs":
-                _download_run_group(console, sq, g["runs"], out_dir)
-                return
     except RuntimeError as e:
         console.print(f"[red]{e}[/]")
         raise SystemExit(1) from e
@@ -2035,10 +2274,68 @@ def cmd_download_interactive(
         console.print(f"[red]Failed:[/] {e}")
         raise SystemExit(1) from e
 
+    if picks is None:
+        console.print("[yellow]Cancelled.[/]")
+        return
+    for i in picks:
+        _download_group(
+            console, groups[i], acc, out, out_dir, parquet=parquet, source=source
+        )
+
+
+def _download_choices(groups: list[dict]) -> list[Any]:
+    """One choice per group, then the combined choices; a value lists groups."""
+    choices: list[Any] = [
+        questionary.Choice(g["label"], value=[i]) for i, g in enumerate(groups)
+    ]
+    no_runs = [i for i, g in enumerate(groups) if g["kind"] != "runs"]
+    combined = []
+    if 1 < len(no_runs) < len(groups):
+        combined.append(
+            questionary.Choice("Everything except run data (no FASTQ)", value=no_runs)
+        )
+    if len(groups) > 1:
+        combined.append(
+            questionary.Choice("Everything", value=list(range(len(groups))))
+        )
+    if combined:
+        choices += [questionary.Separator(), *combined]
+    return choices
+
+
+def _download_group(
+    console: Console,
+    g: dict,
+    acc: str,
+    out: str | None,
+    out_dir: Path,
+    *,
+    parquet: bool,
+    source: str | None,
+) -> None:
+    """Download one group of the picker."""
     if g["kind"] == "metadata":
         cmd_download(acc, out, parquet=parquet, source=source)
-    elif g["kind"] == "project_supp":
+        return
+    if g["kind"] == "project_supp":
         cmd_download_supplementary(acc, out, parquet=parquet, source=source)
+        return
+    try:
+        with _open_backend(parquet=parquet, source=source) as sq:
+            if g["kind"] == "runs":
+                _download_run_group(console, sq, g["runs"], out_dir)
+                return
+            console.print(
+                f"Downloading [bold]{len(g['urls'])}[/] file(s) → [bold]{out_dir}/[/]"
+            )
+            sq.download_files(g["urls"], out_dir, with_pbar=True)
+            console.print(f"[green]✓[/] done → [bold]{out_dir}/[/]")
+    except RuntimeError as e:
+        console.print(f"[red]{e}[/]")
+        raise SystemExit(1) from e
+    except Exception as e:
+        console.print(f"[red]Failed:[/] {e}")
+        raise SystemExit(1) from e
 
 
 # Mesh prefixes cover SRA, ENA, DDBJ/DRA, GSA, BioProjects and GEO samples.
@@ -2211,7 +2508,7 @@ def _study_of(sq: SeqoutAPIClient, acc: str, col: str) -> str | None:
     return _resolve_run_study(sq, acc)
 
 
-# reverse literature targets keep these accession prefixes; None means all
+# reverse literature targets keep these accession prefixes. None means all.
 _PUB_TARGET_PREFIX = {"gse": ("GSE",), "srp": ("SRP",)}
 
 
@@ -2225,7 +2522,7 @@ def _is_doi(acc: str) -> bool:
 
 def _project_of(sq: SeqoutAPIClient, acc: str, up: str) -> str | None:
     """Return the project/series accession that carries an accession's pubs."""
-    if up.startswith(("GSE", "E-")) or _mesh_column(up) == "study":
+    if up.startswith(_GEO_PREFIXES) or _mesh_column(up) == "study":
         return acc
     if up.startswith("GSM"):
         return _gsm_series(sq, acc)
@@ -2233,7 +2530,7 @@ def _project_of(sq: SeqoutAPIClient, acc: str, up: str) -> str | None:
 
 
 def _accession_pubs(sq: SeqoutAPIClient, acc: str, up: str, kind: str) -> list[str]:
-    """Forward: accession -> its publication ids (kind = 'pmid' or 'doi')."""
+    """Forward: the publication ids of an accession (kind = 'pmid' or 'doi')."""
     proj = _project_of(sq, acc, up)
     if not proj:
         return []
@@ -2249,7 +2546,7 @@ def _accession_pubs(sq: SeqoutAPIClient, acc: str, up: str, kind: str) -> list[s
 def _publication_projects(
     sq: SeqoutAPIClient, acc: str, up: str, target: str
 ) -> list[str]:
-    """Reverse: a publication id -> linked project accessions, filtered by target."""
+    """Reverse: the projects linked to a publication id, filtered by target."""
     res = (
         sq.find_publication(pmid=acc) if up.isdigit() else sq.find_publication(doi=acc)
     )
@@ -2591,7 +2888,7 @@ def _is_url(s: str) -> bool:
 
 
 def _normalize_source(source: str) -> str:
-    """Strip a URL's trailing slash; expand a local path to absolute."""
+    """Strip a URL's trailing slash, or expand a local path to absolute."""
     if _is_url(source):
         return source.rstrip("/")
     return str(Path(source).expanduser().resolve())
@@ -2655,7 +2952,12 @@ def cmd_pq_download(args: argparse.Namespace, console: Console) -> None:
         source = PARQUET_DUMP_BASE_URL
         console.print(f"[dim]Source is a local dir; downloading from {source}[/]")
     try:
-        with console.status(f"[bold]Downloading {len(files)} parquet file(s)…[/]"):
+        status_ctx = (
+            contextlib.nullcontext()
+            if args.with_pbar
+            else console.status(f"[bold]Downloading {len(files)} parquet file(s)…[/]")
+        )
+        with status_ctx:
             SeqoutParquetClient(base_url=source).download_parquet_files(
                 output_dir=output_dir,
                 files=files,
@@ -2689,7 +2991,7 @@ def cmd_pq_query(args: argparse.Namespace, console: Console) -> None:
             w = csv.writer(buf)
             w.writerow(cols)
             w.writerows(rows)
-            console.print(buf.getvalue())
+            sys.stdout.write(buf.getvalue())
         else:
             table = Table(
                 title=f"Query result ({len(rows)} row(s))",
@@ -2729,7 +3031,7 @@ def cmd_pq_show(args: argparse.Namespace, console: Console) -> None:
             )
             table.add_column("accession", style="bold cyan", no_wrap=True)
             table.add_column("title", overflow="fold")
-            table.add_column("type", no_wrap=True)
+            table.add_column("organism", no_wrap=True)
             for s in samples:
                 if isinstance(s, GeoSample):
                     org = s.channels[0].organism or "—"

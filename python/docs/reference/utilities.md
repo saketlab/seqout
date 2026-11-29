@@ -1,5 +1,5 @@
 ---
-description: sample_frame, the country-code helpers and SeqoutError.
+description: sample_frame, the country-code helpers, install_aria2c and SeqoutError.
 ---
 
 # Utilities
@@ -9,5 +9,7 @@ description: sample_frame, the country-code helpers and SeqoutError.
 ::: seqout.utils.country_code_to_name
 
 ::: seqout.utils.country_name_to_code
+
+::: seqout.aria2.install_aria2c
 
 ::: seqout.exception.SeqoutError

@@ -19,25 +19,26 @@
     center_name = .pnt_chr, pmid = .pnt_chr, year = .pnt_int,
     has_fastq = .pnt_lgl, has_sra = .pnt_lgl,
     n_runs = .pnt_int, n_fastq_runs = .pnt_int, n_sra_runs = .pnt_int,
-    # joined from the single-cell/long-read collections; can run past 2^31
+    # joined from the single-cell/long-read collections, can run past 2^31
     has_matrix = .pnt_lgl, n_cells = .pnt_num, has_long_read = .pnt_lgl,
     technologies = .pnt_list
   )
 }
 
-#' Build a `/country/{code}/...` path the way the server normalizes codes
+#' Build a `/country/{code}/...` path from alpha-2, alpha-3, or country name
 #' @noRd
 .country_path <- function(code, suffix) {
-  paste0("/country/", toupper(trimws(code)), suffix)
+  paste0("/country/", .normalize_country_alpha2(code), suffix)
 }
 
 #' Corpus totals for one country's submitted studies
 #'
-#' `code` is an ISO-3166-1 alpha-2 code (e.g. `"US"`, `"IN"`); matching is
-#' case-insensitive. A code that isn't two letters, or matches nothing, 404s.
+#' `code` can be an ISO-3166-1 alpha-2 code (e.g. `"US"`, `"IN"`), an alpha-3
+#' code (`"USA"`, `"IND"`), or a country name (`"India"`, `"United States"`).
+#' Matching is case-insensitive. An unrecognized code 404s.
 #'
-#' @param code Character. A two-letter country code.
-#' @inheritParams project
+#' @param code Character. A country code (alpha-2 or alpha-3) or country name.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @return A one-row tibble of totals.
 #'
 #' @seealso [country_facets()] for the filter values, [country_projects()]
@@ -85,7 +86,7 @@ country_facets <- function(code, con = .con()) {
 #' One row per study submitted from `code`. Filter values come from
 #' [country_facets()].
 #'
-#' @param code Character. A two-letter country code.
+#' @param code Character. A country code (alpha-2 or alpha-3) or country name.
 #' @param organism,assay_l1,source Character. Filter to one value from
 #'   [country_facets()].
 #' @param has_fastq,has_sra,is_single_cell Logical filters.
@@ -94,9 +95,9 @@ country_facets <- function(code, con = .con()) {
 #' @param sort One of `"n_samples"`, `"n_experiments"`, `"year"`, `"title"`,
 #'   `"study_accession"`, `"organism"`.
 #' @param order `"desc"`, the default, or `"asc"`.
-#' @param limit Maximum studies; `NULL` reads all, in pages of up to 200.
+#' @param limit Maximum studies. `NULL` reads all, in pages of up to 200.
 #' @param offset Number of studies to skip.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A study tibble, with a `total` attribute for the filtered count
 #'   before `limit` cut it.
@@ -118,11 +119,11 @@ country_projects <- function(code, organism = NULL, assay_l1 = NULL,
     why = "There is no country collection table in the dump."
   )
   check_required(code)
-  params <- .lower_bools(list(
+  params <- list(
     organism = organism, assay_l1 = assay_l1, source = source,
     has_fastq = has_fastq, has_sra = has_sra, is_single_cell = is_single_cell,
     q = q, sort = sort, order = order
-  ))
+  )
   .walk_pages(
     con, .country_path(code, "/projects"), params, .country_project_spec(), limit, offset
   )

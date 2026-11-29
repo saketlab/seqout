@@ -2,7 +2,7 @@
 Models for the disease-collection endpoints (`/disease/{collection}/*`).
 
 `"rare"` (NIH GARD) and `"nord"` (NORD) return `DiseaseSummary`/
-`DiseaseProject`; any other `collection` is free MONDO text and returns
+`DiseaseProject`. Any other `collection` is free MONDO text and returns
 `OntologyTermSummary`/`DiseaseTermProject`.
 """
 
@@ -47,7 +47,7 @@ class OntologyTermSummary(BaseModel):
     Shared by `/disease/{collection}/summary` (a non-curated `collection`)
     and `/tissue/{term}/summary`. `resolution` is `"exact"` when `term`
     matched a label verbatim, `"substring"` when it only matched as a
-    substring of one; `matched_labels` names what actually matched, before
+    substring of one. `matched_labels` names the labels that matched, before
     expansion to descendants. `matched_samples` is scoped to exactly the
     resolved id set, unlike the study-level `samples` total.
     """
@@ -108,10 +108,10 @@ class DiseaseProject(BaseModel):
 
 class OntologyTermProjectBase(BaseModel):
     """
-    Shared row shape for a study matching a free-text ontology term.
+    Shared row shape for a study that matches a free-text ontology term.
 
     Common to `/disease/{collection}/projects` (`DiseaseTermProject`) and
-    `/tissue/{term}/projects` (`TissueProject`); each subclass appends its
+    `/tissue/{term}/projects` (`TissueProject`). Each subclass appends its
     own match-count column.
     """
 
@@ -166,7 +166,7 @@ class OntologyTermCursor(BaseModel):
 
 
 class CursorPage[T: BaseModel](BaseModel):
-    """A `/projects` envelope paged by keyset; no `next_cursor` on the last page."""
+    """A `/projects` envelope paged by keyset. No `next_cursor` on the last page."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -180,11 +180,11 @@ DiseaseTermProjectsResponse = CursorPage[DiseaseTermProject]
 
 
 class DiseaseProjects(TotalContainer[DiseaseProject]):
-    """Studies matching a curated `fetch_disease_projects` call, with the total."""
+    """Studies that match a curated `fetch_disease_projects` call, with the total."""
 
 
 class DiseaseTermProjects(TotalContainer[DiseaseTermProject]):
-    """Studies matching a free-text `fetch_disease_projects` call, with the total."""
+    """Studies that match a free-text `fetch_disease_projects` call, with the total."""
 
 
 class DiseaseAlias(BaseModel):

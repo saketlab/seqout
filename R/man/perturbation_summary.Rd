@@ -10,8 +10,8 @@ perturbation_summary(con = .con())
 PerturbationSummary(con = .con())
 }
 \arguments{
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A one-row tibble of totals.
@@ -20,7 +20,7 @@ A one-row tibble of totals.
 Totals for single-cell studies with genetic or chemical perturbation
 evidence, the same population \code{\link[=perturbation_projects]{perturbation_projects()}} lists.
 \code{studies_high_medium} counts the studies whose evidence is strong enough to
-rely on; \code{studies} also counts weak single-signal calls.
+rely on. \code{studies} also counts weak single-signal calls.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

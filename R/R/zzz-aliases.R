@@ -118,6 +118,26 @@ MapToOntology <- map_to_ontology
 #' @export
 Ontology <- ontology
 
+#' @rdname seqout_example
+#' @export
+SeqoutExample <- seqout_example
+
+#' @rdname neighbor_agreement
+#' @export
+NeighborAgreement <- neighbor_agreement
+
+#' @rdname ontology_descendants
+#' @export
+OntologyDescendants <- ontology_descendants
+
+#' @rdname ontology_match
+#' @export
+OntologyMatch <- ontology_match
+
+#' @rdname ontology_search
+#' @export
+OntologySearch <- ontology_search
+
 #' @rdname project_single_cell
 #' @export
 ProjectSingleCell <- project_single_cell
@@ -302,6 +322,14 @@ SearchSuggest <- search_suggest
 #' @export
 SeqoutSearch <- seqout_search
 
+#' @rdname seqout_search_nl
+#' @export
+SeqoutSearchNL <- seqout_search_nl
+
+#' @rdname pool_counts
+#' @export
+PoolCounts <- pool_counts
+
 #' @rdname seqout_units
 #' @export
 SeqoutUnits <- seqout_units
@@ -362,3 +390,31 @@ CountryCodeToName <- country_code_to_name
 #' @rdname country_code_to_name
 #' @export
 CountryNameToCode <- country_name_to_code
+
+#' @rdname install_aria2c
+#' @export
+InstallAria2c <- install_aria2c
+
+#' @rdname project_similar
+#' @export
+ProjectSimilar <- project_similar
+
+#' @rdname convert_accessions
+#' @export
+ConvertAccessions <- convert_accessions
+
+#' @rdname tissue_microbes
+#' @export
+TissueMicrobes <- tissue_microbes
+
+#' @rdname list_sample_values
+#' @export
+ListSampleValues <- list_sample_values
+
+#' @rdname last_updated
+#' @export
+LastUpdated <- last_updated
+
+#' @rdname search_investigators
+#' @export
+SearchInvestigators <- search_investigators

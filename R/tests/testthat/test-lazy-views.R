@@ -71,7 +71,7 @@ test_that("seqout_connect defaults to lazy", {
 })
 
 test_that("no query path bypasses the view registration hook", {
-  # .db_query is the only place .ensure_views runs; a direct DBI call against a
+  # .db_query is the only place .ensure_views runs. A direct DBI call against a
   # remote table fails on a cold connection
   files <- list.files("../../R", pattern = "[.]R$", full.names = TRUE)
   if (length(files) == 0) skip("package sources not available")

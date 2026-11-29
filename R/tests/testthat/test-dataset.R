@@ -118,7 +118,7 @@ test_that("supplementary of a sample reads its own record, not its series", {
   assign("detail", tibble::tibble(supplementary_data = list(list(
     list(`#text` = "ftp://x/GSM1_matrix.mtx.gz", `@type` = "MTX")
   ))), envir = d$cache)
-  # Resolving an uncached project costs a request, and a GSM may have no
+  # Resolving an uncached project costs a request, and a GSM can have no
   # GEO parent.
   s <- d$supplementary
   expect_equal(s$sample, "GSM1")
@@ -252,4 +252,21 @@ test_that("`[[` reads the same fields as `$`", {
   expect_equal(d[["project"]], d$project)
   expect_error(d[["nope"]], "not a field")
   expect_error(d[[1]], "one field name")
+})
+
+test_that("sample_table joins the three sources on the sample", {
+  d <- seqout_get("GSE1", con = rest_con())
+  cache <- unclass(d)$cache
+  assign("project", "GSE1", envir = cache)
+  assign("geo", "GSE1", envir = cache)
+  assign("samples", tibble::tibble(accession = c("S1", "S2"), tissue = c("raw liver", "raw lung")), envir = cache)
+  assign("enriched", tibble::tibble(sample = "S1", tissue = "liver"), envir = cache)
+  # S2 was not screened: its Pentimento columns stay NA
+  assign("single_cell", tibble::tibble(sample_accession = "S1", cells = 10L), envir = cache)
+
+  out <- d$sample_table
+  expect_equal(out$sample, c("S1", "S2"))
+  expect_equal(out$submitted.tissue, c("raw liver", "raw lung"))
+  expect_equal(out$enriched.tissue, c("liver", NA))
+  expect_equal(out$pentimento.cells, c(10L, NA))
 })

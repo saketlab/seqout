@@ -64,4 +64,4 @@ CountryProjectsResponse = OffsetPage[CountryProject]
 
 
 class CountryProjects(TotalContainer[CountryProject]):
-    """Studies matching `fetch_country_projects`, with the server's total."""
+    """Studies that match `fetch_country_projects`, with the server's total."""

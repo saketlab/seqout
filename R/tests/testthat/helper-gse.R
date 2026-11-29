@@ -196,6 +196,42 @@ gse_catalogue <- list(
     "stomach, intestine, kidney, lung, brain and heart", c("table", "tar"),
     57L, 56L,
     only_na_assay = TRUE
+  ),
+  gse_record(
+    "GSE153596", "mouse cardiac development per-sample loom series",
+    "Mus musculus", "heart", c("loom", "tar"),
+    13L, 12L,
+    only_na_assay = TRUE
+  ),
+  gse_record(
+    "GSE292261", "Smart-seq2 filtered series-level loom",
+    "Mus musculus", "brain", c("loom", "table"),
+    5L, 0L,
+    modal = "series", only_na_assay = TRUE
+  ),
+  gse_record(
+    "GSE305370", "human multiome and CITE-seq with h5mu",
+    "Homo sapiens", "blood", c("10x_h5", "h5ad", "h5mu", "tar"),
+    80L, 40L, c("adt", "atac", "rna"),
+    modal = "split"
+  ),
+  gse_record(
+    "GSE329267", "NanoString nCounter RCC per sample",
+    "Homo sapiens", "blood", c("rcc", "tar"),
+    9L, 8L,
+    only_na_assay = TRUE
+  ),
+  gse_record(
+    "GSE223674", "edgeR DGEList deposited as RData.gz",
+    "Mus musculus", "liver", c("rds", "tar"),
+    2L, 0L,
+    modal = "series", only_na_assay = TRUE
+  ),
+  gse_record(
+    "GSE206437", "RangedSummarizedExperiment deposited as rda.gz",
+    "Homo sapiens", "cell line", c("rds", "table"),
+    2L, 0L,
+    modal = "series", only_na_assay = TRUE
   )
 )
 
@@ -220,7 +256,7 @@ skip_unless_live <- function() {
 
 # Reading a unit needs the readers the format is stored in.
 skip_unless_readable <- function(formats) {
-  if (any(formats %in% c("10x_h5", "h5ad"))) skip_if_not_installed("hdf5r")
+  if (any(formats %in% c("10x_h5", "h5ad", "h5mu", "loom"))) skip_if_not_installed("hdf5r")
   skip_if_not_installed("Matrix")
 }
 

@@ -12,8 +12,8 @@ TissueSummary(term, con = .con())
 \arguments{
 \item{term}{Character. A tissue name or UBERON term, e.g. \code{"liver"}.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A one-row tibble of totals.
@@ -22,9 +22,9 @@ A one-row tibble of totals.
 \code{term} is resolved as free text against the full UBERON ontology and
 expanded to its descendants (\code{"blood"} also reaches \code{"whole blood"},
 \code{"peripheral blood mononuclear cell"}, ...). \code{resolution} says whether it
-matched an UBERON label exactly or only as a substring; \code{matched_labels}
-lists what actually matched. \code{matched_samples} counts only samples
-resolved to one of the matched ids; \code{samples} is the matching studies'
+matched an UBERON label exactly or only as a substring. \code{matched_labels}
+lists the labels that matched. \code{matched_samples} counts only samples
+resolved to one of the matched ids. \code{samples} is the matching studies'
 total sample count across all annotations.
 }
 \details{

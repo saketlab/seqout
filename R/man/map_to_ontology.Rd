@@ -11,6 +11,8 @@ map_to_ontology(
   ontology = NULL,
   use_synonyms = FALSE,
   max_hops = 1,
+  min_score = 0.7,
+  fuzzy = FALSE,
   con = .con()
 )
 
@@ -20,6 +22,8 @@ MapToOntology(
   ontology = NULL,
   use_synonyms = FALSE,
   max_hops = 1,
+  min_score = 0.7,
+  fuzzy = FALSE,
   con = .con()
 )
 }
@@ -37,10 +41,22 @@ identifiers of its synonyms. \code{FALSE} by default.}
 \item{max_hops}{How far to walk the synonym links, 1 to 4. Read only when
 \code{use_synonyms} is \code{TRUE}.}
 
+\item{min_score}{Least word overlap, 0 to 1, for fuzzy name-search matches.
+Read only when \code{fuzzy} is \code{TRUE}.}
+
+\item{fuzzy}{Match with \code{\link[=ontology_match]{ontology_match()}} instead of an exact lookup, so
+that \code{"CD14 Mono"} finds its term, and add \verb{<column>_ontology_name} and
+\verb{<column>_ontology_match} (\code{"exact"}, \code{"normalised"}, \code{"fuzzy"},
+\code{"partial"}) beside the identifier. Read the rows that are not \code{"exact"}:
+the nearest name is not always the correct cell. Cannot be combined with
+\code{use_synonyms}.}
+
 \item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
-\code{x} with one new character column for each column that you named.
+\code{x} with one new character column for each column that you named,
+and two more (the name of the term and the kind of match) when \code{fuzzy}
+is \code{TRUE}.
 }
 \description{
 Adds \verb{<column>_ontology_id} columns with comma-separated CURIEs.
@@ -48,7 +64,7 @@ Missing or empty labels become \code{NA}.
 }
 \details{
 Only the identifiers of the label itself are read. Under \code{use_synonyms},
-synonym IDs can be narrower; own IDs win.
+synonym IDs can be narrower. Own IDs win.
 
 Reads REST. The ontology graph is absent from the dump.
 }
@@ -63,6 +79,9 @@ MapToOntology(meta, "celltype", ontology = "CL")
 
 # allow synonym IDs
 MapToOntology(meta, "celltype", use_synonyms = TRUE)
+
+# abbreviations as authors deposit them
+MapToOntology(data.frame(label = c("CD14 Mono", "CD4 TCM")), "label", ontology = "CL", fuzzy = TRUE)
 }
 \dontshow{\}) # examplesIf}
 }

@@ -1,6 +1,6 @@
 #' Find projects linked to a publication
 #'
-#' @param id Bare PubMed ID (digits) or DOI starting `10.`. URLs error.
+#' @param id Bare PubMed ID (digits) or DOI that starts `10.`. URLs error.
 #' @param con A `seqout_connection`. Defaults to the shared REST connection.
 #' @param pmid PubMed ID.
 #' @param doi DOI.
@@ -23,7 +23,7 @@ paper <- function(id = NULL, pmid = NULL, doi = NULL, con = .con()) {
       cli::cli_abort("{.arg id} must be one PubMed ID or DOI.")
     }
     id <- as.character(id)
-    # bare PubMed IDs are digits; bare DOIs start 10.
+    # bare PubMed IDs are digits. Bare DOIs start 10.
     if (grepl("^10\\.", id)) {
       doi <- id
     } else if (grepl("^[0-9]+$", id)) {
@@ -135,7 +135,7 @@ summaries <- function(accessions, con = .con()) {
   .check_connection(con)
   rlang::check_required(accessions)
 
-  # a BioProject has no record of its own; names keep the asked-for accession
+  # a BioProject has no record of its own. Names keep the asked-for accession
   resolved <- vapply(accessions, function(a) .prj_study(con, a), character(1))
 
   out <- if (identical(con$backend, "parquet")) {
@@ -149,7 +149,7 @@ summaries <- function(accessions, con = .con()) {
     ))
   }
 
-  # a row can go missing silently; binding this beside the input would misalign
+  # a row can go missing with no error, which misaligns a bind beside the input
   missing <- names(resolved)[!resolved %in% out$accession]
   if (length(missing) > 0) {
     cli::cli_warn(c(
@@ -163,7 +163,7 @@ summaries <- function(accessions, con = .con()) {
 
 #' The same short records, read from the dump
 #'
-#' Accessions are grouped by table. The dump lacks the organism column.
+#' Group accessions by table. The dump lacks the organism column.
 #' @noRd
 .summaries_from_db <- function(con, accessions) {
   groups <- split(accessions, vapply(accessions, .accession_to_table, character(1)))
@@ -182,4 +182,94 @@ summaries <- function(accessions, con = .con()) {
     return(tibble::tibble(accession = character(0)))
   }
   tibble::as_tibble(do.call(rbind, frames))
+}
+
+
+#' Studies closest to a project in embedding space
+#'
+#' Returns precomputed nearest neighbors for a GEO series (`GSE*`) or
+#' SRA-family study (`SRP*`, `ERP*`, `DRP*`), ordered by embedding distance.
+#' Returns an empty tibble when the study has no precomputed neighbors.
+#'
+#' Reads REST.
+#'
+#' @param accession A GEO series or SRA-family study accession.
+#' @param limit Maximum similar studies to return, 1 to 100.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
+#'
+#' @return A tibble with `accession`, `distance`, `title`, `organisms`
+#'   (list column) and `source`, with an `accession` attribute that names the
+#'   seed study.
+#'
+#' @seealso [seqout_get()] (`d$similar`), [seqout_search()].
+#'
+#' @export
+#' @examplesIf SeqoutOnline()
+#' \donttest{
+#' ProjectSimilar("GSE168652", limit = 5)
+#' }
+project_similar <- function(accession, limit = 10, con = .con()) {
+  .need_api(
+    con, "project_similar",
+    why = "Nearest-neighbor embeddings are served only by the REST API."
+  )
+  rlang::check_required(accession)
+  acc <- toupper(trimws(accession))
+  lim <- .cap(limit, max = 100L)
+  res <- .api_get(
+    con, paste0("/project/", acc, "/similar"),
+    limit = lim, null_on = 404L
+  )
+  spec <- list(
+    accession = .pnt_chr,
+    distance = .pnt_num,
+    title = .pnt_chr,
+    organisms = .pnt_list,
+    source = .pnt_chr
+  )
+  rows <- if (is.null(res)) list() else .as_record_list(res$similar)
+  out <- .pnt_tibble(rows, spec)
+  attr(out, "accession") <- acc
+  out
+}
+
+
+#' Latest indexed release timestamps per archive
+#'
+#' Reports when each archive was last indexed by Seqout, along with the overall
+#' latest timestamp and backend version.
+#'
+#' Reads REST.
+#'
+#' @param db Optional archive name (`"geo"`, `"sra"`, `"ena"`, `"arrayexpress"`,
+#'   `"gsa"`, `"dra"`, `"gea"`) to query one archive, or `NULL` (default) for
+#'   every archive.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
+#'
+#' @return A tibble with `source` and `last_updated`, with `last_updated`
+#'   (overall timestamp) and `server_version` attributes.
+#'
+#' @export
+#' @examplesIf SeqoutOnline()
+#' \donttest{
+#' LastUpdated()
+#' }
+last_updated <- function(db = NULL, con = .con()) {
+  .need_api(
+    con, "last_updated",
+    why = "Index freshness timestamps are served only by the REST API."
+  )
+  params <- if (!is.null(db)) list(db = tolower(trimws(db))) else list()
+  res <- do.call(.api_get, c(list(con = con, path = "/stats/last-updated"), params))
+  by_source <- res$by_source
+  if (is.null(by_source) && !is.null(res$db)) {
+    by_source <- stats::setNames(list(res$last_updated), res$db)
+  }
+  by_source <- by_source %||% list()
+  srcs <- names(by_source) %||% character(0)
+  ts <- vapply(by_source, .pnt_chr, character(1), USE.NAMES = FALSE)
+  out <- tibble::tibble(source = srcs, last_updated = ts)
+  attr(out, "last_updated") <- .pnt_chr(res$last_updated)
+  attr(out, "server_version") <- .pnt_chr(res$server_version)
+  out
 }

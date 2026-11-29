@@ -21,7 +21,7 @@ rest_con <- function() seqout_connect("api", quiet = TRUE)
 
 #' Mock `.api_get` to replay `pages` in order for the calling test
 #'
-#' Calls past the last page get the last page again. Returns a function giving
+#' Calls past the last page get the last page again. Returns a function that gives
 #' each call's `...` params, in request order.
 mock_pages <- function(pages, .env = parent.frame()) {
   seen <- list()

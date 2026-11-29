@@ -12,8 +12,8 @@ project_runs(study, full = FALSE, con = .con())
 \item{full}{Read every run. The default is the server's 500-run preview.
 Downloads require the full list. REST only.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection;
-a Parquet connection reads the dump.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump.}
 }
 \value{
 A tibble of run metadata with download links.

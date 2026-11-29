@@ -5,15 +5,22 @@
 \alias{SeqoutMatrix}
 \title{Read one unit as a counts matrix}
 \usage{
-seqout_matrix(counts, sample = NULL)
+seqout_matrix(counts, sample = NULL, progress = NULL, genes = NULL)
 
-SeqoutMatrix(counts, sample = NULL)
+SeqoutMatrix(counts, sample = NULL, progress = NULL, genes = NULL)
 }
 \arguments{
 \item{counts}{A \code{seqout_counts} tibble from \code{\link[=seqout_counts]{seqout_counts()}}.}
 
-\item{sample}{A unit label or sample accession. Required when the accession
-holds more than one unit.}
+\item{sample}{A unit label, sample accession, or \code{"first"} to pick the first
+preferred unit. Required when the accession holds more than one unit.}
+
+\item{progress}{Show download progress. \code{NULL} inherits from \code{counts}.}
+
+\item{genes}{Keep only these features, named by row name or by any text
+column of \code{var} (a symbol where the row names are Ensembl ids). The whole
+file is still downloaded and read. \code{\link[=matrices]{matrices()}} and \code{\link[=pool_counts]{pool_counts()}} skip a
+unit that has none of them, with a warning.}
 }
 \value{
 A \code{seqout_matrix}: a list with \code{X} (features by observations),

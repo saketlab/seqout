@@ -13,7 +13,7 @@ seqout::SeqoutDefault(NULL)
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```
 
-`Citations()` returns BibTeX entries for the papers linked to a dataset.
+We use `Citations()` to get BibTeX entries for the papers linked to a study.
 
 ```{r setup}
 library(seqout)
@@ -21,7 +21,7 @@ library(seqout)
 
 ## Retrieve a single citation
 
-Pass a project accession to `Citations()`:
+We start with one study accession:
 
 ```{r one}
 cat(Citations("GSE151530"))
@@ -29,26 +29,25 @@ cat(Citations("GSE151530"))
 
 The citation key is `[FirstAuthorFamilyName][Year]`.
 
-Write it to a file with `writeLines()`:
+You can write the entry to a file:
 
 ```{r write, eval = FALSE}
 writeLines(Citations("GSE151530"), "GSE151530.bib")
 ```
 
-## Distinguish original papers from reanalyses
+## Original papers and reanalyses
 
-The default, `type = "original"`, returns the original dataset paper.
+The default, `type = "original"`, returns the original paper of the study.
 `type = "all"` adds reanalyses:
 
 ```{r all}
 cat(Citations("GSE168652", type = "all"))
 ```
 
+## Studies without publications
 
-## Handle datasets without publications
-
-Many datasets are deposited before publication, and some have no linked paper.
-For these datasets, `Citations()` returns `character(0)`:
+Many studies are deposited before publication, and some have no linked paper.
+`Citations()` then returns `character(0)`:
 
 ```{r none}
 length(Citations("CRA027437"))
@@ -56,8 +55,8 @@ length(Citations("CRA027437"))
 
 ## Compile a bibliography
 
-If you give more than one accession, `Citations()` returns one character vector.
-Each entry has the name of its accession:
+For more than one accession, `Citations()` returns one character vector. Each
+entry has the name of its accession:
 
 ```{r many}
 accessions <- c("GSE151530", "GSE168652", "SRP267291", "CRA027437")
@@ -66,22 +65,22 @@ bib <- Citations(accessions)
 length(bib)
 ```
 
-An accession without a paper adds no entry. Write the bibliography with
+An accession without a paper adds no entry. We write the bibliography with
 `writeLines()`:
 
 ```{r many-write, eval = FALSE}
 writeLines(bib, "study-bibliography.bib")
 ```
 
-The names show which accessions produced a citation:
+The names show which accessions gave a citation:
 
 ```{r many-named}
 table(names(bib))
 ```
 
-## Access publication metadata as data frames
+## Accessing publication metadata as data frames
 
-`SeqoutGet()` returns publication records as a data frame in `pubs`:
+`SeqoutGet()` returns the publication records as a data frame in `pubs`:
 
 ```{r pubs}
 d <- SeqoutGet("GSE168652")
@@ -89,7 +88,7 @@ d$pubs[, c("pmid", "title", "journal", "citation_count")]
 ```
 
 For more information, refer to [Metadata](metadata.html#mapped-publications).
-To find datasets by author or paper, refer to [Search](search.html).
+To find studies by author or paper, refer to [Search](search.html).
 
 ## Backend support
 

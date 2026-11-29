@@ -69,7 +69,7 @@ NULL
 }
 
 #' @param params Named list of filter/sort query parameters, already
-#'   lower-cased where boolean, without cursor params; `.walk_pages()` adds them.
+#'   lower-cased where boolean, without cursor params: `.walk_pages()` adds them.
 #' @noRd
 .ontology_term_projects <- function(con, kind, term, n_col, params, limit, what) {
   .need_api(con, what,

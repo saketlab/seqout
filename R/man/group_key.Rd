@@ -16,7 +16,7 @@ GroupKey(name)
 The grouping key.
 }
 \description{
-CellRanger directories win; otherwise strip compression and role tokens.
+CellRanger directories win. Otherwise strip compression and role tokens.
 Matching stems place \code{matrix.mtx}, \code{barcodes.tsv}, and \code{features.tsv} together.
 }
 \examples{

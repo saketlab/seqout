@@ -3,12 +3,12 @@
 #' Uses `genevintage::geneid2name()` to detect species and rank compatible
 #' annotation releases, or `genevintage::gene_names()` with a supplied mapping.
 #' Detection is an estimate, especially for small or filtered gene sets. Pass
-#' the known annotation explicitly when available. Unmapped IDs are retained.
+#' the annotation when you know it. Unmapped IDs are retained.
 #'
 #' @param x A `seqout_matrix` from [seqout_matrix()], or a numeric matrix
 #'   (including a sparse `Matrix`), with genes on rows.
-#' @param ids Gene identifiers in row order. Defaults to the matrix row names;
-#'   may instead come from a feature annotation column such as `x$var$gene_id`.
+#' @param ids Gene identifiers in row order. Defaults to the matrix row names.
+#'   Can instead come from a feature annotation column such as `x$var$gene_id`.
 #' @param species,release,assembly,source Annotation choices passed to
 #'   genevintage. `NULL` detects them from the identifiers. `source` can be
 #'   `"ensembl"`, `"gencode"`, or `"gencode_all"`.
@@ -20,12 +20,12 @@
 #'
 #' @return The same kind of object with renamed rows. Counts, row order and
 #'   observation metadata are preserved. For a `seqout_matrix`, `var` row names
-#'   are updated together with `X`; original annotation columns are preserved.
+#'   are updated together with `X`. Original annotation columns are preserved.
 #'   An audit is appended to `x$gene_annotation` (or the `gene_annotation`
 #'   attribute of a plain matrix). Each entry records `operation`, `annotation`
 #'   and a `features` table with the original row, input token, resolved name,
-#'   unique output row name and status. Colliding row names get `.1`, `.2`, etc.;
-#'   the unsuffixed gene name remains in the audit. Rows are never aggregated.
+#'   unique output row name and status. Colliding row names get `.1`, `.2`, etc.
+#'   The unsuffixed gene name remains in the audit. Rows are never aggregated.
 #'
 #' @seealso [seqout_correct_names()], `genevintage::detect_release()`
 #' @export
@@ -63,9 +63,9 @@ seqout_gene_names <- function(x, ids = NULL, species = NULL, release = NULL,
 #' candidate are retained and reported. This cannot reconstruct every Excel
 #' error or recover information lost through rounding.
 #'
-#' Supply `mapping`, or both `species` and `release`; genevintage refuses
-#' damaged input otherwise, since symbols alone cannot establish species or
-#' annotation vintage. Choosing a release explicitly also distinguishes
+#' Supply `mapping`, or both `species` and `release`. Otherwise genevintage
+#' refuses damaged input, since symbols alone cannot establish species or
+#' annotation vintage. A named release also distinguishes
 #' historical names such as `SEPT9` from `SEPTIN9`.
 #' Only call this on gene labels: real dates and numeric identifiers can look
 #' like Excel damage. Neither this function nor the matrix reader repairs
@@ -92,7 +92,7 @@ seqout_correct_names <- function(x, ids = NULL, species = NULL, release = NULL,
                                  assembly = NULL, source = NULL, mapping = NULL,
                                  quiet = FALSE) {
   .need("genevintage", "Gene-name repair", repo = "cran")
-  # species alone lets genevintage pick the newest release (SEPT9 -> SEPTIN9)
+  # species alone lets genevintage pick the newest release (SEPT9 to SEPTIN9)
   if (is.null(mapping) && (is.null(species) || is.null(release))) {
     cli::cli_abort("Supply {.arg mapping}, or both {.arg species} and {.arg release}.")
   }
@@ -133,7 +133,7 @@ seqout_correct_names <- function(x, ids = NULL, species = NULL, release = NULL,
   list(ids = ids, original = rn %||% as.character(seq_len(nrow(X))))
 }
 
-#' Annotation metadata, preferring what genevintage resolved over what was asked for
+#' Annotation metadata: what genevintage resolved wins over what was asked for
 #' @noRd
 .gene_annotation <- function(nm, species, release, assembly, source, mapping) {
   list(

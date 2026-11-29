@@ -132,3 +132,37 @@ test_that("filtering keeps the total and filters attributes", {
   expect_false(is.null(attr(out, "total")))
   expect_false(is.null(attr(out, "filters")))
 })
+
+test_that("single_cell paging reads across pages until limit matched rows", {
+  seen <- mock_pages(list(
+    list(
+      samples = list(
+        list(sample = "B1", assay = "RNA-Seq", assay_is_single_cell = FALSE),
+        list(sample = "S1", assay = "scRNA-Seq", assay_is_single_cell = NULL)
+      ),
+      total = 4, next_offset = 2L, filters = list()
+    ),
+    list(
+      samples = list(
+        list(sample = "S2", assay = "10x 3' v3", assay_is_single_cell = NULL),
+        list(sample = "S3", assay = "scRNA-Seq", assay_is_single_cell = TRUE)
+      ),
+      total = 4, next_offset = NULL, filters = list()
+    )
+  ))
+  out <- sample_search(tissue = "lung", single_cell = "either", limit = 2, con = api())
+  expect_equal(out$sample, c("S1", "S2"))
+  # the first page's hit rate sizes the second page
+  expect_equal(vapply(seen(), function(a) a$limit, integer(1)), c(8L, 3L))
+})
+
+test_that("sc inside a word is not a single-cell assay", {
+  bulk <- tibble::tibble(
+    assay = "RNA-Seq",
+    assay_ontology_name = "transcription profiling by high throughput sequencing",
+    assay_is_single_cell = NA
+  )
+  expect_false(.cohort_is_single_cell(bulk, "assay"))
+  bulk$assay <- "snATAC-seq"
+  expect_true(.cohort_is_single_cell(bulk, "assay"))
+})

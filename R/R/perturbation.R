@@ -30,7 +30,7 @@
 #' Totals for single-cell studies with genetic or chemical perturbation
 #' evidence, the same population [perturbation_projects()] lists.
 #' `studies_high_medium` counts the studies whose evidence is strong enough to
-#' rely on; `studies` also counts weak single-signal calls.
+#' rely on. `studies` also counts weak single-signal calls.
 #'
 #' @inheritParams project
 #' @return A one-row tibble of totals.
@@ -89,7 +89,7 @@ perturbation_facets <- function(con = .con()) {
 #'
 #' `confidence` is `"high"`, `"medium"` or `"low"`. High needs a named method,
 #' a guide library with screen text, or several compound treatments beside a
-#' control arm. Medium is corroborated by a second signal. Low is a single weak
+#' control arm. A second signal corroborates medium. Low is a single weak
 #' signal and includes false positives, so start from
 #' `min_confidence = "medium"` when you want studies to rely on. `evidence`
 #' lists the signals behind each row. `perturbation_type` is `"genetic"`,
@@ -107,9 +107,9 @@ perturbation_facets <- function(con = .con()) {
 #'
 #' @param perturbation_type One of `"genetic"`, `"chemical"`, `"both"`,
 #'   `"other"`.
-#' @param confidence One of `"high"`, `"medium"`, `"low"`; matches that tier
+#' @param confidence One of `"high"`, `"medium"`, `"low"`. Matches that tier
 #'   exactly.
-#' @param min_confidence One of `"high"`, `"medium"`, `"low"`; matches that
+#' @param min_confidence One of `"high"`, `"medium"`, `"low"`. Matches that
 #'   tier and stronger, so `"medium"` keeps high and medium.
 #' @param data_availability One of `"both"`, `"matrix_only"`, `"fastq_only"`,
 #'   `"neither"`.
@@ -122,7 +122,7 @@ perturbation_facets <- function(con = .con()) {
 #' @param sort One of `"confidence"`, the default, `"n_samples"`, `"n_cells"`,
 #'   `"year"`, `"title"`, `"study_accession"`, `"organism"`.
 #' @param order `"desc"`, the default, or `"asc"`.
-#' @param limit Maximum studies; `NULL` reads all, in pages of up to 200.
+#' @param limit Maximum studies. `NULL` reads all, in pages of up to 200.
 #' @param offset Number of studies to skip.
 #' @inheritParams project
 #'
@@ -162,7 +162,7 @@ perturbation_projects <- function(perturbation_type = NULL, confidence = NULL,
   .need_api(con, "perturbation_projects",
     why = "There is no perturbation collection table in the dump."
   )
-  params <- .lower_bools(list(
+  params <- list(
     perturbation_type = perturbation_type, confidence = confidence,
     min_confidence = min_confidence, data_availability = data_availability,
     genetic_subtype = genetic_subtype, perturbation_method = perturbation_method,
@@ -172,6 +172,6 @@ perturbation_projects <- function(perturbation_type = NULL, confidence = NULL,
     has_control_arm = has_control_arm, is_pooled = is_pooled,
     is_long_read = is_long_read,
     q = q, sort = sort, order = order
-  ))
+  )
   .walk_pages(con, "/perturbation/projects", params, .pert_project_spec(), limit, offset)
 }
