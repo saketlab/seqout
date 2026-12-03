@@ -4,6 +4,7 @@ output:
   rmarkdown::html_document:
     self_contained: true
     mathjax: null
+    md_extensions: "-tex_math_dollars"
 ---
 
 ```{r, include = FALSE}
