@@ -5,7 +5,7 @@ output:
     self_contained: true
     mathjax: null
 vignette: >
-  %\VignetteIndexEntry{Getting started with seqout}
+  %\VignetteIndexEntry{Get started with seqout}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---

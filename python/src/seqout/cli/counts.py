@@ -6,19 +6,17 @@ The R package builds the Seurat object, because Python cannot write one.
 
 from __future__ import annotations
 
+import argparse
 import shutil
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from rich.console import Console
 from rich.table import Table
 
 from seqout.dataset import _GEO_PREFIXES
 from seqout.helpers import part_path
-
-if TYPE_CHECKING:
-    import argparse
 
 _MANIFEST_COLUMNS = ("unit", "sample", "format", "has_metadata", "cached", "n_files")
 
@@ -27,8 +25,10 @@ _SEURAT_R = """
 a <- commandArgs(TRUE)
 sample <- if (length(a) > 3) a[-(1:3)] else NULL
 args <- list(a[1], sample = sample, sample_metadata = TRUE)
-# pass gene_names only when asked; a seqout without the argument then runs
-if (a[3] == "TRUE") args$gene_names <- TRUE
+# older seqout lacks gene_names
+if ("gene_names" %in% names(formals(seqout::Seqout2Seurat))) {
+  args$gene_names <- (a[3] == "TRUE")
+}
 saveRDS(do.call(seqout::Seqout2Seurat, args), a[2])
 """
 
@@ -71,10 +71,11 @@ def add_parser(sub: Any) -> None:
     )
     p.add_argument(
         "--gene-names",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=True,
         help=(
-            "name the features by gene name, not by gene identifier. The "
-            "names come from the files"
+            "name the features by gene name from the files (default: enabled; "
+            "pass --no-gene-names to keep original identifiers)"
         ),
     )
     p.add_argument(

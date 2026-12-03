@@ -182,3 +182,51 @@ def sample_frame(samples: Iterable[Any]) -> pd.DataFrame:
         rows.append(row)
     frame = pd.DataFrame(rows)
     return frame.set_index("sample") if not frame.empty else frame
+
+
+def resolve_publication_id(
+    ident: str | int | None = None,
+    *,
+    pmid: str | int | None = None,
+    doi: str | None = None,
+) -> tuple[str | None, str | None]:
+    """
+    Split a positional PubMed ID or DOI into ``(pmid, doi)``.
+
+    Bare PubMed IDs are digits; bare DOIs start with ``10.``. Raises
+    ``ValueError`` when neither or both are supplied, or when ``ident`` is
+    ambiguous.
+    """
+    if ident is not None:
+        if pmid is not None or doi is not None:
+            msg = "give id or pmid/doi, not both"
+            raise ValueError(msg)
+        if isinstance(ident, bool):
+            msg = "id must be a PubMed ID or DOI, not a bool"
+            raise ValueError(msg)
+        text = str(ident).strip()
+        if text.startswith("10."):
+            doi = text
+        elif text.isdigit():
+            pmid = text
+        else:
+            msg = (
+                f"{ident!r} is neither a PubMed ID nor a DOI. "
+                "A PubMed ID is digits; a DOI starts with '10.'. "
+                "Pass pmid= or doi= to say which it is."
+            )
+            raise ValueError(msg)
+    if pmid is not None and doi is not None:
+        msg = "give pmid or doi, not both"
+        raise ValueError(msg)
+    if pmid is not None:
+        if isinstance(pmid, bool):
+            msg = "pmid must be a string or integer"
+            raise ValueError(msg)
+        pmid = str(pmid).strip() or None
+    if doi is not None:
+        doi = str(doi).strip() or None
+    if not pmid and not doi:
+        msg = "give id, pmid, or doi"
+        raise ValueError(msg)
+    return pmid, doi

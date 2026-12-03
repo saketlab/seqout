@@ -12,6 +12,9 @@ pool_counts(
   join = c("inner", "outer"),
   cache_dir = NULL,
   ...,
+  gene_names = TRUE,
+  seed = NULL,
+  sample_metadata = TRUE,
   con = .con()
 )
 
@@ -22,6 +25,9 @@ PoolCounts(
   join = c("inner", "outer"),
   cache_dir = NULL,
   ...,
+  gene_names = TRUE,
+  seed = NULL,
+  sample_metadata = TRUE,
   con = .con()
 )
 }
@@ -38,6 +44,14 @@ PoolCounts(
 below it, because two studies often ship a file of the same name.}
 
 \item{...}{Passed to \code{\link[=seqout_counts]{seqout_counts()}}, for example \code{progress}.}
+
+\item{gene_names}{Replace Ensembl gene identifiers with gene symbols after
+binding.}
+
+\item{seed}{Integer seed for \code{max_cells} subsampling without changing the
+caller's RNG state. \code{NULL} uses the current RNG state.}
+
+\item{sample_metadata}{Join each study's sample record onto its cells.}
 
 \item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
 }

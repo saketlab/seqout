@@ -229,9 +229,6 @@ NULL
   ", where_clause)
 }
 
-#' @noRd
-.valid_dbs <- c("geo", "sra", "arrayexpress", "ena")
-
 #' Round-trip float8 cursor text
 #'
 #' The keyset cursor must preserve rank exactly: rounding repeats or skips rows.

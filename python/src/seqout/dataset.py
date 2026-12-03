@@ -173,6 +173,7 @@ def join_samples(
             dtype=object,
         )
         if not part.empty:
+            part = part.drop_duplicates(subset=["sample"], keep="first")
             out = out.merge(part, on="sample", how="outer", sort=False)
     # None, not NaN, marks a sample that a source does not have
     return out.astype(object).where(out.notna(), None)
@@ -216,6 +217,12 @@ class Dataset:
         study. The message says what was tried.
         """
         if self.kind in _ROOT_ENTITIES:
+            if self.accession.upper().startswith("PRJ"):
+                resolver = getattr(self._sq, "resolve_bioproject", None)
+                if resolver is not None:
+                    found = resolver(self.accession)
+                    if found:
+                        return found
             return self.accession
         if self.accession.upper().startswith("GSM"):
             found = self._sq.gsm_series(self.accession)
@@ -275,9 +282,27 @@ class Dataset:
             return self._samples_of(other)
         return native
 
+    def _detail_or_none(self) -> Any:
+        """Fetch the child detail envelope when the backend supports it."""
+        if self.kind not in ("sample", "experiment", "biosample"):
+            return None
+        name = (
+            "fetch_geo_sample_detailed_metadata"
+            if self.accession.upper().startswith("GSM")
+            else "fetch_sample_detailed_metadata"
+        )
+        if getattr(self._sq, name, None) is None:
+            return None
+        return self.detail
+
     @cached_property
     def experiments(self) -> StudyExperimentsResults:
-        """Library preparations from the linked sequencing study."""
+        """Library preparations from the accession or its linked sequencing study."""
+        detail = self._detail_or_none()
+        exp = getattr(detail, "experiment", None) if detail is not None else None
+        if exp is not None:
+            items = exp if isinstance(exp, list) else [exp]
+            return StudyExperimentsResults(items)
         study = self.sra
         if not study:
             return StudyExperimentsResults([])
@@ -285,7 +310,13 @@ class Dataset:
 
     @cached_property
     def runs(self) -> StudyRunsResults:
-        """Sequencing runs from the linked study, if one exists."""
+        """Sequencing runs from this accession or its linked study."""
+        if self.kind == "run":
+            return StudyRunsResults([self._sq.fetch_run(self.accession)])
+        detail = self._detail_or_none()
+        runs = getattr(detail, "runs", None) if detail is not None else None
+        if runs is not None:
+            return StudyRunsResults(runs)
         study = self.sra
         if not study:
             return StudyRunsResults([])
@@ -356,12 +387,7 @@ class Dataset:
         study = self.sra
         if not study:
             return BamFiles([])
-        try:
-            files = self._call("fetch_bams", study)
-        except SeqoutError:
-            raise
-        except Exception:
-            return BamFiles([])
+        files = self._call("fetch_bams", study)
 
         # endpoint answers per study. Narrow when opened from a run or experiment
         if self.kind in ("run", "experiment"):
@@ -437,10 +463,14 @@ class ShortNames:
         return Dataset(self, accession)
 
     def paper(
-        self, *, pmid: str | None = None, doi: str | None = None
+        self,
+        ident: str | int | None = None,
+        *,
+        pmid: str | int | None = None,
+        doi: str | None = None,
     ) -> PublicationLookupResult:
         """Reverse lookup: the projects that back a publication."""
-        return _call(self, "find_publication", pmid=pmid, doi=doi)
+        return _call(self, "find_publication", ident, pmid=pmid, doi=doi)
 
     def author(self, name: str, limit: int = 200) -> AuthorProjectsResponse:
         """Every dataset linked to an author, across archives."""

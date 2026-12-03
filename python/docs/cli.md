@@ -44,6 +44,8 @@ seqout search --organism "Homo sapiens" --db geo -d 2020:2023
 | `--assay-class` | Filters by high-level assay class (e.g., `Transcriptomic`). |
 | `--multi-platform` | Filters for studies that used multiple platforms. |
 | `--long-read` | Restricts to studies with PacBio or Oxford Nanopore experiments. |
+| `--single-cell` | Keeps studies that seqout calls single-cell. |
+| `--microbes` | Keeps screened studies with (`found`) or without (`none`) microbial detections (reads the first 200 results). |
 | `--nl` | Parses the query as a natural-language sentence on the server. |
 | `--exact` | Reads the query as a boolean expression. |
 | `--no-expand` | Searches the words as typed, with no ontology synonyms. Same flag as `--exact`. |
@@ -378,19 +380,20 @@ extra: `pip install "seqout[excel]"`.
 into one object. The sample metadata and the per-cell annotation are joined in.
 
 ```bash
-seqout counts GSE297547                                # list the units; no download
-seqout counts GSE297547 -s GSM8994520 -o pbmc.h5ad     # AnnData
-seqout counts GSM8994520 -o pbmc.rds                   # Seurat object
-seqout counts SRP557129                                # an SRA study: its GEO series is used
-seqout counts GSM8994520 --gene-names -o pbmc.h5ad     # features named by gene name
+seqout counts GSE297547                                  # list the units; no download
+seqout counts GSE297547 -s GSM8994520 -o pbmc.h5ad       # AnnData (features named by gene name)
+seqout counts GSM8994520 -o pbmc.rds                     # Seurat object
+seqout counts SRP557129                                  # an SRA study: its GEO series is used
+seqout counts GSM8994520 --no-gene-names -o pbmc.h5ad    # keep raw feature identifiers
 ```
 
 `.h5ad` needs the `counts` extra. `.rds` needs R with the `seqout` and
 `SeuratObject` packages, because the R package builds the object.
 
-`--gene-names` names the features by gene name, and keeps the identifier as a
-feature column. The names come from the files. When the files give none, the
-Seurat object gets them from the R package `genevintage`.
+Features are named by gene name by default (`--gene-names`), keeping the original
+identifier as a feature column (`gene_id`). Pass `--no-gene-names` to keep the raw
+identifiers. The names come from the deposited files; for `.rds` output, if the
+files give no symbol column, the R package `genevintage` is used when installed.
 
 ## Search filters from the reads
 

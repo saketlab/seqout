@@ -178,6 +178,29 @@ def test_gene_names_replace_the_identifiers_and_stay_unique():
     assert list(adata.var_names) == ["TP53", "TP53-1", "ENSG3"]
 
 
+def test_gene_names_default_true_and_cli_no_gene_names():
+    import argparse
+    import inspect
+
+    from seqout.cli.counts import add_parser
+    from seqout.counts import SeqoutCounts, pool_counts
+
+    assert (
+        inspect.signature(SeqoutCounts.anndata).parameters["gene_names"].default is True
+    )
+    assert (
+        inspect.signature(SeqoutCounts.modalities).parameters["gene_names"].default
+        is True
+    )
+    assert inspect.signature(pool_counts).parameters["gene_names"].default is True
+
+    root = argparse.ArgumentParser()
+    add_parser(root.add_subparsers())
+    assert root.parse_args(["counts", "GSE1"]).gene_names is True
+    assert root.parse_args(["counts", "GSE1", "--no-gene-names"]).gene_names is False
+    assert root.parse_args(["counts", "GSE1", "--gene-names"]).gene_names is True
+
+
 def test_neighbor_agreement_counts_only_the_other_batch():
     from seqout import neighbor_agreement
 

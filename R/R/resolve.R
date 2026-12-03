@@ -69,7 +69,8 @@ resolve_study <- function(accession, con = .con()) {
       from_detail
     } else {
       runs <- .quiet_api(con, paste0("/experiment/", accession, "/runs"))
-      first <- .as_record_list(runs$runs %||% runs)[[1]]
+      recs <- .as_record_list(runs$runs %||% runs)
+      first <- if (length(recs) > 0L) recs[[1]] else NULL
       if (is.null(first)) NULL else .rest_study(con, first$run_accession %||% first$accession)
     }
   } else {

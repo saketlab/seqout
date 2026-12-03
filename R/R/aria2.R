@@ -50,7 +50,15 @@
 #' @noRd
 .aria2_dirs <- function() {
   windows <- identical(Sys.info()[["sysname"]], "Windows")
-  shared <- Sys.getenv("XDG_DATA_HOME", if (windows) Sys.getenv("LOCALAPPDATA") else file.path(path.expand("~"), ".local", "share"))
+  xdg <- Sys.getenv("XDG_DATA_HOME", "")
+  shared <- if (nzchar(xdg)) {
+    xdg
+  } else if (windows) {
+    local_app <- Sys.getenv("LOCALAPPDATA", "")
+    if (nzchar(local_app)) local_app else path.expand("~")
+  } else {
+    file.path(path.expand("~"), ".local", "share")
+  }
   c(.aria2_dir(), file.path(shared, "seqout", "tools", .aria2_release))
 }
 

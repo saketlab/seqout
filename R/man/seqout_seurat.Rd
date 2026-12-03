@@ -10,12 +10,13 @@ seqout_seurat(
   sample = NULL,
   max_cells = NULL,
   multimodal = TRUE,
-  sample_metadata = FALSE,
+  sample_metadata = TRUE,
   fragments = FALSE,
   progress = NULL,
   ...,
   genes = NULL,
-  gene_names = FALSE,
+  gene_names = TRUE,
+  seed = NULL,
   con = .con()
 )
 
@@ -24,12 +25,13 @@ Seqout2Seurat(
   sample = NULL,
   max_cells = NULL,
   multimodal = TRUE,
-  sample_metadata = FALSE,
+  sample_metadata = TRUE,
   fragments = FALSE,
   progress = NULL,
   ...,
   genes = NULL,
-  gene_names = FALSE,
+  gene_names = TRUE,
+  seed = NULL,
   con = .con()
 )
 }
@@ -52,9 +54,9 @@ all cells.}
 accession the cell came from. A column already in the cell metadata wins.}
 
 \item{fragments}{Download ATAC fragments files for the selected samples and
-record them in \code{SeuratObject::Misc(obj, "fragments")}. When \code{FALSE} (the
-default), any deposited fragments files are still listed there without
-a download.}
+record them in \code{SeuratObject::Misc(obj, "fragments")}, each with a
+\code{.tbi} index (see \code{\link[=seqout_fragments]{seqout_fragments()}}). When \code{FALSE} (the default), any
+deposited fragments files are still listed there without a download.}
 
 \item{progress}{Show download and read progress. \code{FALSE} suppresses it.}
 
@@ -65,8 +67,11 @@ any text column of \code{var}. See \code{\link[=seqout_matrix]{seqout_matrix()}}
 
 \item{gene_names}{Name the RNA features by gene name, where the row names
 are Ensembl gene identifiers. The names come from the files. When the
-files give none, they come from \code{\link[=seqout_gene_names]{seqout_gene_names()}}, which needs the
-genevintage package. Identifiers with no name are kept.}
+files give none, they come from \code{\link[=seqout_gene_names]{seqout_gene_names()}} if the genevintage
+package is installed. An identifier with no name is kept.}
+
+\item{seed}{Integer seed for \code{max_cells} subsampling without changing the
+caller's RNG state. \code{NULL} uses the current RNG state.}
 
 \item{con}{A \code{seqout_connection}, used when \code{x} is an accession. Defaults
 to the shared connection.}

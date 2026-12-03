@@ -360,16 +360,16 @@ test_that("counts supports sample = 'first' and genes = on Seqout2Seurat / Seqou
     .counts_handle = handle
   )
 
-  m <- SeqoutMatrix(counts, sample = "first", genes = c("TP53", "ACTB"))
+  m <- SeqoutMatrix(counts, sample = "first", genes = c("TP53", "ACTB"), sample_metadata = FALSE)
   expect_equal(rownames(m$X), c("TP53", "ACTB"))
   expect_equal(m$sample, "GSM1")
 
   if (requireNamespace("SeuratObject", quietly = TRUE)) {
-    obj <- Seqout2Seurat(counts, sample = "first", genes = c("TP53", "ACTB"), progress = FALSE)
+    obj <- Seqout2Seurat(counts, sample = "first", genes = c("TP53", "ACTB"), sample_metadata = FALSE, progress = FALSE)
     expect_equal(nrow(obj), 2L)
   }
   if (requireNamespace("SingleCellExperiment", quietly = TRUE)) {
-    sce <- Seqout2SCE(counts, sample = "first", genes = c("TP53", "ACTB"), progress = FALSE)
+    sce <- Seqout2SCE(counts, sample = "first", genes = c("TP53", "ACTB"), sample_metadata = FALSE, progress = FALSE)
     expect_equal(nrow(sce), 2L)
   }
 })

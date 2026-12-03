@@ -35,11 +35,15 @@ names(d)
 | `samples` | One row for each sample. |
 | `experiments` | One row for each experiment, with the library preparation. |
 | `runs` | Runs and their download URLs. |
+| `fastqs` | One row per FASTQ file across all runs of the study. |
 | `supplementary` | Processed supplementary files for the study and its samples. |
 | `bams` | Submitted alignment files. |
 | `pubs` | Publications linked to the study. |
 | `links` | Accessions of the same study in other archives. |
+| `similar` | Studies nearest to this one in embedding space. |
 | `enriched` | Harmonized sample attributes that `seqout.org` generates. |
+| `single_cell` | Read-derived Pentimento metrics per sample. |
+| `sample_table` | Submitted, enriched, and Pentimento fields joined on sample. |
 | `detail` | The record of a sample or run, when you call `SeqoutGet()` with that accession. |
 | `kind`, `project`, `geo`, `sra` | The type of the source accession and the mapped parent accessions. |
 

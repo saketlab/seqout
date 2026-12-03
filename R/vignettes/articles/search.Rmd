@@ -14,7 +14,7 @@ seqout::SeqoutDefault(NULL)
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```
 
-For this tutorial, we will search for studies and samples, then build an HPV16 cohort in single-cell cervical cancer. Four functions search the index through the REST API:
+For this tutorial, we will search for studies and samples, then build a CAR-T cohort in acute lymphoblastic leukemia. Four functions search the index through the REST API:
 
 *   `SeqoutSearch()` finds studies by text query or filters.
 *   `SampleSearch()` finds samples for a cohort.
@@ -76,7 +76,11 @@ SeqoutSearch(
 | `country`, `geo_country_code_iso2`, `geo_lat`, `geo_lng`, `geo_radius_km` | Geographic origin of the study. |
 | `journal` | Journal of the linked publication. |
 | `multi_platform` | Mapped studies that use more than one sequencing platform. |
-| `date_from`, `date_to` | Range of the last modification date (`yyyy-mm-dd`). |
+| `long_read` | `TRUE` keeps studies with PacBio or Oxford Nanopore experiments. |
+| `date_from`, `date_to` | Range of the study release or update date (`yyyy-mm-dd`). |
+| `published_after`, `published_before` | Study release date range on the structured endpoint (`yyyy-mm-dd`). |
+| `pub_date_after`, `pub_date_before` | Linked publication date range (`yyyy-mm-dd`). |
+| `sample_tissue`, `sample_disease`, `sample_cell_type` | Studies with a matching harmonized sample. |
 | `single_cell` | `TRUE` keeps the studies that seqout calls single-cell. |
 | `microbes` | `"found"` keeps the screened studies with a detection. `"none"` keeps the screened studies with no detection. |
 
@@ -415,7 +419,7 @@ lf <- LongreadFacets()
 lf[lf$facet == "technology", ]
 LongreadProjects(technology = "Oxford Nanopore", limit = 10)
 
-# studies submitted from one country (ISO2 code)
+# studies submitted from one country (ISO2/ISO3 code or country name)
 CountrySummary("IN")
 cf <- CountryFacets("IN")
 head(cf[cf$facet == "organism", ])
@@ -469,7 +473,7 @@ attr(liver, "total")
 | Harmonized Attributes | `organism`, `tissue`, `disease`, `cell_type`, `assay`, `sex`, `strain`, `treatment`, and other sample metadata fields. |
 | Harmonized Ontology IDs | `disease_ontology_id`, `tissue_ontology_id`, `cell_type_ontology_id`, `assay_ontology_id`, `development_stage_ontology_id`. |
 | Value Ranges | `age_min_years`, `age_max_years`, `min_cell_count`, `max_cell_count`, `min_gene_count`, `max_gene_count`. |
-| Read-Derived Metrics | `single_cell_only`, `has_matrix`, `hpv_type`, `microbe`, `microbe_class`, `microbe_tier`, `microbe_exclude_background`, `microbe_min_breadth`, `microbe_min_kmer_mass`, `microbe_validated_only`. |
+| Read-Derived Metrics | `single_cell`, `single_cell_only`, `has_matrix`, `hpv_type`, `microbe`, `microbe_class`, `microbe_tier`, `microbe_exclude_background`, `microbe_min_breadth`, `microbe_min_kmer_mass`, `microbe_validated_only`. |
 
 </details>
 
@@ -495,115 +499,79 @@ nrow(SampleSearch(
 `microbe` keeps the samples that have reads from that microbe. It also adds the detection counts:
 
 ```{r cohort-microbes}
-hpv <- SampleSearch(
-  tissue = "cervix",
-  microbe = "HPV",
+hbv <- SampleSearch(
+  tissue = "liver",
+  microbe = "HBV",
   sort = "cell_count",
   order = "desc",
   limit = 10
 )
 
-hpv[, c("sample", "study_accession", "cells", "hpv_top_type", "microbe_n_detections")]
+hbv[, c("sample", "study_accession", "cells", "microbe_n_detections", "microbe_max_breadth_frac")]
+```
+
+`MicrobeDetections()` gives one row for each sample, organism and run. `validated_only = TRUE` keeps detections that pass the viral gate:
+
+```{r cohort-microbe-detections}
+MicrobeDetections(hbv, validated_only = TRUE)
 ```
 
 > [!NOTE]
-> Use the name of the organism (`"HPV"`). A more general term, for example `"papillomavirus"`, does not match. To see the detection rates for each tissue across the corpus before you filter, call `TissueMicrobes(cohort = "human", exclude_background = TRUE)`.
+> Use the short organism name (`"HBV"`). `"hepatitis B virus"` does not match. To see detection rates by tissue before you filter, call `TissueMicrobes(cohort = "human", exclude_background = TRUE)`.
 
-### An HPV16 cohort in single-cell cervical cancer
+### A CAR-T cohort in acute lymphoblastic leukemia
 
-We add one filter at a time and read `total` after each one:
+Submitters write the therapy as "CAR T" or "CAR-T". `treatment` matches a substring. Each spelling finds a different set of samples:
 
-```{r cohort-hpv-funnel}
-cervical <- SampleSearch(disease_ontology_id = "MONDO:0002974", limit = 1)
-attr(cervical, "total")
+```{r cohort-cart-spellings}
+spellings <- c("CAR T", "CAR-T")
+vapply(spellings, function(s) {
+  attr(SampleSearch(treatment = s, limit = 1), "total")
+}, numeric(1))
+```
 
-sc <- SampleSearch(
-  disease_ontology_id = "MONDO:0002974",
-  single_cell_only = TRUE,
-  limit = 1
+We search with each spelling and remove duplicate samples. `MONDO:0004967` is acute lymphoblastic leukemia. The search includes its subtypes:
+
+```{r cohort-cart-all}
+cart <- do.call(rbind, lapply(spellings, function(s) {
+  SampleSearch(treatment = s, disease_ontology_id = "MONDO:0004967")
+}))
+cart <- cart[!duplicated(cart$sample), ]
+c(samples = nrow(cart), studies = length(unique(cart$study_accession)))
+```
+
+`sample_type` separates cell lines from patient samples:
+
+```{r cohort-cart-type}
+sort(table(cart$sample_type, useNA = "ifany"), decreasing = TRUE)
+patients <- cart[!cart$sample_type %in% "Cell Line", ]
+```
+
+Some submitters give the CAR antigen in the free text of `treatment`:
+
+```{r cohort-cart-target}
+target <- ifelse(grepl("cd19", patients$treatment, ignore.case = TRUE), "CD19",
+  ifelse(grepl("cd22", patients$treatment, ignore.case = TRUE), "CD22", "not stated")
 )
-attr(sc, "total")
+table(target)
 ```
 
-`MONDO:0002974` is cervical cancer, with its subtypes. `hpv_type` keeps the samples with reads that the Pentimento screen called as that strain:
+### Single-cell CAR-T samples
 
-```{r cohort-hpv16}
-hpv16 <- SampleSearch(
-  disease_ontology_id = "MONDO:0002974",
-  single_cell_only = TRUE,
-  hpv_type = "HPV16"
-)
+`single_cell_only` keeps samples that the read screen calls single-cell. Most of these samples record no disease. We remove the disease filter:
 
-hpv16[, c("sample", "study_accession", "disease", "cells", "hpv_top_type")]
+```{r cohort-cart-sc}
+sc <- do.call(rbind, lapply(spellings, function(s) {
+  SampleSearch(treatment = s, single_cell_only = TRUE)
+}))
+sc <- sc[!duplicated(sc$sample), ]
+c(samples = nrow(sc), studies = length(unique(sc$study_accession)))
+
+sc <- sc[order(-sc$cells), ]
+head(sc[, c("sample", "study_accession", "treatment", "cells", "unfiltered")])
 ```
 
-`microbe = "HPV"` includes all strains. It adds the detections to the `microbes` field of each sample:
-
-```{r cohort-hpv-any}
-hpv <- SampleSearch(
-  disease_ontology_id = "MONDO:0002974",
-  single_cell_only = TRUE,
-  microbe = "HPV"
-)
-
-MicrobeDetections(hpv)
-```
-
-An age filter removes each sample that has no recorded age, so we check the age coverage before we use one. `age_min_years = 0` keeps all the samples that have a recorded age:
-
-```{r cohort-age-coverage}
-# age_min_years = 0 means "has a recorded age at all"
-with_age <- SampleSearch(
-  disease_ontology_id = "MONDO:0002974",
-  single_cell_only = TRUE,
-  age_min_years = 0,
-  limit = 1
-)
-attr(with_age, "total")
-```
-
-`age_days` holds the harmonized age. `age` holds the string from the submitter, in the unit of the submitter.
-
-### Counting the HPV types across cervical cancer
-
-We next remove `single_cell_only`, keep `microbe = "HPV"` and count the detections. A sample can have more than one strain, so the counts sum to more than the number of samples:
-
-```{r cohort-hpv-distribution}
-hpv_all <- SampleSearch(disease_ontology_id = "MONDO:0002974", microbe = "HPV")
-c(samples = nrow(hpv_all), studies = length(unique(hpv_all$study_accession)))
-
-all_types <- sort(table(MicrobeDetections(hpv_all)$organism), decreasing = TRUE)
-all_types
-```
-
-The table counts all k-mer hits. Some hits are a few unitigs on a genome that has almost no coverage. `is_viral_evidence` is the gate of the screen:
-
-```{r cohort-hpv-gated}
-gated <- MicrobeDetections(hpv_all, validated_only = TRUE)
-gated_types <- sort(table(gated$organism), decreasing = TRUE)
-gated_types
-```
-
-`breadth_frac` and `kmer_mass` are the inputs of the gate. You can use them to set your own thresholds.
-
-Here we plot the two counts on one axis to see how much of the tail is trace signal:
-
-```{r cohort-hpv-plot, fig.alt = "Bar chart of HPV type detections across cervical cancer samples, all detections against those passing the viral gate", fig.height = 3.2}
-dist <- rbind(
-  data.frame(as.data.frame(all_types), set = "any detection"),
-  data.frame(as.data.frame(gated_types), set = "passes the gate")
-)
-names(dist)[1:2] <- c("type", "Freq")
-
-ggplot2::ggplot(dist, ggplot2::aes(stats::reorder(type, Freq), Freq, fill = set)) +
-  ggplot2::geom_col(position = "dodge") +
-  ggplot2::coord_flip() +
-  ggplot2::labs(x = NULL, y = "detections", fill = NULL) +
-  ggplot2::theme_minimal()
-```
-
-- `hpv_top_type` covers the samples that the Pentimento single-cell pass processed. `microbes` holds the strain detections outside that coverage.
-- The denominator includes only the screened samples that have detections, so these counts do not estimate HPV prevalence.
+`cells` is the number of matrix columns. If `unfiltered` is `TRUE`, the columns include all barcodes, and `cells` is too high.
 
 `SeqoutGet()` opens the study of a row. `SeqoutListCounts()` lists the matrices of that study.
 

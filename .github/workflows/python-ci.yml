@@ -44,6 +44,9 @@ jobs:
           enable-cache: true
 
       - run: uv sync ${{ matrix.install == 'counts' && '--extra counts' || '' }}
+      # pysam has no Windows build
+      - if: matrix.install == 'counts' && runner.os != 'Windows'
+        run: uv sync --extra counts --extra atac
       - run: uv run python scripts/check_imports.py --${{ matrix.install }}
 
       - run: uv run pytest -m "not network"

@@ -67,6 +67,20 @@ class SearchParams(BaseModel):
     cursor_acc: str | None = None
     cursor_sort: str | None = None
 
+    @field_validator(
+        "library_strategy",
+        "library_source",
+        "platform",
+        "country",
+        "journal",
+        "instrument_model",
+        "exclude_ontology",
+        mode="before",
+    )
+    @classmethod
+    def _wrap_scalar(cls, v: Any) -> Any:
+        return [v] if isinstance(v, str) else v
+
     @field_validator("exclude_ontology")
     @classmethod
     def _ontologies_must_be_known(cls, v: list[str] | None) -> list[str] | None:
@@ -136,6 +150,26 @@ class StructuredSearchParams(BaseModel):
     sample_cell_type: str | None = None
     cursor_rank: float | None = None
     cursor_acc: str | None = None
+    cursor_sort: str | None = None
+
+    @field_validator(
+        "library_strategy",
+        "platform",
+        "country",
+        "journal",
+        "instrument_model",
+        mode="before",
+    )
+    @classmethod
+    def _unwrap_single(cls, v: Any) -> Any:
+        if isinstance(v, list):
+            if not v:
+                return None
+            if len(v) == 1:
+                return v[0]
+            msg = "structured search accepts a single value per filter"
+            raise ValueError(msg)
+        return v
 
 
 class Publication(BaseModel):
@@ -803,6 +837,15 @@ class StudyExperimentsResult(BaseModel):
     instrument_model: str | None = None
     submission: str | None = None
 
+    @field_validator("samples", mode="before")
+    @classmethod
+    def _null_samples_to_list(cls, v: Any) -> list[str]:
+        if not v:
+            return []
+        if isinstance(v, str):
+            return [v]
+        return v
+
 
 class StudyExperimentsResults(BaseContainer[StudyExperimentsResult]):
     pass
@@ -1037,11 +1080,11 @@ class ExperimentSampleList(BaseContainer[ExperimentSample]):
 class SampleMetadataResult(BaseModel):
     accession: str
     alias: str | None = None
-    title: str
+    title: str | None = None
     description: str | None = None
     scientific_name: str | None = None
-    taxon_id: int
-    submission: str
+    taxon_id: int | None = None
+    submission: str | None = None
     external_ids: dict | None = Field(alias="external_id", default=None)
     links: dict | None = None
     attributes: dict | None = Field(alias="attributes_json", default=None)
@@ -1054,17 +1097,31 @@ class SampleMetadataResult(BaseModel):
         return v
 
 
+class BioprojectResolution(BaseModel):
+    """The `/prj/{accession}` envelope resolving a BioProject to its study."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    project_accession: str | None = None
+
+
 class SampleDetailedMetadata(BaseModel):
     sample_type: str
-    project: ProjectMetadataResult
-    sample: SampleMetadataResult
+    project: ProjectMetadataResult | None = None
+    project_accession: str | None = None
+    sample: SampleMetadataResult | None = None
+    experiment: StudyExperimentsResult | list[StudyExperimentsResult] | None = None
+    runs: list[StudyRunsResult] | None = None
 
 
 # GEO sample-detail is channel-shaped, unlike SRA sample-detail.
 class GeoSampleDetailedMetadata(BaseModel):
     sample_type: str
     project: ProjectMetadataResult
+    project_accession: str | None = None
     sample: ExperimentSample
+    experiment: StudyExperimentsResult | list[StudyExperimentsResult] | None = None
+    runs: list[StudyRunsResult] | None = None
 
 
 class OntologyName(BaseModel):

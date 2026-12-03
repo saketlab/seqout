@@ -56,6 +56,7 @@ from seqout.models.api_models import (
     BamFile,
     BamFiles,
     BamsResponse,
+    BioprojectResolution,
     ConvertAccessionsResponse,
     ConvertedAccession,
     ConvertedAccessions,
@@ -207,6 +208,7 @@ from seqout.utils import (
     _normalize_url,
     _run_files_to_fetch,
     _url_destinations,
+    resolve_publication_id,
 )
 
 logger = logging.getLogger(__name__)
@@ -433,24 +435,24 @@ class SeqoutAPIClient(ShortNames):
             "platform",
             "journal",
             "multi_platform",
-            "long_read",
-            "date_from",
-            "date_to",
         }
     )
 
-    # /search/facets bounds by year_*, not date_*, and long_read times it out
-    FACET_FILTERS = (
-        _COUNTABLE
-        - {"q", "structured", "exclude_ontology", "long_read", "date_from", "date_to"}
-    ) | {"year_from", "year_to"}
+    # /search/facets ignores date_from/date_to and long_read times it out
+    _UNCOUNTABLE = frozenset({"long_read", "date_from", "date_to"})
+
+    # /search/facets bounds by year_*, not date_*
+    FACET_FILTERS = (_COUNTABLE - {"q", "structured", "exclude_ontology"}) | {
+        "year_from",
+        "year_to",
+    }
 
     def _search_total(self, params: SearchParamsType) -> int | None:
         """Count matches exactly when /search/facets can answer cheaply."""
         if isinstance(params, StructuredSearchParams):
             return None
         sent = params.model_dump(exclude_none=True, by_alias=True)
-        if not sent.get("q"):
+        if not sent.get("q") or sent.keys() & self._UNCOUNTABLE:
             return None
         try:
             return self._get(
@@ -490,7 +492,7 @@ class SeqoutAPIClient(ShortNames):
         while True:
             yield from response.results
 
-            if not response.next_cursor:
+            if not response.results or not response.next_cursor:
                 break
 
             update = {"cursor_acc": response.next_cursor.accession}
@@ -706,7 +708,7 @@ class SeqoutAPIClient(ShortNames):
             ValueError: If the accession names another source.
 
         """
-        if not accession_id.startswith(_GEO_PREFIXES):
+        if not accession_id.upper().startswith(_GEO_PREFIXES):
             msg = (
                 "samples can be only fetched for GEO series and"
                 " ArrayExpress experiments"
@@ -902,13 +904,20 @@ class SeqoutAPIClient(ShortNames):
         )
 
     def find_publication(
-        self, *, pmid: str | None = None, doi: str | None = None
+        self,
+        ident: str | int | None = None,
+        *,
+        pmid: str | int | None = None,
+        doi: str | None = None,
     ) -> PublicationLookupResult:
         """
         Look a publication up by PubMed ID or DOI and list the projects it names.
 
-        A publication seqout does not hold comes back as an empty result.
+        Pass a bare PubMed ID (digits) or DOI (`10....`) positionally, or
+        `pmid=` / `doi=` by keyword. A publication seqout does not hold comes
+        back as an empty result.
         """
+        pmid, doi = resolve_publication_id(ident, pmid=pmid, doi=doi)
         params = {"pmid": pmid} if pmid else {"doi": doi}
         res = self._get_or_none(
             f"{self._base_url}/publication", PublicationLookupResult, params
@@ -1085,7 +1094,11 @@ class SeqoutAPIClient(ShortNames):
             fetched += len(page.samples)
             rows.extend(filter(keep, page.samples) if keep else page.samples)
             # A stale next_offset pages forever.
-            if not page.samples or page.next_offset is None:
+            if (
+                not page.samples
+                or page.next_offset is None
+                or page.next_offset <= offset
+            ):
                 break
             if limit is not None and len(rows) >= limit:
                 break
@@ -2240,6 +2253,14 @@ class SeqoutAPIClient(ShortNames):
         """Raise because the table listing describes the Parquet dump."""
         _parquet_only("tables", "The REST API has no tables to list.")
 
+    def resolve_bioproject(self, accession: str) -> str | None:
+        """Resolve a BioProject (`PRJ*`) to its canonical project accession."""
+        res = self._get_or_none(
+            f"{self._base_url}/prj/{accession}",
+            BioprojectResolution,
+        )
+        return res.project_accession if res is not None else None
+
     def fetch_bams(self, accession: str) -> BamFiles:
         """
         Return the alignment files a submitter sent for a study.
@@ -2247,10 +2268,11 @@ class SeqoutAPIClient(ShortNames):
         Requester-pays BAMs are listed in `BamFiles.requester_pays` because
         anonymous clients cannot fetch them.
         """
-        return self._get(
-            url=f"{self._base_url}/project/{accession}/bams",
-            response_model=BamsResponse,
-        ).to_files()
+        res = self._get_or_none(
+            f"{self._base_url}/project/{accession}/bams",
+            BamsResponse,
+        )
+        return BamFiles([]) if res is None else res.to_files()
 
     def download_bams(
         self,
@@ -2371,6 +2393,7 @@ class SeqoutAPIClient(ShortNames):
                 with no identifier from it is not followed.
 
         """
+        ontology = check_ontology(ontology)
         top = self.fetch_ontology_term(term, 1)
         if top is None:
             return []

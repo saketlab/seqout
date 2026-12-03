@@ -13,13 +13,12 @@ import logging
 import os
 import socket
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from seqout.helpers import part_path
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -46,34 +45,87 @@ def _mark_unavailable(reason: str) -> None:
     _ftp_blocked = True
 
 
-@contextlib.contextmanager
-def _socks_socket() -> Iterator[None]:
-    """Route new sockets through SOCKS5 when SEQOUT_SOCKS_PROXY is set."""
+def _socks_proxy() -> tuple[str, int] | None:
+    """Parse SEQOUT_SOCKS_PROXY=host[:port], or return None when unset."""
     proxy = os.environ.get("SEQOUT_SOCKS_PROXY", "").strip()
     if not proxy:
-        yield
-        return
-
-    try:
-        import socks  # noqa: PLC0415
-    except ImportError as e:
-        msg = "SEQOUT_SOCKS_PROXY needs pysocks: pip install 'seqout[socks]'"
-        raise ImportError(msg) from e
-
+        return None
     host, _, port = proxy.partition(":")
-    original = socket.socket
-    socks.set_default_proxy(socks.SOCKS5, host, int(port or "1080"))
-    socket.socket = socks.socksocket
-    try:
-        yield
-    finally:
-        socket.socket = original
+    return host, int(port or "1080")
+
+
+class _SocksFTP(ftplib.FTP):
+    """FTP client whose control and passive data sockets route via SOCKS5."""
+
+    def __init__(self, proxy: tuple[str, int], *, timeout: float) -> None:
+        super().__init__(timeout=timeout)
+        self._proxy = proxy
+
+    def _open_socks(self, host: str, port: int) -> socket.socket:
+        try:
+            import socks  # noqa: PLC0415
+        except ImportError as e:
+            msg = "SEQOUT_SOCKS_PROXY needs pysocks: pip install 'seqout[socks]'"
+            raise ImportError(msg) from e
+        sock = socks.socksocket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.set_proxy(socks.SOCKS5, self._proxy[0], self._proxy[1])
+        if self.timeout is not None:
+            sock.settimeout(self.timeout)
+        sock.connect((host, port))
+        return sock
+
+    def connect(
+        self,
+        host: str = "",
+        port: int = 0,
+        timeout: float = -999,
+        source_address: tuple[str, int] | None = None,
+    ) -> str:
+        if host != "":
+            self.host = host
+        if port > 0:
+            self.port = port
+        if timeout != -999:  # noqa: PLR2004
+            self.timeout = timeout
+        if source_address is not None:
+            self.source_address = source_address
+        self.sock = self._open_socks(self.host, self.port)
+        self.af = self.sock.family
+        self.file = self.sock.makefile("r", encoding=self.encoding)
+        self.welcome = self.getresp()
+        return self.welcome
+
+    def ntransfercmd(
+        self, cmd: str, rest: Any = None
+    ) -> tuple[socket.socket, int | None]:
+        if not self.passiveserver:
+            return super().ntransfercmd(cmd, rest)
+        size = None
+        host, port = self.makepasv()
+        conn = self._open_socks(host, port)
+        try:
+            if rest is not None:
+                self.sendcmd(f"REST {rest}")
+            resp = self.sendcmd(cmd)
+            if resp[0] == "2":
+                resp = self.getresp()
+            if resp[0] != "1":
+                raise ftplib.error_reply(resp)  # noqa: S321
+        except BaseException:
+            conn.close()
+            raise
+        if resp[:3] == "150":
+            size = ftplib.parse150(resp)  # noqa: S321
+        return conn, size
 
 
 def _connect(host: str) -> ftplib.FTP:
     # NCBI dual-stack FTP needs an explicit IPv4 address for pysocks
     addr = str(socket.getaddrinfo(host, 21, socket.AF_INET)[0][4][0])
-    ftp = ftplib.FTP(timeout=_TIMEOUT)  # noqa: S321
+    proxy = _socks_proxy()
+    ftp = (
+        _SocksFTP(proxy, timeout=_TIMEOUT) if proxy else ftplib.FTP(timeout=_TIMEOUT)  # noqa: S321
+    )
     ftp.connect(addr, 21)
     ftp.login("anonymous", "guest@")
     ftp.set_pasv(True)
@@ -103,27 +155,26 @@ def fetch(url: str, dest: Path) -> bool:
         connected = False
         have = 0
         try:
-            with _socks_socket():
-                ftp = _connect(parsed.hostname)
-                connected = True
-                try:
-                    expected = ftp.size(parsed.path)
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    have = part.stat().st_size if part.exists() else 0
-                    if expected is None or have > expected:
-                        # nothing to check the kept bytes against, or not this file
-                        have = 0
-                    if have != expected or not have:
-                        with part.open("ab" if have else "wb") as f:
-                            ftp.retrbinary(
-                                f"RETR {parsed.path}",
-                                f.write,
-                                blocksize=1 << 20,
-                                rest=have or None,
-                            )
-                finally:
-                    with contextlib.suppress(Exception):
-                        ftp.quit()
+            ftp = _connect(parsed.hostname)
+            connected = True
+            try:
+                expected = ftp.size(parsed.path)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                have = part.stat().st_size if part.exists() else 0
+                if expected is None or have > expected:
+                    # nothing to check the kept bytes against, or not this file
+                    have = 0
+                if have != expected or not have:
+                    with part.open("ab" if have else "wb") as f:
+                        ftp.retrbinary(
+                            f"RETR {parsed.path}",
+                            f.write,
+                            blocksize=1 << 20,
+                            rest=have or None,
+                        )
+            finally:
+                with contextlib.suppress(Exception):
+                    ftp.quit()
         except ftplib.all_errors as e:  # all_errors includes OSError
             # port 21 refusal on connect marks FTP unusable for the run
             connect_errors = (
@@ -172,6 +223,6 @@ def fetch(url: str, dest: Path) -> bool:
             )
             break
 
-        part.rename(dest)
+        part.replace(dest)
         return True
     return False

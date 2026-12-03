@@ -236,7 +236,10 @@
     from <- if (scheme == "https") sub("^ftp://", "https://", urls[todo]) else urls[todo]
     ok <- .run_accelerator(tool, from, scratch[todo], workers, per_file, quiet)
     ok <- ok & file.exists(scratch[todo]) & !file.exists(paste0(scratch[todo], state))
-    file.rename(scratch[todo][ok], parts[todo][ok])
+    if (any(ok)) {
+      unlink(parts[todo][ok])
+      file.rename(scratch[todo][ok], parts[todo][ok])
+    }
     done[todo[ok]] <- TRUE
   }
   if (!quiet && any(!done)) {
@@ -254,7 +257,13 @@
   if (identical(tool_name, "axel")) {
     # one file per process, one after another: axel takes no list
     return(vapply(seq_along(urls), function(i) {
-      args <- c(paste0("--num-connections=", workers * per_file), paste0("--output=", scratch[i]), if (quiet) "-q" else "--alternate", urls[i])
+      args <- c(
+        paste0("--user-agent=", .user_agent()),
+        paste0("--num-connections=", workers * per_file),
+        paste0("--output=", scratch[i]),
+        if (quiet) "-q" else "--alternate",
+        urls[i]
+      )
       identical(suppressWarnings(system2(tool, shQuote(args), stdout = out, stderr = out)), 0L)
     }, logical(1)))
   }
@@ -263,6 +272,7 @@
   on.exit(unlink(c(listing, unfinished)), add = TRUE)
   writeLines(paste0(urls, "\n  dir=", dirname(scratch), "\n  out=", basename(scratch)), listing)
   args <- c(
+    paste0("--user-agent=", .user_agent()),
     paste0("--input-file=", listing),
     # what did not finish is written here on the way out
     paste0("--save-session=", unfinished),

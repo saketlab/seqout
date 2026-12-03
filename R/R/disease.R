@@ -202,6 +202,18 @@ disease_projects <- function(collection, category = NULL, specialty = NULL,
              default and use {.arg limit} to cap how many rows come back."
       ))
     }
+    curated_only <- .compact(list(
+      category = category, specialty = specialty, group = group,
+      nord_type = nord_type, ancestry = ancestry, inheritance = inheritance,
+      disease = disease, assay_category = assay_category,
+      scope = if (!identical(scope, "human_primary")) scope
+    ))
+    if (length(curated_only) > 0L) {
+      cli::cli_abort(c(
+        "{.arg {names(curated_only)}} {?applies/apply} only to the curated collections ({.val {(.disease_collections)}}).",
+        i = "Remove {cli::qty(length(curated_only))}{?it/them} when querying a free-text disease term."
+      ))
+    }
     params <- list(
       organism = organism, assay_l1 = assay_l1, source = source,
       journal = journal, country = country,
@@ -212,6 +224,13 @@ disease_projects <- function(collection, category = NULL, specialty = NULL,
     return(.ontology_term_projects(
       con, "disease", collection, "n_samples_with_disease",
       params, limit, "disease_projects"
+    ))
+  }
+
+  term_only <- .compact(list(journal = journal, country = country))
+  if (length(term_only) > 0L) {
+    cli::cli_abort(c(
+      "{.arg {names(term_only)}} {?applies/apply} only to free-text disease terms, not curated collections ({.val {(.disease_collections)}})."
     ))
   }
 

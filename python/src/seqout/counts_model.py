@@ -773,6 +773,9 @@ def _prefer(units: list[Unit], assay: str | None = "rna") -> list[Unit]:
     for sample, members in by_sample.items():
         if sample is not None and len(members) > 1:
             _label_distinctly(sample, members)
+    _unique_labels(units)
+
+    for sample, members in by_sample.items():
         ranks = [_unit_rank(u, assay) for u in members]
         top = min(ranks)
         best = members[ranks.index(top)]
@@ -784,6 +787,24 @@ def _prefer(units: list[Unit], assay: str | None = "rna") -> list[Unit]:
                 u.preferred = u is best
 
     return sorted(units, key=lambda u: (u.sample is None, u.label or ""))
+
+
+def _unique_labels(units: list[Unit]) -> None:
+    """Keep every unit reachable by label; duplicates hide later units."""
+    seen: dict[str, int] = {}
+    used: set[str] = set()
+    for u in units:
+        base = u.label or ""
+        if base not in used:
+            seen[base] = 0
+            used.add(base)
+            continue
+        n = seen.get(base, 0) + 1
+        while f"{base}_{n}" in used:
+            n += 1
+        seen[base] = n
+        u.label = f"{base}_{n}"
+        used.add(u.label)
 
 
 def _label_distinctly(sample: str, members: list[Unit]) -> None:

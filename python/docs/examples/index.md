@@ -12,5 +12,6 @@ Each Jupyter notebook shows one part of the `seqout` library:
 * [Offline with Parquet](04_offline_with_parquet.md): list tables and query a local or remote dump with SQL and DuckDB.
 * [Counts and metadata](05_counts_and_metadata.md): parse single-cell, multimodal, spatial, ATAC, and bulk supplementary files into AnnData objects.
 * [Ontologies](06_ontology.md): look up terms, control synonym expansion in search, search terms with typos, and harmonise free-text cell-type labels to ontology IDs.
+* [Collections and cohorts](07_collections_and_cohorts.md): browse the single-cell, spatial, perturbation, long-read, country, tissue, and disease collections, and build cross-study sample cohorts with `sample_search()`.
 
 For the terminal, see [Command-line examples](command-line.md).

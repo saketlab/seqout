@@ -5,9 +5,21 @@
 \alias{SeqoutFragments}
 \title{Fragments files for an ATAC study}
 \usage{
-seqout_fragments(counts, sample = NULL, download = FALSE, progress = NULL)
+seqout_fragments(
+  counts,
+  sample = NULL,
+  download = FALSE,
+  index = TRUE,
+  progress = NULL
+)
 
-SeqoutFragments(counts, sample = NULL, download = FALSE, progress = NULL)
+SeqoutFragments(
+  counts,
+  sample = NULL,
+  download = FALSE,
+  index = TRUE,
+  progress = NULL
+)
 }
 \arguments{
 \item{counts}{A \code{seqout_counts} tibble from \code{\link[=seqout_counts]{seqout_counts()}}.}
@@ -18,11 +30,17 @@ in the study.}
 \item{download}{Fetch the files and report where they landed. \code{FALSE}, the
 default, only lists them.}
 
+\item{index}{Build a \code{.tbi} index for each downloaded file that has none.
+Needs the Rsamtools package.}
+
 \item{progress}{Show download progress. \code{NULL} inherits from \code{counts}.}
 }
 \value{
 A tibble of \code{sample}, \code{file}, \code{url}, \code{indexed} and \code{path}. \code{path} is
-\code{NA} until the file is downloaded.
+\code{NA} until the file is downloaded. A download adds \code{cells}: for each file,
+a data frame of the study's deposited per-cell annotation, one row per
+barcode the table names, with the barcode as it is in the file as row
+name. \code{NULL} when the study deposits no such table.
 }
 \description{
 A fragments file holds one bgzipped BED-like row per ATAC fragment, with
@@ -32,14 +50,10 @@ columns \code{chrom}, \code{start}, \code{end}, \code{barcode} and \code{read_su
 Files download only when \code{download = TRUE}.
 
 GEO rarely holds the \code{.tbi} index Signac wants. A deposited one is
-downloaded beside its file. Otherwise build one after the download with
-\code{Rsamtools::indexTabix(path, format = "bed")}.
-
-That works on a CellRanger fragments file, which is bgzipped and sorted by
-coordinate. Some deposits are neither: GSE184462 ships plain-gzipped files
-sorted by barcode, and tabix rejects them with "Chromosome blocks not
-continuous". Sort and recompress first:
-\verb{sort -k1,1 -k2,2n}, then \code{Rsamtools::bgzip()}, then \code{indexTabix()}.
+downloaded beside its file. Otherwise \code{index = TRUE} builds one after the
+download, with the Rsamtools package. A file that is not bgzipped or not
+sorted by coordinate (GSE184462 ships plain gzip sorted by barcode) is first
+sorted and recompressed to \verb{<name>.sorted.gz}, and \code{path} names that copy.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}
@@ -51,7 +65,7 @@ SeqoutFragments(counts)
 \dontrun{
 # downloads a fragments file from NCBI GEO
 frags <- SeqoutFragments(counts, sample = "GSM5065524", download = TRUE)
-Rsamtools::indexTabix(frags$path[1], format = "bed")
+Signac::CreateFragmentObject(frags$path[1])
 }
 \dontshow{\}) # examplesIf}
 }

@@ -98,8 +98,9 @@ articles:
   - articles/search
   - articles/metadata
   - articles/counts
-  # Not committed yet. A pattern, because a name with no file fails the build.
-  - matches("articles/(celltypes|sex-estimation)$")
+  - articles/celltypes
+  - articles/chromatin
+  - articles/sex-estimation
   - articles/downloads
   - articles/citations
 

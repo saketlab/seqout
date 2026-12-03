@@ -784,8 +784,32 @@ _VAR_COLS = frozenset(
         "width",
         "gc",
         "gc_content",
+        # vendor (Novogene, BGI) numeric annotation
+        "gene_start",
+        "gene_end",
+        "gene_dbxref",
+        "dbxref",
+        "entrezid",
+        "entrez_id",
+        "entrez",
     }
 )
+
+_NORM_COL_RE = re.compile(r"(^|[._ -])(fpkm|rpkm|tpm|cpm)([._ -]|$)")
+_RAW_COL_RE = re.compile(r"(^|[._ -])(count|counts|readcount|reads)([._ -]|$)")
+
+
+def _normalised_cols(columns: pd.Index) -> list[Any]:
+    """Length-normalised columns beside raw counts in vendor tables."""
+    low = [str(c).lower() for c in columns]
+    norm = [bool(_NORM_COL_RE.search(s)) for s in low]
+    raw = [
+        bool(_RAW_COL_RE.search(s)) and not is_norm
+        for s, is_norm in zip(low, norm, strict=True)
+    ]
+    if any(norm) and any(raw):
+        return [c for c, is_norm in zip(columns, norm, strict=True) if is_norm]
+    return []
 
 
 # htseq-count appends its summary rows to the counts. STAR does the same in
@@ -1055,7 +1079,18 @@ def read_table(path: Path) -> tuple[Any, pd.DataFrame, pd.DataFrame]:
         if cosmx_obs is not None:
             cosmx_obs = cosmx_obs.loc[~qc]
 
-    ann = _annotation_columns(df)
+    num_cols = pd.Index([c for c, dt in df.dtypes.items() if is_numeric_dtype(dt)])
+    cells_in_rows = cosmx_obs is not None or _cells_in_rows(
+        df.index, num_cols, path.name
+    )
+    if cells_in_rows:
+        ann = [c for c, dt in df.dtypes.items() if not is_numeric_dtype(dt)]
+    else:
+        ann = _annotation_columns(df)
+        norm = _normalised_cols(df.columns)
+        if norm:
+            seen = set(ann)
+            ann.extend(c for c in norm if c not in seen)
     var = df[ann]
     if ann:
         df = df.drop(columns=ann)
@@ -1066,7 +1101,9 @@ def read_table(path: Path) -> tuple[Any, pd.DataFrame, pd.DataFrame]:
             f"({[str(c) for c in ann]}) and {len(df)} row(s)."
         )
         raise ValueError(msg)
-    return _finish_table_read(df, var, path.name, cosmx_obs=cosmx_obs)
+    return _finish_table_read(
+        df, var, path.name, cosmx_obs=cosmx_obs, cells_in_rows=cells_in_rows
+    )
 
 
 def _dense_blocks_to_csr(
@@ -1129,8 +1166,9 @@ def _finish_table_read(
     name: str,
     *,
     cosmx_obs: pd.DataFrame | None = None,
+    cells_in_rows: bool,
 ) -> tuple[Any, pd.DataFrame, pd.DataFrame]:
-    if cosmx_obs is not None or _cells_in_rows(df.index, df.columns, name):
+    if cells_in_rows:
         logger.info("%s: cells are in rows; read without transposing", name)
         cells = var.set_axis(df.index.astype(str))
         if cosmx_obs is not None:

@@ -651,6 +651,8 @@ test_that("the build is picked for the machine", {
 })
 
 test_that("install_aria2c unpacks a verified build, which is then the downloader", {
+  # a Unix build: Windows looks for aria2c.exe, tested below
+  skip_on_os("windows")
   skip_if_not(exists("sha256sum", envir = asNamespace("tools")), "needs tools::sha256sum")
   home <- withr::local_tempdir()
   withr::local_envvar(R_USER_DATA_DIR = home, XDG_DATA_HOME = file.path(home, "xdg"))
@@ -691,6 +693,8 @@ test_that("install_aria2c unpacks a verified build, which is then the downloader
 })
 
 test_that("an aria2c the Python client installed is found too", {
+  # the execute bit decides; Windows has none
+  skip_on_os("windows")
   home <- withr::local_tempdir()
   withr::local_envvar(R_USER_DATA_DIR = file.path(home, "r"), XDG_DATA_HOME = home)
   dir <- file.path(home, "seqout", "tools", "static-1.37.0-1")

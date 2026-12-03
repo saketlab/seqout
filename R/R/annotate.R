@@ -5,8 +5,8 @@
 #'
 #' Scores are unscaled. Housekeeping-heavy sets can win.
 #'
-#' @param x A features by cells matrix, as `SeqoutMatrix(...)$X` and
-#'   [bind_counts()] return.
+#' @param x A features by cells matrix, or a `seqout_matrix` from
+#'   [seqout_matrix()] or [pool_counts()] (its `$X` is used).
 #' @param clusters Cluster assignment per cell, one entry per column of `x`.
 #' @param markers A named list of marker gene vectors, one per cell type.
 #' @param normalize Scale each cell to 10,000 counts and `log1p()`. `"auto"`
@@ -30,6 +30,9 @@
 #'
 #' @export
 quick_annotation <- function(x, clusters, markers, normalize = "auto") {
+  if (inherits(x, "seqout_matrix")) {
+    x <- x$X
+  }
   if (length(clusters) != ncol(x)) {
     cli::cli_abort("{.arg clusters} has {length(clusters)} entr{?y/ies}, {.arg x} has {ncol(x)} cell{?s}.")
   }

@@ -319,7 +319,7 @@ seqout_search_nl <- function(query, limit = 50, source = NULL, dry_run = FALSE,
   if (hits > 0) "found" else "none"
 }
 
-# ponytail: serial lookups cap the scan; a /search filter removes both
+# every study needs one lookup
 .microbe_scan <- 200L
 
 #' Keep the studies in the wanted screening state
@@ -333,7 +333,10 @@ seqout_search_nl <- function(query, limit = 50, source = NULL, dry_run = FALSE,
     keep[i] <- identical(.microbe_state(out$accession[i], con), want)
     if (sum(keep) >= enough) break
   }
-  if (nrow(out) >= .microbe_scan && sum(keep) < enough) {
+  total <- attr(out, "total")
+  more <- nrow(out) > .microbe_scan ||
+    (nrow(out) >= .microbe_scan && (is.null(total) || is.na(total) || total > .microbe_scan))
+  if (more && sum(keep) < enough) {
     cli::cli_warn(c(
       "Stopped after {(.microbe_scan)} results.",
       i = "Narrow the query to check the rest."
@@ -647,6 +650,9 @@ search_suggest <- function(query, con = .con()) {
   "platform", "journal", "year_from", "year_to"
 )
 
+#' @noRd
+.search_dbs <- setdiff(.convert_dbs, "bioproject")
+
 #' Rank investigators who publish studies on a topic
 #'
 #' Ranks senior (last) authors or all authors across studies that match
@@ -688,6 +694,12 @@ search_investigators <- function(query, ..., db = NULL, structured = FALSE,
   )
   rlang::check_required(query)
   .check_query(query)
+  if (!is.null(db)) {
+    db <- tolower(trimws(as.character(db)))
+    if (length(db) != 1L || is.na(db) || !(db %in% .search_dbs)) {
+      cli::cli_abort("{.arg db} must be one of {.val {(.search_dbs)}}, not {.val {db}}.")
+    }
+  }
   if (!rlang::is_bool(structured)) {
     cli::cli_abort("{.arg structured} must be {.code TRUE} or {.code FALSE}.")
   }

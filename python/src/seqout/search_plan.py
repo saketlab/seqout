@@ -194,7 +194,7 @@ def microbe_state(client: Any, accession: str) -> str | None:
     return "found" if hits else "none"
 
 
-# ponytail: one lookup per study caps the scan; a /search filter removes both
+# every study needs one lookup
 MICROBE_SCAN = 200
 _LOOKUPS = 8
 

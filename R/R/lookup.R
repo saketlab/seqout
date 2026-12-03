@@ -39,10 +39,7 @@ paper <- function(id = NULL, pmid = NULL, doi = NULL, con = .con()) {
   if (is.null(pmid) && is.null(doi)) {
     cli::cli_abort("Give {.arg id}, {.arg pmid} or {.arg doi}.")
   }
-  res <- tryCatch(
-    .api_get(con, "/publication", pmid = pmid, doi = doi),
-    error = function(e) NULL
-  )
+  res <- .api_get(con, "/publication", pmid = pmid, doi = doi, null_on = 404L)
   .records_to_tibble(.as_record_list(res$projects %||% res))
 }
 

@@ -2,7 +2,7 @@
 
 > Python and R clients for seqout.org, a metadata index over NCBI GEO, NCBI SRA, EBI ENA, DDBJ (DRA and GEA), ArrayExpress and GSA (CNCB-NGDC). Search every archive at once, resolve an accession to its records in the others, and read GEO supplementary files as counts matrices.
 
-The two clients are independent and versioned separately. Both answer from the REST
+The two clients are independent and versioned together. Both answer from the REST
 API at https://seqout.org/api or from DuckDB over remote Parquet files at
 https://seqout.org/data, and both default to REST. You choose the backend, and
 the clients never switch it for you: `connect(backend="parquet")` in Python,
@@ -45,7 +45,7 @@ install.packages("seqout", repos = "https://saketlab.r-universe.dev")      # or 
 Python:
 
 ```python
-from seqout import connect, SeqoutListCounts
+from seqout import connect, SeqoutListCounts, pool_counts, neighbor_agreement
 
 sq = connect()
 sq.search("liver cancer scRNA", organism="Homo sapiens")
@@ -57,12 +57,12 @@ counts.manifest()                        # readable units, nothing downloaded ye
 counts.anndata(sample="GSM8994520")      # AnnData (10x mtx/h5, h5ad, h5mu, loom, rds/RData/rda, RCC, tables, tar)
 counts.modalities(sample="GSM8994520")   # {modality: AnnData} on shared cells (CITE-seq, multiome, h5mu)
 counts.design                            # one row per sample
-counts.fragments()                       # ATAC fragments files (.tbi / .tbi.gz); or anndata(fragments=True)
+counts.fragments()                       # ATAC fragments files (.tbi / .tbi.gz); download=True adds deposited cells; or anndata(fragments=True)
 SeqoutListCounts("E-MTAB-12283")         # ArrayExpress and DDBJ GEA (E-GEAD-*) experiments too; GSA holds reads only
 counts.anndata(genes=["CD3E", "MS4A1"])  # keep named features, by var_names or a var column (the file is still read whole)
-counts.anndata(gene_names=True)         # name the features by the gene_name column of the files; the ID stays in .var
-seqout.pool_counts(["GSE1", "E-MTAB-2"]) # several studies in one AnnData on shared genes; obs["dataset"] names the study
-seqout.neighbor_agreement(neighbors, labels, batch=study)  # share of neighbouring cells with the same label, across batches (R: NeighborAgreement())
+counts.anndata(gene_names=False)        # keep raw feature IDs (gene_names=True is default; IDs stay in .var["gene_id"])
+pool_counts(["GSE1", "E-MTAB-2"])        # several studies in one AnnData on shared genes; obs["dataset"] names the study
+neighbor_agreement(neighbors, labels, batch=study)  # share of neighbouring cells with the same label, across batches (R: NeighborAgreement())
 ```
 
 R:
@@ -76,11 +76,11 @@ SeqoutGet("GSE151530")$samples
 SeqoutSearch("liver cancer scRNA", db = "geo")
 SeqoutSearchNL("human PBMC 10x from 2023")   # one English sentence; attr(, "parsed") shows the filters it chose
 PoolCounts(c("GSE1", "E-MTAB-2"))            # several studies in one seqout_matrix; obs$dataset names the study
-SeqoutMatrix(counts, genes = c("CD3E", "MS4A1"))  # keep named features (also on Matrices() and PoolCounts())
 
 counts <- SeqoutListCounts("GSE297547")
 SeqoutUnits(counts)
 SeqoutMatrix(counts, sample = "GSM8994520")
+SeqoutMatrix(counts, sample = "GSM8994520", genes = c("CD3E", "MS4A1"))  # keep named features (also on Matrices() and PoolCounts())
 SeqoutListCounts("E-GEAD-551")           # ArrayExpress and DDBJ GEA experiments too; GSA holds reads only
 
 # Opt in to Parquet for SQL over the whole index
@@ -111,7 +111,7 @@ and most verbs accept `--parquet [SRC]` to answer with no API request.
 `--norm` produces them locally with a language model.
 
 In R, alongside search and project metadata, there are `download_*` helpers,
-`project_enriched()`, `project_citations(format = "bibtex")`, and `query()` for
+`SeqoutGet(...)$enriched`, `Citations(format = "bibtex")` (`citations()`), and `query()` for
 raw SQL. `seqout_search()` is the single search entry point. It takes the same
 filters as the Python client, given by name, and the filters select the full-text or
 the structured search. It returns every match, not the first page, unless `limit`
@@ -374,7 +374,7 @@ sq.disease_aliases("marfan")
 - [Dataset reference](https://seqout.org/cli/python/reference/dataset/): the `Dataset` façade and every field it lazily resolves
 - [Search reference](https://seqout.org/cli/python/reference/search/): search, filters and structured queries
 - [Counts matrices](https://seqout.org/cli/python/reference/counts/): `SeqoutListCounts` (aka `SeqoutCounts`), manifests, units and readers
-- [Utilities reference](https://seqout.org/cli/python/reference/utilities/): retries, resumable downloads and other helpers
+- [Utilities reference](https://seqout.org/cli/python/reference/utilities/): country-code helpers, `sample_frame()`, `microbe_detections()`, `quick_annotation()`, `neighbor_agreement()`, and `install_aria2c()`
 - [R package](https://seqout.org/cli/R/): reference index and articles
 - [R function reference](https://seqout.org/cli/R/reference/): every exported function, grouped by task
 - [Getting started in R](https://seqout.org/cli/R/articles/getting-started.html): the backends, and reading a study
@@ -391,10 +391,10 @@ sq.disease_aliases("marfan")
 - [Offline with Parquet](https://seqout.org/cli/python/examples/04_offline_with_parquet/): the same data with no API request, and where that backend stops
 - [Counts and metadata](https://seqout.org/cli/python/examples/05_counts_and_metadata/): single-cell, multimodal, spatial, ATAC and bulk counts matrices with metadata joined in
 - [Ontologies](https://seqout.org/cli/python/examples/06_ontology/): term lookup, synonym expansion, and mapping deposited cell-type labels to ontology IDs
+- [Collections and cohorts](https://seqout.org/cli/python/examples/07_collections_and_cohorts/): curated collections and cross-study sample cohorts with `sample_search()`
 
 ## Optional
 
-- [Metadata normalization](https://seqout.org/cli/python/normalization/): `--norm`, which labels free-text GEO sample fields with a local language model
 - [llms-full.txt](https://seqout.org/cli/llms-full.txt): every page below inlined in one file, including the full API reference
 - [Source](https://github.com/saketlab/seqout): both clients, BSD-3-Clause licensed
 - [Issues](https://github.com/saketlab/seqout/issues): bug reports and feature requests for either client

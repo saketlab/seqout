@@ -88,8 +88,8 @@ seqout counts GSE297547
 seqout counts GSE297547 -s GSM8994520 -o pbmc.h5ad
 seqout counts GSM8994520 -o pbmc.rds
 
-# Name the features by gene name
-seqout counts GSM8994520 --gene-names -o pbmc.h5ad
+# Keep the raw feature identifiers
+seqout counts GSM8994520 --no-gene-names -o pbmc.h5ad
 ```
 
 ## Download files and alignments

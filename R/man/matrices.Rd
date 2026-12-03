@@ -5,9 +5,25 @@
 \alias{Matrices}
 \title{Read every preferred unit}
 \usage{
-matrices(counts, sample = NULL, progress = NULL, genes = NULL)
+matrices(
+  counts,
+  sample = NULL,
+  progress = NULL,
+  genes = NULL,
+  max_cells = NULL,
+  seed = NULL,
+  sample_metadata = TRUE
+)
 
-Matrices(counts, sample = NULL, progress = NULL, genes = NULL)
+Matrices(
+  counts,
+  sample = NULL,
+  progress = NULL,
+  genes = NULL,
+  max_cells = NULL,
+  seed = NULL,
+  sample_metadata = TRUE
+)
 }
 \arguments{
 \item{counts}{A \code{seqout_counts} tibble from \code{\link[=seqout_counts]{seqout_counts()}}.}
@@ -21,6 +37,13 @@ preferred unit.}
 column of \code{var} (a symbol where the row names are Ensembl ids). The whole
 file is still downloaded and read. \code{\link[=matrices]{matrices()}} and \code{\link[=pool_counts]{pool_counts()}} skip a
 unit that has none of them, with a warning.}
+
+\item{max_cells}{Cap on cells kept, sampled at random. \code{NULL} keeps all.}
+
+\item{seed}{Integer seed for \code{max_cells} subsampling without changing the
+caller's RNG state. \code{NULL} uses the current RNG state.}
+
+\item{sample_metadata}{Join the study's sample record onto every observation.}
 }
 \value{
 A named list of \code{seqout_matrix} objects, keyed by unit label.

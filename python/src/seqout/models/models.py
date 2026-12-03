@@ -42,9 +42,11 @@ class BaseContainer[T: BaseModel](RootModel[list[T]]):
             if not self.root:
                 return
 
-            writer = csv.DictWriter(f, fieldnames=self.root[0].model_fields.keys())
+            rows = self.to_dict()
+            fieldnames = list(dict.fromkeys(k for r in rows for k in r))
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
             writer.writeheader()
-            writer.writerows(self.to_dict())
+            writer.writerows(rows)
 
     def to_df(self) -> pd.DataFrame:
         """Return the records as a pandas DataFrame, one row each."""

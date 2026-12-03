@@ -80,7 +80,9 @@
   title = .pnt_chr,
   tissue = .pnt_chr,
   screened = .pnt_lgl,
-  detections = .cohort_detections
+  detections = .cohort_detections,
+  sc_stats = .pnt_list,
+  sc_stats_scanned = .pnt_lgl
 )
 
 .pnt_study_spec <- list(
@@ -239,7 +241,7 @@ project_single_cell_summary <- function(accession, con = .con()) {
   r1_length_single_cell = .pnt_lgl,
   n_independent_evidence = .pnt_int,
   kind = .pnt_chr,
-  study_cells = .pnt_int,
+  study_cells = .pnt_num,
   any_unfiltered = .pnt_lgl,
   single_cell_status = .pnt_chr
 )

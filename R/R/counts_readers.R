@@ -349,21 +349,28 @@ NULL
 
   shape <- if ("shape" %in% names(grp)) grp[["shape"]]$read() else NULL
   barcodes <- as.character(grp[["barcodes"]]$read())
-  features <- if ("features" %in% names(grp)) {
-    as.character(grp[["features"]][["name"]]$read())
+  if ("features" %in% names(grp)) {
+    fgrp <- grp[["features"]]
+    fnames <- names(fgrp)
+    ids <- if ("id" %in% fnames) as.character(fgrp[["id"]]$read()) else NULL
+    symbols <- if ("name" %in% fnames) as.character(fgrp[["name"]]$read()) else NULL
+    types <- if ("feature_type" %in% fnames) as.character(fgrp[["feature_type"]]$read()) else character(0)
   } else {
-    as.character(grp[["gene_names"]]$read())
+    gnames <- names(grp)
+    ids <- if ("genes" %in% gnames) as.character(grp[["genes"]]$read()) else NULL
+    symbols <- if ("gene_names" %in% gnames) as.character(grp[["gene_names"]]$read()) else NULL
+    types <- character(0)
   }
-  types <- if ("features" %in% names(grp) && "feature_type" %in% names(grp[["features"]])) {
-    as.character(grp[["features"]][["feature_type"]]$read())
-  } else {
-    character(0)
+  features <- ids %||% symbols
+  if (is.null(features)) {
+    cli::cli_abort("{basename(path)}: no feature names found.")
   }
 
   n_genes <- if (!is.null(shape)) shape[1] else length(features)
   n_cells <- if (!is.null(shape)) shape[2] else length(barcodes)
   keep <- .keep_feature_type(features, types, feature_type)
   # cut before the branch below reassigns features
+  kept_symbols <- if (!is.null(symbols) && length(symbols) == length(keep)) symbols[keep] else character(0)
   kept_types <- if (length(types) == length(keep)) types[keep] else character(0)
 
   data <- grp[["data"]]$read()
@@ -391,10 +398,14 @@ NULL
   }
 
   var <- data.frame(row.names = make.unique(features))
+  if (!is.null(ids)) {
+    var <- .add_feature_column(var, kept_symbols, "symbol")
+  }
+  var <- .add_feature_column(var, kept_types, "feature_type")
   list(
     X = m,
     obs = data.frame(row.names = make.unique(barcodes)),
-    var = .add_feature_column(var, kept_types, "feature_type"),
+    var = var,
     genes_by_cells = TRUE
   )
 }
@@ -1009,7 +1020,14 @@ NULL
       rownames(obj) <- ids
       is_num <- vapply(obj, is.numeric, logical(1))
     }
-    is_ann <- !is_num | tolower(trimws(names(obj))) %in% .var_cols
+    num_col_names <- names(obj)[is_num]
+    cells_in_rows <- (.mostly_barcodes(rownames(obj)) ||
+      .mostly_cell_rows(rownames(obj), num_col_names, "")) && !.mostly_barcodes(num_col_names)
+    is_ann <- if (cells_in_rows) {
+      !is_num
+    } else {
+      !is_num | tolower(trimws(names(obj))) %in% .var_cols
+    }
     var_df <- obj[, is_ann, drop = FALSE]
     num_df <- obj[, !is_ann, drop = FALSE]
     rm(obj)

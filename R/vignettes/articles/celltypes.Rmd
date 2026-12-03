@@ -1,0 +1,519 @@
+---
+title: "Creating a harmonised atlas using submitted annotations"
+output:
+  rmarkdown::html_document:
+    self_contained: true
+    mathjax: null
+---
+
+```{r, include = FALSE}
+seqout::SeqoutDefault(NULL)
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
+```
+
+In this vignette, we will pool seventeen studies of human blood on the cell
+types that their authors deposited. The deposited studies have different file formats
+and celltype vocabulary. For example, `CD14 Mono`, `Monocyte CD14+`, `cMo A`, `Classical_monocytes` and
+`Monocyte_classical` are the same cell. 
+
+We take studies from NCBI GEO (14), ArrayExpress (2) and DDBJ GEA (1)
+which span seven different file formats. A typical workflow here 
+involves 4 steps:
+
+1. `Seqout2Seurat()` reads each study and joins the deposited labels to the cells.
+2. `OntologyMatch()` maps each label to a term of the [Cell Ontology](https://obofoundry.org/ontology/cl.html) (CL).
+3. `OntologyDescendants()` puts each term in a lineage.
+4. Integrate the cells with [harmony](https://www.nature.com/articles/s41592-019-0619-0) 
+
+```{r setup}
+library(seqout)
+library(Seurat)
+library(ggplot2)
+# also needs harmony
+```
+
+## Selecting studies that deposit cell types
+
+We first list the attachments for a study. `SeqoutUnits()` shows the format of
+each matrix and whether a cell annotation comes with it:
+
+```{r units}
+counts <- SeqoutListCounts("GSE233275")
+head(SeqoutUnits(counts)[, c("unit", "format", "has_metadata", "metadata_files")], 3)
+#> # A tibble: 3 × 4
+#>   unit       format  has_metadata metadata_files
+#>   <chr>      <chr>   <lgl>        <chr>
+#> 1 GSM7421504 10x_mtx TRUE         GSE233275_bcell_annotations.txt.gz, GSE233275_pbmc_annotations.txt.gz
+#> 2 GSM7421505 10x_mtx TRUE         GSE233275_bcell_annotations.txt.gz, GSE233275_pbmc_annotations.txt.gz
+#> 3 GSM7421506 10x_mtx TRUE         GSE233275_bcell_annotations.txt.gz, GSE233275_pbmc_annotations.txt.gz
+```
+
+### Reading from other archives
+
+We can use the previous strategy to read from an ArrayExpress (`E-MTAB-*`) or DDBJ GEA (`E-GEAD-*`) project. 
+
+```{r units-arrayexpress}
+counts <- SeqoutListCounts("E-MTAB-12283")
+counts[counts$format == "10x_mtx", c("unit", "sample", "format", "preferred", "has_metadata")]
+#> # A tibble: 4 × 5
+#>   unit                                sample format  preferred has_metadata
+#>   <chr>                               <chr>  <chr>   <lgl>     <lgl>
+#> 1 pids.lymphoid.cd4t.counts           <NA>   10x_mtx FALSE     TRUE
+#> 2 pids.lymphoid.t.counts              <NA>   10x_mtx TRUE      TRUE
+#> 3 pids.myeloid.monocytesdc.counts     <NA>   10x_mtx FALSE     TRUE
+#> 4 pids.myeloid.monocytesdcsnks.counts <NA>   10x_mtx FALSE     TRUE
+```
+
+The four units have the same format, so `seqout` marks one of them as
+preferred. To read other units, give their names to `sample`.
+Here we read the unit of monocytes, dendritic cells and NK cells, and the unit of T cells.
+
+For GEA, the submission is a zip file which can also be handled by seqout:
+```{r units-gea}
+SeqoutUnits(SeqoutListCounts("E-GEAD-551"))[, c("unit", "sample", "format", "has_metadata")]
+#> # A tibble: 1 × 4
+#>   unit              sample format has_metadata
+#>   <chr>             <chr>  <chr>  <lgl>
+#> 1 PBMC_scRNAseq.rds <NA>   rds    TRUE
+```
+
+### Integrating datasets
+
+Each study has a deposited label for each cell and healthy or recovered
+baseline blood samples. Our table of studies has these columns:
+
+* `label`: the column that holds the cell type.
+* `healthy_column` and `healthy_value`: the healthy or baseline cells, when one matrix holds all donors.
+* `sample`: the GSM accessions or unit names to read, when a study has one matrix per sample, or also an annotated series-level `.h5ad`, `.h5mu` or `.loom` file.
+
+```{r projects}
+projects <- read.delim(sep = "|", strip.white = TRUE, na.strings = "", text = "
+accession | sample                                                                                 | label                  | healthy_column | healthy_value
+GSE164378 | GSM5008737                                                                             | celltype.l2            | time           | 0
+GSE314416 | GSM9396035                                                                             | manual.celltype        |                |
+GSE264196 |                                                                                        | CellType               | Disease_Group  | CTRL
+GSE267033 |                                                                                        | cell.type              | Control_MAFLD  | Control
+GSE233275 | GSM7421504,GSM7421505                                                                  | Celltype               |                |
+GSE198891 | GSM5959100,GSM5959101,GSM5959102                                                       | Celltypes              |                |
+GSE125527 | GSM3576411,GSM3576412,GSM3576420,GSM3576421,GSM3576422,GSM3576423,GSM3576424,GSM3576425 | celltype               |                |
+GSE247916 |                                                                                        | celltype.l2            | group          | HC
+GSE213282 |                                                                                        | type                   |                |
+GSE191332 |                                                                                        | predicted.celltype.l2  | group          | D0
+GSE216009 |                                                                                        | fine_annot             | source         | HV
+GSE253721 | GSE253721_Blood_RNAADT_Final.h5ad.gz                                                   | 220414 JH FINE         | disease        | HC
+GSE314040 | GSE314040_C39-allfiles-basic-poly10-51x71.h5mu                                         | Cell_Type_Experimental | Sample_Name    | SampleTag03_hs
+GSE220969 | GSE220969_dengue_kids.loom.gz                                                          | cell_subtype           | condition      | Healthy
+E-GEAD-551 |                                                                                       | Cell_type              | Condition      | Healthy
+E-MTAB-12283 | pids.myeloid.monocytesdcsnks.counts,pids.lymphoid.t.counts                          | cell_type_level2       | mutation_group | CTRL,CTRLs
+E-MTAB-11452 | PBMCs.allruns.umicounts_intronexon.txt                                              | celltype_lvl2_inex_10khvg_reads_res08_new |  |
+")
+```
+
+We take the healthy samples from the sample table of
+[`CountsDesign()`](../reference/counts_design.html). The first three samples of
+GSE198891 are healthy controls:
+
+```{r design}
+CountsDesign(SeqoutListCounts("GSE198891"))[, c("accession", "title", "disease state")]
+#> # A tibble: 6 × 3
+#>   accession  title    `disease state`
+#>   <chr>      <chr>    <chr>
+#> 1 GSM5959100 HC-F-71  Healthy controls
+#> 2 GSM5959101 HC-F-63  Healthy controls
+#> 3 GSM5959102 HC-F-67  Healthy controls
+#> 4 GSM5959103 GCA-F-72 Giant cell arteritis
+#> 5 GSM5959104 GCA-F-61 Giant cell arteritis
+#> 6 GSM5959105 GCA-F-59 Giant cell arteritis
+```
+
+<details>
+<summary>**Which studies need more care?**</summary>
+
+* GSE267033 and GSE216009 are whole blood, not PBMC, and thus contain neutrophils.
+* In GSE314040, `SampleTag03_hs` is the recovered PBMC timepoint.
+* GSE191332 has reference-mapping predictions that its authors deposited. The other sixteen studies have author annotations.
+* E-GEAD-551 is one `.rds` object of patients with COVID-19 and healthy controls.
+* E-MTAB-12283 has patients with Omenn syndrome and healthy controls, and no matrix for the B cells. Its two annotation tables name the controls `CTRL` and `CTRLs`, so `healthy_value` has both.
+* E-MTAB-11452 is a Smart-seq3xpress study, a plate method. All its donors are healthy, and cells that failed its quality control have no label. It has a read-count table and a UMI-count table of the same cells, and both are preferred, so we read only the UMI counts.
+
+</details>
+
+## Reading the healthy cells of each study
+
+We next define a custom function `read_project()` to read one study. The `Seqout2Seurat()` call
+works for all archives and converts Ensembl IDs to gene symbols by default (`gene_names = TRUE`); the guard below ensures any remaining Ensembl-indexed studies resolve cleanly too. We keep at most 15,000 healthy cells that have a label.
+
+```{r read}
+read_project <- function(p, max_cells = 15000) {
+  counts <- SeqoutListCounts(p$accession)
+  sample <- if (is.na(p$sample)) NULL else strsplit(p$sample, ",")[[1]]
+  sel <- if (is.null(sample)) counts$preferred else (counts$unit %in% sample | counts$sample %in% sample)
+  fmt <- unique(counts$format[sel])[1]
+  obj <- Seqout2Seurat(counts, sample = sample)
+  md <- obj@meta.data
+  keep <- !is.na(md[[p$label]])
+  if (!is.na(p$healthy_column)) {
+    keep <- keep & md[[p$healthy_column]] %in% strsplit(p$healthy_value, ",")[[1]]
+  }
+  set.seed(1)
+  cells <- colnames(obj)[keep]
+  if (length(cells) > max_cells) cells <- sample(cells, max_cells)
+  X <- GetAssayData(obj, assay = "RNA", layer = "counts")[, cells]
+  symbol <- obj[["RNA"]][[]]$symbol
+  if (mean(grepl("^ENSG", rownames(X))) > 0.5) {
+    if (is.null(symbol)) {
+      X <- SeqoutGeneNames(X, quiet = TRUE)
+    } else {
+      ok <- !is.na(symbol) & !duplicated(symbol)
+      X <- X[ok, ]
+      rownames(X) <- symbol[ok]
+    }
+  }
+  list(
+    X = X,
+    format = fmt,
+    cells = data.frame(
+      project = p$accession, format = fmt,
+      deposited = as.character(md[cells, p$label]),
+      row.names = paste(p$accession, cells, sep = "_")
+    )
+  )
+}
+
+parts <- lapply(seq_len(nrow(projects)), function(i) read_project(projects[i, ]))
+names(parts) <- projects$accession
+
+cells <- do.call(rbind, unname(lapply(parts, function(x) x$cells)))
+data.frame(
+  format = vapply(parts, function(x) x$format, ""),
+  cells = vapply(parts, function(x) ncol(x$X), 1L),
+  genes = vapply(parts, function(x) nrow(x$X), 1L),
+  labels = vapply(parts, function(x) length(unique(x$cells$deposited)), 1L)
+)
+#>               format cells genes labels
+#> GSE164378    10x_mtx 15000 33538     31
+#> GSE314416     10x_h5 15000 24863     48
+#> GSE264196    10x_mtx 15000 36601     17
+#> GSE267033      table 12371 58051     14
+#> GSE233275    10x_mtx 15000 33660     18
+#> GSE198891    10x_mtx 15000 33514     10
+#> GSE125527      table 11337 10105      5
+#> GSE247916        rds  3099 33538     25
+#> GSE213282    10x_mtx  4602 33514      5
+#> GSE191332        rds  2515 36601     20
+#> GSE216009        rds 15000 23013     23
+#> GSE253721       h5ad 11035 20568     20
+#> GSE314040       h5mu  6668 35000     10
+#> GSE220969       loom 15000 37907     23
+#> E-GEAD-551       rds 15000 24541     13
+#> E-MTAB-12283 10x_mtx 15000 22340     22
+#> E-MTAB-11452   table 15000 55560     27
+
+nrow(cells)
+#> [1] 201627
+```
+
+## Harmonising celltype labels
+
+The 201,627 cells have 250 different labels. For example, all these labels
+belong to monocytes:
+
+```{r spellings}
+length(unique(cells$deposited))
+#> [1] 250
+
+grep("mono|^cMo|^ncMo|^CM$", unique(cells$deposited), ignore.case = TRUE, value = TRUE)
+#>  [1] "CD14 Mono"                 "CD16 Mono"                 "cMo B"
+#>  [4] "cMo A"                     "ncMo"                      "cMo_T"
+#>  [7] "cMo C"                     "CD14+CD163-HLA-DRhi Mono"  "CD14+CD163-HLA-DRlow Mono"
+#> [10] "CD14+CD163+HLA-DRlow Mono" "CD14+ Monocyte"            "Monocyte"
+#> [13] "CD16+ Monocyte"            "Monocyte CD14+"            "Monocyte CD16+"
+#> [16] "monocytes CD16-"           "monocytes CD16+"           "Classical Monocytes"
+#> [19] "Non-classical Monocytes"   "NEAT1hi Monocytes"         "NKG7+ Monocytes"
+#> [22] "CM"                        "Classical_monocytes"       "Non-classical_monocytes"
+#> [25] "Monocyte_classical"        "Monocyte_nonclassical"     "classical monocytes"
+#> [28] "non-classical monocytes"   "intermediate monocytes"    "CD14p_Mono"
+#> [31] "CD16p_Mono"                "Monocytes: Classical"      "Monocytes: Non classical"
+#> [34] "Monocytes: Intermediate"   "CD14+ Mono"                "CD16+ Mono"
+```
+
+We next pass the labels to `OntologyMatch()`, which returns one row for each
+label. It tries a label in three ways and stops at the first that finds a term:
+
+* as typed (`match` is `"exact"`),
+* rewritten to the wording of the ontology (`"normalised"`),
+* searched for by name (`"fuzzy"`).
+
+If the three fail, it sets aside the words that have no term in the ontology,
+such as marker genes, and matches the remaining words (`"partial"`).
+
+
+```{r match}
+matched <- OntologyMatch(unique(cells$deposited), ontology = "CL")
+
+table(matched$match, useNA = "ifany")
+#>
+#>      exact      fuzzy normalised    partial       <NA>
+#>         12         82         58         83         15
+
+shown <- c(
+  "CD14 Mono", "Monocyte CD14+", "cMo A", "Classical_monocytes", "Monocyte_classical",
+  "Monocytes: Classical", "CD14p_Mono", "monocytes CD16-", "CD14+CD163-HLA-DRhi Mono", "CD4 TCM", "CD4T central memory",
+  "(Naive-like) CD4+ T-cell", "S100A8-9_hi_neutrophils", "Doublet"
+)
+matched[match(shown, matched$label), ]
+#> # A tibble: 14 × 6
+#>    label                    query                                 id         name                                                 match      score
+#>    <chr>                    <chr>                                 <chr>      <chr>                                                <chr>      <dbl>
+#>  1 CD14 Mono                cd14 monocyte                         CL:0001054 cd14 positive monocyte                               fuzzy       1
+#>  2 Monocyte CD14+           monocyte cd14                         CL:0001054 cd14 positive monocyte                               fuzzy       1
+#>  3 cMo A                    classical monocyte                    CL:0000860 classical monocyte                                   normalised  1
+#>  4 Classical_monocytes      classical monocyte                    CL:0000860 classical monocyte                                   normalised  1
+#>  5 Monocyte_classical       monocyte classical                    CL:0000860 classical monocyte                                   fuzzy       1
+#>  6 Monocytes: Classical     monocyte classical                    CL:0000860 classical monocyte                                   fuzzy       1
+#>  7 CD14p_Mono               cd14p monocyte                        CL:0000576 monocyte                                             partial     0.5
+#>  8 monocytes CD16-          monocyte cd16 negative                CL:0002057 cd16 negative monocyte                               fuzzy       1
+#>  9 CD14+CD163-HLA-DRhi Mono cd14 cd163 negative hla drhi monocyte CL:0001054 cd14 positive monocyte                               partial     0.4
+#> 10 CD4 TCM                  cd4 central memory t cell             CL:0000904 central cd4 positive, alpha beta memory t cell       fuzzy       1
+#> 11 CD4T central memory      cd4 t central memory cell             CL:0000904 central cd4 positive, alpha beta memory t cell       fuzzy       1
+#> 12 (Naive-like) CD4+ T-cell naive like cd4 t cell                 CL:0000895 naive thymus derived cd4 positive, alpha beta t cell partial     0.8
+#> 13 S100A8-9_hi_neutrophils  s100a8 9 hi neutrophil                CL:0000775 neutrophil                                           partial     0.25
+#> 14 Doublet                  doublet cell                          NA         NA                                                   NA         NA
+```
+
+`score` is the share of words that the label and the term have in common. A
+`"partial"` match of a label with many marker names has a low score and a
+broader term, and the marker names are lost: `S100A8-9_hi_neutrophils` becomes
+`neutrophil`.
+
+<details>
+<summary>**How does the match read plus and minus signs?**</summary>
+
+A plus sign after a marker is ignored. A minus sign at the end of a marker
+becomes `negative` and stays on that marker: `monocytes CD16-` is the
+CD16-negative monocyte, and `CD16 Mono` is not.
+
+In the graph, the name `cd16 monocyte` belongs to the CD16-negative monocyte.
+`OntologyMatch()` passes over a term when one of its other names negates a
+marker of the label, so `CD16 Mono` gets `cd16+ monocyte`.
+
+Between two markers, a minus sign means `negative` after a CD marker or `Lin`
+(`CD3-CD56+`, `CD163-HLA-DRhi`). After `CD4` and `CD8` it does so only when the
+next marker is negative too (`CD4-CD8-`), because `CD4-CXCL13+ Tfh` names a CD4
+T cell. The rule is wrong for a label such as `CD4-CD8+ T`.
+
+</details>
+
+Of the 250 labels, 235 have a term. Most of the fifteen others are doublets,
+cycling states, unlabelled clusters, or study-specific abbreviations:
+
+```{r unmatched}
+matched$label[is.na(matched$id)]
+#>  [1] "Doublet"             "ASDC"                "Unlabelled"          "B_T"
+#>  [5] "DN"                  "unknown"             "CM"                  "Cycling_TNK"
+#>  [9] "Cycling"             "unassigned"          "cytotoxic NK cells"  "doublets"
+#> [13] "NK: Cytotoxic"       "CD4 IFN"             "Proliferating cells"
+```
+
+### Correcting the matches by hand
+
+We recommend that you read the `"fuzzy"`, `"partial"` and `<NA>` rows before
+you use them. `OntologyMatch()` compares words: it does not read a `B` after a
+cell name as a cluster letter, `non` as a negation, or a `p` after a marker as
+a plus sign. In this run, 22 of the 250 labels needed a correction.
+
+<details>
+<summary>**Which labels needed a correction, and why?**</summary>
+
+* `mNK B`: the second cluster of mature NK cells. The match read the `B` as a B cell.
+* `CD8/CD28 T EM`: matched a regulatory T cell with the same two markers in its name.
+* `M/DC`: a cluster of monocytes and dendritic cells, mostly monocytes.
+* `Myeloid classical`, `Myeloid nonclassical` (GSE253721): matched the broad term `myeloid cell`. In blood they are classical and non-classical monocytes.
+* `NK-ILC1`, `NK/ILC`: matched an innate lymphoid cell by partial word overlap. `cytotoxic NK cells` and `NK: Cytotoxic` had no match. In peripheral blood the four are natural killer cells.
+* `CM`, `DN`: the classical monocyte and the double-negative T cell of their studies.
+* `CD14p_Mono`, `CD16p_Mono` (E-GEAD-551): `p` is the plus sign. The match gave the broad term `monocyte`.
+* `Pro_T` (E-GEAD-551): a proliferating T cell. The match gave the `pro t cell`, a precursor in the thymus.
+* `CD8 non CTL`, `gdT non CTL` (E-MTAB-12283): matched a cytotoxic T cell. `gdT CTL` lost its `gamma delta`.
+* `CD4 IFN` (E-MTAB-12283): a CD4 T cell that responds to interferon. It had no match.
+* `Naive/CM CD4/CD8+ T`, `CD8+ TEM/CD4+ CTL` (E-MTAB-11452): each a cluster of two T cell types. They get the term `t cell`.
+* `NK_T`, `B_Platelet`: doublets in their study. They get no term.
+
+</details>
+
+We apply the corrections to the matches:
+
+```{r fixes}
+fixes <- read.delim(sep = "|", strip.white = TRUE, na.strings = "", text = "
+label                | id         | name
+mNK B                | CL:0000824 | mature natural killer cell
+CD8/CD28 T EM        | CL:0000913 | effector cd8 positive, alpha beta memory t cell
+M/DC                 | CL:0000576 | monocyte
+CM                   | CL:0000860 | classical monocyte
+DN                   | CL:0000084 | t cell
+Myeloid classical    | CL:0000860 | classical monocyte
+Myeloid nonclassical | CL:0000875 | non-classical monocyte
+NK-ILC1              | CL:0000623 | natural killer cell
+NK/ILC               | CL:0000623 | natural killer cell
+cytotoxic NK cells   | CL:0000623 | natural killer cell
+NK: Cytotoxic        | CL:0000623 | natural killer cell
+CD14p_Mono           | CL:0001054 | cd14 positive monocyte
+CD16p_Mono           | CL:0002397 | cd16+ monocyte
+Pro_T                | CL:0000084 | t cell
+CD4 IFN              | CL:0000624 | cd4 positive, alpha beta t cell
+CD8 non CTL          | CL:0000625 | cd8 positive, alpha beta t cell
+gdT CTL              | CL:0000798 | gamma delta t cell
+gdT non CTL          | CL:0000798 | gamma delta t cell
+Naive/CM CD4/CD8+ T  | CL:0000084 | t cell
+CD8+ TEM/CD4+ CTL    | CL:0000084 | t cell
+NK_T                 |            |
+B_Platelet           |            |
+")
+at <- match(fixes$label, matched$label)
+matched$id[at] <- fixes$id
+matched$name[at] <- fixes$name
+
+# a name that belongs to two terms gives both; keep the first
+matched$id <- sub(",.*$", "", matched$id)
+cells$cl_id <- matched$id[match(cells$deposited, matched$label)]
+cells$cl_name <- matched$name[match(cells$deposited, matched$label)]
+
+mean(!is.na(cells$cl_id))
+#> [1] 0.980
+length(unique(na.omit(cells$cl_id)))
+#> [1] 61
+```
+
+So from 250 spellings, we could collapse them to 61 terms, and 98.0% of the cells have a term.
+
+## Putting each term in a lineage
+
+The studies annotate at different depths: one has `T cells` where another has
+`CD4 TCM`. To compare them, we put each term in a broad lineage.
+
+[`OntologyDescendants()`](../reference/ontology_descendants.html) collects the
+identifiers at or below a term. 
+
+```{r lineage}
+# The ontology has the natural killer cell below the innate lymphoid cell, so
+# the first lineage that holds a term is the one it gets.
+roots <- c(
+  "T cell", "B cell", "plasma cell", "natural killer cell", "monocyte", "dendritic cell",
+  "neutrophil", "basophil", "platelet", "megakaryocyte", "erythrocyte",
+  "hematopoietic stem cell", "innate lymphoid cell"
+)
+under <- stack(lapply(setNames(roots, roots), OntologyDescendants, ontology = "CL"))
+cells$lineage <- as.character(under$ind[match(cells$cl_id, under$values)])
+
+sort(table(cells$lineage, useNA = "ifany"), decreasing = TRUE)
+#>
+#>                  T cell                monocyte     natural killer cell
+#>                  102886                   33400                   25037
+#>                  B cell              neutrophil                    <NA>
+#>                   17517                   15136                    4093
+#>          dendritic cell                platelet                basophil
+#>                    2673                     489                     197
+#>           megakaryocyte hematopoietic stem cell             plasma cell
+#>                      83                      70                      27
+#>    innate lymphoid cell             erythrocyte
+#>                      11                       8
+```
+
+## Perform integration
+
+The seventeen datasets have 9,069 gene names in common. We bind the matrices on
+these genes, run a standard Seurat workflow, and integrate the studies with
+[Harmony](https://github.com/immunogenomics/harmony).
+
+```{r integrate}
+genes <- Reduce(intersect, lapply(parts, function(x) rownames(x$X)))
+length(genes)
+#> [1] 9069
+
+X <- do.call(cbind, lapply(names(parts), function(a) {
+  m <- parts[[a]]$X[genes, ]
+  colnames(m) <- rownames(parts[[a]]$cells)
+  methods::as(m, "CsparseMatrix")
+}))
+
+obj <- CreateSeuratObject(X, meta.data = cells[colnames(X), ])
+obj <- NormalizeData(obj)
+obj <- FindVariableFeatures(obj, nfeatures = 2000)
+obj <- ScaleData(obj)
+obj <- RunPCA(obj, npcs = 30)
+obj <- harmony::RunHarmony(obj, "project")
+obj <- RunUMAP(obj, reduction = "pca", dims = 1:30, reduction.name = "umap_before")
+obj <- RunUMAP(obj, reduction = "harmony", dims = 1:30, reduction.name = "umap_after")
+
+p <- DimPlot(obj, reduction = "umap_before", group.by = "project", raster = TRUE) +
+  DimPlot(obj, reduction = "umap_after", group.by = "project", raster = TRUE)
+ggsave("celltypes/umap-project.png", p, width = 14, height = 6)
+```
+
+
+![Two UMAPs.](celltypes/umap-project.png)
+
+## Checking the labels on the integrated cells
+
+We first colour the integrated cells by the lineage of their deposited label:
+
+```{r plot-lineage}
+p <- DimPlot(obj, reduction = "umap_after", group.by = "lineage", label = TRUE, raster = TRUE)
+ggsave("celltypes/umap-lineage.png", p, width = 8, height = 6)
+```
+
+![UMAP of the integrated cells.](celltypes/umap-lineage.png)
+
+Each lineage is one region. We next draw the same UMAP once for each study.
+Every study puts every lineage in the same region. The last three panels are
+the ArrayExpress and GEA studies. E-MTAB-12283 has no B-cell matrix, so its
+panel has no B cells:
+
+```{r plot-by-project}
+p <- DimPlot(obj,
+  reduction = "umap_after", group.by = "lineage", split.by = "project",
+  ncol = 6, raster = TRUE
+)
+ggsave("celltypes/umap-by-project.png", p, width = 18, height = 10)
+```
+
+![The same UMAP drawn once for each of the seventeen studies, fourteen from GEO, two from ArrayExpress and one from GEA. In every panel the lineages are in the same places.](celltypes/umap-by-project.png)
+
+
+To check the integration, we find the 30 nearest neighbours of each cell and
+count how many have the same label as the cell (`NeighborAgreement()` provides
+this cross-batch neighbour check directly):
+
+```{r check}
+agreement <- function(reduction, k = 30) {
+  emb <- Embeddings(obj, reduction)[, 1:30]
+  nn <- FindNeighbors(emb, k.param = k + 1, return.neighbor = TRUE)
+  idx <- Indices(nn)[, -1]
+  other <- matrix(obj$project[idx], nrow(idx)) != obj$project
+  same <- function(v) {
+    neighbour <- matrix(v[idx], nrow(idx))
+    ok <- other & !is.na(neighbour) & !is.na(v)
+    sum((neighbour == v) & ok) / sum(ok)
+  }
+  c(
+    other_project = mean(other), deposited = same(obj$deposited),
+    cl_id = same(obj$cl_id), lineage = same(obj$lineage)
+  )
+}
+round(rbind(before = agreement("pca"), after = agreement("harmony")), 3)
+#>        other_project deposited cl_id lineage
+#> before         0.179     0.052 0.373   0.937
+#> after          0.657     0.039 0.329   0.937
+```
+
+The `after` row gives the result:
+
+* `other_project`: 66% of the neighbours of a cell come from a different study
+* `deposited`: 4% of these neighbours have the same deposited label, i.e. their original labels did not overlap
+* `cl_id`: 33% have the same Cell Ontology term.
+* `lineage`: 94% have the same lineage.
+
+Neighbours from a different archive give the same result (in `other`, replace
+`obj$project` with the archive of the study). After Harmony, they are 22% of
+the neighbours. Of these, 5% have the same deposited label, 33% the same term
+and 93% the same lineage.
+

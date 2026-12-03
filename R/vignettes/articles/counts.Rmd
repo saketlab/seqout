@@ -18,7 +18,7 @@ For this tutorial, we will read GSE297547, a study of PBMCs from patients with m
 Gene Expression Omnibus (GEO) sets no schema for supplementary files, so each author uses different formats and file names. `seqout` groups related files into units and parses each unit as a counts matrix.
 
 To name old Ensembl IDs or repair gene names that Excel changed, refer to
-[Gene names: old identifiers and Excel errors](../gene-names.html).
+[Gene names: old identifiers and Excel errors](gene-names.html).
 
 ## Setup
 
@@ -225,11 +225,11 @@ atac <- SeqoutListCounts("GSE156478")
 SeqoutFragments(atac)[, c("sample", "file", "indexed")]
 ```
 
-`download = TRUE` downloads the files and fills `path`. `seqout` also downloads and decompresses a `.tbi` or `.tbi.gz` index when GEO has one. If not, you can build one with `Rsamtools::indexTabix()`:
+`download = TRUE` downloads the files and fills `path`. If GEO has a `.tbi` or `.tbi.gz` index, `seqout` downloads it too. If not, `seqout` builds one with Rsamtools. Signac can then read the file:
 
 ```{r fragments-download, eval = FALSE}
 frags <- SeqoutFragments(atac, sample = "GSM5065524", download = TRUE)
-Rsamtools::indexTabix(frags$path[1], format = "bed")
+Signac::CreateFragmentObject(frags$path[1])
 ```
 
 ### Read a spatial sample
@@ -305,14 +305,14 @@ Seqout2Seurat(m1, project = picked[1])
 
 Cell annotations in `obs` become Seurat `meta.data`. Feature annotations in `var`, such as the gene symbol beside an Ensembl identifier, become the feature metadata of the assay (`obj[["RNA"]][[]]`).
 
-You can pass `gene_names = TRUE` to name the RNA features by gene name. `Seqout2SCE()` takes the same argument.
+By default (`gene_names = TRUE`), `Seqout2Seurat()` and `Seqout2SCE()` name the RNA features by gene name where the row names are Ensembl identifiers. Pass `gene_names = FALSE` to keep the original Ensembl identifiers.
 
 * The names come from the files.
-* When the files give none, they come from [`SeqoutGeneNames()`](../reference/seqout_gene_names.html), which needs the genevintage package.
+* When the files give none, they come from [`SeqoutGeneNames()`](../reference/seqout_gene_names.html) if the genevintage package is installed; otherwise the Ensembl identifiers are kept.
 * Identifiers with no name are kept.
 
 ```{r seurat-gene-names, eval = FALSE}
-Seqout2Seurat("GSE297547", sample = "GSM8994520", gene_names = TRUE)
+Seqout2Seurat("GSM8730271", gene_names = FALSE)
 ```
 
 ### Convert to a SingleCellExperiment
@@ -361,7 +361,7 @@ list(tissue = "blood", assay = "scRNA-seq", has_matrix = TRUE) |>
 
 ### Read several samples into one object
 
-We next read the three selected samples in one call, with a cell limit for each. `sample_metadata = TRUE` attaches the study covariates. For a series-level matrix, `seqout` matches the columns to GSM accessions by title, description, or characteristic.
+We next read the three selected samples in one call, with a cell limit for each. Each cell gets the study covariates. For a series-level matrix, `seqout` matches the columns to GSM accessions by title, description, or characteristic.
 
 ```{r seurat-build, message = FALSE, warning = FALSE}
 set.seed(1)
@@ -370,7 +370,6 @@ pbmc <- Seqout2Seurat(
   counts,
   sample = picked,
   max_cells = 1500,
-  sample_metadata = TRUE,
   project = ACCESSION,
   min.cells = 3,
   min.features = 200

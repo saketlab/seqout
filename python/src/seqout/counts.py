@@ -7,6 +7,7 @@ Downloads start only when raw(), matrix(), or anndata() is called.
 from __future__ import annotations
 
 import dataclasses
+import importlib.util
 import logging
 import re
 import shutil
@@ -60,6 +61,7 @@ from seqout.counts_readers import (
     read_rcc,
     read_table,
 )
+from seqout.counts_tabix import fragment_barcodes, index_fragments
 from seqout.exception import SeqoutError
 from seqout.helpers import partial_paths
 from seqout.utils import sample_frame
@@ -379,6 +381,7 @@ class SeqoutCounts:
                     "unit": u.label,
                     "sample": u.sample,
                     "platform": u.platform,
+                    "assay": modality_of(u),
                     "format": u.fmt,
                     "preferred": u.preferred,
                     "has_metadata": u.has_metadata,
@@ -509,21 +512,52 @@ class SeqoutCounts:
         out["path"] = paths[: len(frag_urls)]
         return out
 
+    @staticmethod
+    def _index_fragments_frame(out: pd.DataFrame) -> pd.DataFrame:
+        todo = [
+            i
+            for i, (has_idx, path) in enumerate(
+                zip(out["indexed"], out["path"], strict=True)
+            )
+            if not has_idx and path is not None and Path(path).exists()
+        ]
+        if not todo:
+            return out
+        if importlib.util.find_spec("pysam") is None:
+            logger.warning(
+                "install pysam (the atac extra) to index the fragments files"
+            )
+            return out
+        out = out.copy()
+        for i in todo:
+            out.iloc[i, out.columns.get_loc("path")] = index_fragments(
+                Path(out["path"].iloc[i])
+            )
+            out.iloc[i, out.columns.get_loc("indexed")] = True
+        return out
+
     def fragments(
         self,
         sample: str | list[str] | None = None,
         *,
         download: bool = False,
+        index: bool = True,
         refresh: bool = False,
         progress: bool | None = None,
     ) -> pd.DataFrame:
         """
         ATAC fragments files. download=True fetches them.
 
-        Columns: sample, file, url, indexed (GEO holds a .tbi or .tbi.gz) and
-        path (None until downloaded). A deposited .tbi is fetched beside its
-        file (and a .tbi.gz is decompressed to .tbi). To index one without:
-        sort -k1,1 -k2,2n, bgzip, then pysam.tabix_index(path, preset="bed").
+        Columns: sample, file, url, indexed and path (None until downloaded).
+        A download adds cells: for each file, a frame of the study's deposited
+        per-cell annotation, one row per barcode the table names, indexed by
+        the barcode as it is in the file. None when the study deposits no
+        such table.
+        A deposited .tbi is fetched beside its file (and a .tbi.gz is
+        decompressed to .tbi). Otherwise index=True builds one after the
+        download, with pysam (the `atac` extra). A file that is not bgzipped
+        or not sorted by coordinate is first copied to `<name>.sorted.gz`,
+        and path names that copy.
         """
         out = self._find_fragments(sample)
         if out.empty:
@@ -533,10 +567,49 @@ class SeqoutCounts:
             )
             return out
         if not download:
-            out = out.copy()
-            out["path"] = [None] * len(out)
-            return out
-        return self._download_fragments_frame(out, refresh=refresh, progress=progress)
+            return out.copy()
+        out = self._download_fragments_frame(out, refresh=refresh, progress=progress)
+        if index:
+            out = self._index_fragments_frame(out)
+        out["cells"] = self._fragments_cells(out, refresh=refresh, progress=progress)
+        return out
+
+    def _fragments_cells(
+        self,
+        out: pd.DataFrame,
+        *,
+        refresh: bool = False,
+        progress: bool | None = None,
+    ) -> list[pd.DataFrame | None]:
+        """
+        Each fragments file's cells, annotated from the study's deposited tables.
+
+        Keeps only the barcodes a table names; the rest are background.
+        """
+        units = self.units(preferred_only=False)
+        cells: list[pd.DataFrame | None] = []
+        for sample, path in zip(out["sample"], out["path"], strict=True):
+            files = {
+                f.url: f
+                for u in units
+                if u.sample is None or u.sample == sample
+                for f in u.metadata_files
+            }
+            if not files or path is None:
+                cells.append(None)
+                continue
+            self._fetch(list(files), refresh=refresh, progress=progress)
+            obs = pd.DataFrame(index=pd.Index(fragment_barcodes(Path(path))))
+            unit = Unit(
+                label=Path(path).name,
+                fmt="table",
+                files=[],
+                sample=sample,
+                metadata_files=list(files.values()),
+            )
+            obs = self._merge_metadata(unit, obs)
+            cells.append(None if obs.empty else obs[obs.notna().any(axis=1)])
+        return cells
 
     @staticmethod
     def _urls(units: list[Unit]) -> list[str]:
@@ -690,7 +763,7 @@ class SeqoutCounts:
         fragments: bool = False,
         progress: bool | None = None,
         genes: Iterable[str] | None = None,
-        gene_names: bool = False,
+        gene_names: bool = True,
     ) -> Any:
         """
         Read selected units as AnnData.
@@ -758,7 +831,9 @@ class SeqoutCounts:
         if frags.empty:
             return
         if download:
-            frags = self._download_fragments_frame(frags, progress=progress)
+            frags = self._index_fragments_frame(
+                self._download_fragments_frame(frags, progress=progress)
+            )
         records = [
             {
                 "sample": r["sample"],
@@ -789,7 +864,7 @@ class SeqoutCounts:
         fragments: bool = False,
         progress: bool | None = None,
         genes: Iterable[str] | None = None,
-        gene_names: bool = False,
+        gene_names: bool = True,
     ) -> dict[str, Any]:
         """
         Read all modalities of a multimodal study into `{modality: AnnData}`.
@@ -805,32 +880,36 @@ class SeqoutCounts:
         wanted = _wanted_genes(genes)
 
         mods = self._modal_h5mu(selected, wanted, show=show)
+        capped = False
         if mods is None:
-            mods = self._modal_per_sample(sample, selected, wanted, show=show)
+            mods = self._modal_per_sample(
+                sample, selected, wanted, max_cells=max_cells, seed=seed, show=show
+            )
+            capped = mods is not None
         lead = None
         if mods is None:
             lead = self._bound(
                 sample, max_cells=max_cells, seed=seed, progress=show, feature_type=None
             )
+            capped = True
             mods = self._modal_feature_classes(lead, wanted)
         if mods is not None:
             mods = self._align_modal_anndatas(
                 mods,
                 sample=sample,
-                max_cells=max_cells,
+                max_cells=None if capped else max_cells,
                 seed=seed,
                 fragments=fragments,
                 progress=progress,
             )
         else:
-            # one modality: its cells are subset by position, not aligned by name
+            # one modality: each unit was already capped inside _bound()
             if wanted is not None:
                 lead = _keep_genes_adata(lead, wanted)
             self._attach_anndata_fragments(
                 lead, sample, download=fragments, progress=progress
             )
-            idx = _draw(lead.n_obs, max_cells, np.random.default_rng(seed))
-            mods = {self.assay or "rna": lead if idx is None else lead[idx].copy()}
+            mods = {self.assay or "rna": lead}
         if gene_names and "rna" in mods:
             _use_gene_names(mods["rna"])
         return mods
@@ -863,6 +942,8 @@ class SeqoutCounts:
         selected: list[Unit],
         wanted: set[str] | None,
         *,
+        max_cells: int | None = None,
+        seed: int | None = None,
         show: bool,
     ) -> dict[str, Any] | None:
         """One unit per modality in a sample (RNA + ADT per GSM)."""
@@ -900,14 +981,38 @@ class SeqoutCounts:
             ]
         every_unit = [u for us in chosen_by_mod.values() for u in us]
         self._fetch(self._urls(every_unit), progress=show)
-        built: dict[str, Any] = {}
+        per_mod: dict[str, dict[str, CountMatrix]] = {}
         for m, us in chosen_by_mod.items():
-            cms = {
+            per_mod[m] = {
                 u.sample or u.label: _keep_genes(
                     self._read(u, progress=show), wanted if m == "rna" else None
                 )
                 for u in us
             }
+        if max_cells is not None:
+            rng = np.random.default_rng(seed)
+            for s in list(per_mod[ordered_mods[0]]):
+                obs_lists = [list(per_mod[m][s].obs.index) for m in ordered_mods]
+                shared_set = set(obs_lists[0]).intersection(*obs_lists[1:])
+                cells = [c for c in obs_lists[0] if c in shared_set]
+                idx = _draw(len(cells), max_cells, rng)
+                if idx is not None:
+                    keep = [cells[i] for i in idx]
+                    for m in ordered_mods:
+                        cm = per_mod[m][s]
+                        pos = cm.obs.index.get_indexer(keep)
+                        per_mod[m][s] = dataclasses.replace(
+                            cm,
+                            X=cm.X[pos],
+                            obs=cm.obs.iloc[pos].copy(),
+                            spatial_coords=(
+                                cm.spatial_coords[pos]
+                                if cm.spatial_coords is not None
+                                else None
+                            ),
+                        )
+        built: dict[str, Any] = {}
+        for m, cms in per_mod.items():
             built[m] = (
                 next(iter(cms.values())).to_anndata()
                 if len(cms) == 1
@@ -1550,7 +1655,7 @@ def pool_counts(
     accessions: Iterable[str],
     *,
     genes: Iterable[str] | None = None,
-    gene_names: bool = False,
+    gene_names: bool = True,
     max_cells: int | None = None,
     seed: int | None = None,
     join: Literal["inner", "outer"] = "inner",
@@ -1597,7 +1702,10 @@ def pool_counts(
             **kwargs,
         )
         try:
-            parts[a] = counts.anndata(genes=genes, max_cells=max_cells, seed=seed)
+            # bind on identifiers; a name can stand for two genes
+            parts[a] = counts.anndata(
+                genes=genes, gene_names=False, max_cells=max_cells, seed=seed
+            )
         finally:
             close = getattr(counts, "close", None)
             if callable(close):
@@ -1618,14 +1726,45 @@ def pool_counts(
     return out
 
 
+_GENE_NAME_COLS = ("gene_name", "symbol", "gene_names")
+_ENSEMBL_GENE_RE = re.compile(r"^ENS[A-Z]*G\d+")
+
+
+def _gene_name_column(var: pd.DataFrame) -> str | None:
+    """First gene-name column in ``var``, matching case-insensitively."""
+    by_lower = {str(c).lower(): c for c in var.columns}
+    for want in _GENE_NAME_COLS:
+        if want in by_lower:
+            return by_lower[want]
+    return None
+
+
+def _looks_like_ensembl(names: Any) -> bool:
+    """Whether more than half of ``names`` are Ensembl gene identifiers."""
+    items = [str(x) for x in names]
+    if not items:
+        return False
+    hits = sum(bool(_ENSEMBL_GENE_RE.match(x)) for x in items)
+    return hits / len(items) > 0.5  # noqa: PLR2004
+
+
 def _use_gene_names(adata: Any) -> None:
     """Index the features by the gene names that the files give."""
-    if "gene_name" not in adata.var:
-        logger.warning("the files give one name for each feature; it is kept")
+    col = _gene_name_column(adata.var)
+    if col is None:
         return
-    names = adata.var["gene_name"].astype(str)
+    # other name columns replace only Ensembl IDs; tables may already hold symbols
+    if str(col).lower() != "gene_name" and not _looks_like_ensembl(adata.var_names):
+        return
+    raw = adata.var[col]
+    valid = raw.notna() & (raw.astype(str).str.strip() != "")
+    if not valid.any():
+        return
+    if "gene_id" not in adata.var.columns:
+        adata.var["gene_id"] = adata.var_names.astype(str)
+    names = raw.astype(str)
     # a Series would give the index the name of the column
-    adata.var_names = names.where(names.str.strip() != "", adata.var_names).to_numpy()
+    adata.var_names = names.where(valid, adata.var_names).to_numpy()
     adata.var_names_make_unique()
 
 
@@ -1750,6 +1889,21 @@ def bind_counts(
         # concat drops var, and the gene names, without it
         merge="first",
     )
+    if join == "outer" and len(named) > 1:
+        # merge="first" leaves var columns blank for features only in later units
+        all_cols = list(dict.fromkeys(c for a in named for c in a.var.columns))
+        for col in all_cols:
+            series: pd.Series | None = None
+            for a in named:
+                if col not in a.var.columns:
+                    continue
+                part = a.var[col]
+                if isinstance(part.dtype, pd.CategoricalDtype):
+                    part = part.astype(object)
+                part = part.reindex(out.var_names)
+                series = part if series is None else series.combine_first(part)
+            if series is not None:
+                out.var[col] = series
     spatial_slices: dict[str, Any] = {}
     for a, k in zip(adatas, keys, strict=True):
         for lib_id, val in a.uns.get("spatial", {}).items():

@@ -1,8 +1,5 @@
 ---
 title: "Gene names: old identifiers and Excel errors"
-description: >
-  Change the original Ensembl IDs of a 2014 single-cell study to gene names,
-  and repair gene symbols that Excel changed.
 output:
   rmarkdown::html_vignette:
     self_contained: true
@@ -21,7 +18,7 @@ knitr::opts_chunk$set(
 )
 ```
 
-For this tutorial, we will change old gene IDs to gene names with `SeqoutGeneNames()`, which uses the genevintage package.
+For this tutorial, we will change old gene IDs to gene names with `SeqoutGeneNames()`.
 We then repair gene symbols that Excel changed into dates with `SeqoutCorrectNames()`.
 The two functions accept the result of `SeqoutMatrix()` or a numeric matrix that has one gene in each row.
 They do not change the expression values or the order of the rows.
@@ -188,14 +185,6 @@ data.frame(
 `1-Mar` becomes `MARCH1` with Ensembl 95 and `MARCHF1` with Ensembl 116.
 `9-Sep` becomes `SEPT9` with Ensembl 95 and `SEPTIN9` with Ensembl 116.
 
-The names do not tell seqout the species or the release.
-To repair Excel errors, give an annotation table or the two arguments `species` and `release`.
-
-A date that has more than one candidate does not change and gets the status `ambiguous`.
-A value that has no candidate gets the status `unresolved`.
-genevintage cannot repair some formats, and it cannot repair numbers that lost precision.
-We recommend that you examine the report before your analysis.
-Repair only the columns that you know contain gene labels.
 
 If the damaged symbols are in the feature metadata, you can give that column with the `ids` argument:
 

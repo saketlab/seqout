@@ -265,7 +265,7 @@ sample_search <- function(filters = NULL, ..., single_cell = NULL,
 
     nxt <- res$next_offset
     # stale next_offset loops forever
-    if (is.null(nxt) || got == 0) break
+    if (is.null(nxt) || got == 0 || as.integer(nxt) <= offset) break
     if (!is.null(limit) && n >= limit) break
     offset <- as.integer(nxt)
   }

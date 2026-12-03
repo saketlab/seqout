@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from seqout.models.longread_models import (
     LongreadRun,  # noqa: TC001 -- pydantic needs it at runtime
@@ -61,6 +61,8 @@ class CohortSample(BaseModel):
     # 10x matrix these are barcodes and a sum overcounts.
     cells: int | None = None
     genes: int | None = None
+    cell_count: int | None = None
+    gene_count: int | None = None
     cell_count_estimated: int | None = None
     unfiltered: bool | None = None
 
@@ -137,6 +139,10 @@ class SingleCellSample(BaseModel):
     species_confidence: str | None = None
     species_ambiguous: bool | None = None
     species_mislabel: bool | None = None
+    species_hit_reads: int | None = None
+    species_hit_fraction: float | None = None
+    species_runner_up: str | None = None
+    species_margin: float | None = None
     sex_verdict: str | None = None
     sex_confidence: str | None = None
     sex_panel_status: str | None = None
@@ -223,6 +229,15 @@ class SingleCellResponse(BaseModel):
     longread_chemistry: list[LongreadRun] | None = None
 
 
+def _lift_class(data: Any) -> Any:
+    """Move wire key ``"class"`` to ``"class_"`` without leaving a duplicate."""
+    if isinstance(data, dict) and "class" in data:
+        out = {k: v for k, v in data.items() if k != "class"}
+        out.setdefault("class_", data["class"])
+        return out
+    return data
+
+
 class MicrobeOrganism(BaseModel):
     """One organism detected in a sample, summed over its runs."""
 
@@ -241,10 +256,10 @@ class MicrobeOrganism(BaseModel):
     is_viral_evidence: bool | None = None
     is_validated_bacterial: bool | None = None
 
-    @field_validator("class_", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def _from_class(cls, v: Any) -> Any:
-        return v
+    def _from_class(cls, data: Any) -> Any:
+        return _lift_class(data)
 
 
 class MicrobeDetection(BaseModel):
@@ -258,6 +273,7 @@ class MicrobeDetection(BaseModel):
     study_accession: str | None = None
     organism: str | None = None
     kingdom: str | None = None
+    class_: str | None = None
     tier: str | None = None
     n_unitigs: int | None = None
     kmer_mass: float | None = None
@@ -271,6 +287,11 @@ class MicrobeDetection(BaseModel):
     is_validated_viral: bool | None = None
     is_viral_evidence: bool | None = None
     is_validated_bacterial: bool | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_class(cls, data: Any) -> Any:
+        return _lift_class(data)
 
 
 class MicrobeTotals(BaseModel):

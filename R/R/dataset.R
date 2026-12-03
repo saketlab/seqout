@@ -407,10 +407,7 @@ names.seqout_dataset <- function(x) {
   if (is.null(study) || is.na(study)) {
     return(.bams_empty)
   }
-  res <- tryCatch(
-    .api_get(fields$con, paste0("/project/", study, "/bams")),
-    error = function(e) NULL
-  )
+  res <- .api_get(fields$con, paste0("/project/", study, "/bams"), null_on = 404L)
   rows <- .as_record_list(res$bams)
   if (length(rows) == 0) {
     return(.bams_empty)

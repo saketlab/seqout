@@ -60,6 +60,7 @@ from seqout.utils import (
     _md5_by_url,
     _run_files_to_fetch,
     _url_destinations,
+    resolve_publication_id,
 )
 
 
@@ -384,8 +385,10 @@ class SeqoutParquetClient(ShortNames):
             # samples_ref can be a plain GSM list or a list of @ref objects.
             samples = [
                 str(v["@ref"] if isinstance(v, dict) else v)
-                for v in json.loads(result[0])
+                for v in json.loads(result[0] or "[]")
             ]
+            if not samples:
+                return BaseContainer([])
             placeholders = ", ".join(["?"] * len(samples))
 
             rel = self.execute_query(
@@ -409,7 +412,7 @@ class SeqoutParquetClient(ShortNames):
 
             for r in rel.fetchall():
                 d = dict(zip(cols, r, strict=False))
-                channels: list[dict] = json.loads(d["channels_json"])
+                channels: list[dict] = json.loads(d["channels_json"] or "[]")
                 d["channels"] = [
                     _Channel(
                         position=ch["@position"],
@@ -426,7 +429,7 @@ class SeqoutParquetClient(ShortNames):
                 ]
                 d["supplementary_data"] = [
                     str(v["#text"]).replace("ftp://", "https://", 1)
-                    for v in json.loads(d["supplementary_data_json"])
+                    for v in json.loads(d["supplementary_data_json"] or "[]")
                     if v["@type"] != "unknown"
                 ]
                 geo_samples.append(GeoSample.model_validate(d))
@@ -593,9 +596,14 @@ class SeqoutParquetClient(ShortNames):
         return StudyExperimentsResults(by_study("sra_experiments"))
 
     def find_publication(
-        self, *, pmid: str | None = None, doi: str | None = None
+        self,
+        ident: str | int | None = None,
+        *,
+        pmid: str | int | None = None,
+        doi: str | None = None,
     ) -> PublicationLookupResult:
         """Look a publication up by PubMed ID or DOI and list the projects it names."""
+        pmid, doi = resolve_publication_id(ident, pmid=pmid, doi=doi)
         if doi and not pmid:
             rows = self._query_rows(
                 "SELECT pmid, title, journal, doi FROM pubmed_metadata "
@@ -793,11 +801,20 @@ class SeqoutParquetClient(ShortNames):
             return rows[0].get("study") if rows else None
         if up.startswith(_ARCHIVE_SAMPLE_PREFIXES):
             rows = self._query_rows(
-                "SELECT study FROM sra_experiments "
-                "WHERE samples LIKE '%' || ? || '%' LIMIT 1",
+                "SELECT study, samples FROM sra_experiments "
+                "WHERE samples LIKE '%' || ? || '%'",
                 [accession],
             )
-            return rows[0].get("study") if rows else None
+            for row in rows:
+                raw = row.get("samples")
+                if raw == accession:
+                    return row.get("study")
+                try:
+                    items = _json_list(raw)
+                except json.JSONDecodeError:
+                    items = [s.strip() for s in str(raw or "").split(",")]
+                if accession in items:
+                    return row.get("study")
         return None
 
     def linked_study(self, accession: str) -> str | None:
@@ -815,20 +832,37 @@ class SeqoutParquetClient(ShortNames):
     def linked_geo(self, accession: str) -> str | None:
         """Return the GEO series whose aliases point back at an SRA/ENA study."""
         rows = self._query_rows(
-            "SELECT canonical_accession FROM unified_metadata "
-            "WHERE source = 'geo' AND aliases LIKE '%' || ? || '%' LIMIT 1",
+            "SELECT canonical_accession, aliases FROM unified_metadata "
+            "WHERE source = 'geo' AND aliases LIKE '%' || ? || '%'",
             [accession],
         )
-        return rows[0].get("canonical_accession") if rows else None
+        for row in rows:
+            raw = row.get("aliases")
+            if not raw:
+                continue
+            parsed = json.loads(raw) if isinstance(raw, str) else raw
+            vals = parsed.values() if isinstance(parsed, dict) else parsed
+            for v in vals or ():
+                if v == accession or (isinstance(v, list) and accession in v):
+                    return row.get("canonical_accession")
+        return None
 
     def gsm_series(self, gsm: str) -> str | None:
         """Return the GEO series (GSE) a GEO sample (GSM) belongs to."""
         rows = self._query_rows(
-            "SELECT accession FROM geo_series "
-            "WHERE samples_ref LIKE '%' || ? || '%' LIMIT 1",
+            "SELECT accession, samples_ref FROM geo_series "
+            "WHERE samples_ref LIKE '%' || ? || '%'",
             [gsm],
         )
-        return rows[0].get("accession") if rows else None
+        for row in rows:
+            raw = row.get("samples_ref")
+            if not raw:
+                continue
+            items = json.loads(raw) if isinstance(raw, str) else raw
+            refs = [str(v["@ref"] if isinstance(v, dict) else v) for v in (items or [])]
+            if gsm in refs:
+                return row.get("accession")
+        return None
 
     # downloader has no API-client dependency
 

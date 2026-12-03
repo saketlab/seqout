@@ -14,6 +14,7 @@ from seqout.counts import SeqoutCounts, bind_counts, pool_counts
 from seqout.counts_model import (
     CountMatrix,
     SuppFile,
+    Unit,
     check_hdf5_complete,
     group,
     infer_kind,
@@ -1966,6 +1967,7 @@ def test_spatial_visium_uns_and_none_url_filtering(tmp_path):
     )
     assert all(f.url != "NONE" for f in c.files())
     ad = c.anndata()
+    assert list(ad.var_names) == ["CD3D", "MS4A1"]
     assert fetched_urls == [], "hires PNG must be skipped when lowres PNG is present"
     assert ad.obsm["spatial"].shape == (2, 2)
     assert list(ad.obsm["spatial"][0]) == [200.0, 100.0]
@@ -1975,16 +1977,17 @@ def test_spatial_visium_uns_and_none_url_filtering(tmp_path):
     assert sp_uns["images"]["lowres"].shape == (3, 4, 3)
 
     # Multi-slice bind_counts preserves every slice's uns['spatial']
+    cm1 = c.matrix()
     cm2 = CountMatrix(
         X=sparse.csr_matrix([[1, 0], [0, 2]]),
-        obs=ad.obs.copy(),
-        var=ad.var.copy(),
+        obs=cm1.obs.copy(),
+        var=cm1.var.copy(),
         kind="single_cell",
         fmt="10x_mtx",
         accession="GSM2",
         spatial_dir=cache / "GSM1.spatial",
     )
-    merged = bind_counts({"GSM1": c.matrix(), "GSM2": cm2})
+    merged = bind_counts({"GSM1": cm1, "GSM2": cm2})
     assert set(merged.uns["spatial"].keys()) == {"GSM1", "GSM2"}
     assert merged.obsm["spatial"].shape == (4, 2)
 
@@ -2584,3 +2587,169 @@ def test_keep_genes_reads_names_and_text_columns_of_var():
     assert counts_module._keep_genes(cm, {"g1"}).shape == (3, 1)
     with pytest.raises(ValueError, match="none of the requested"):
         counts_module._keep_genes(cm, {"nope"})
+
+
+def _unindexed_study(tmp_path):
+    import gzip
+
+    path = tmp_path / "GSM1_fragments.tsv.gz"
+    path.write_bytes(
+        gzip.compress(b"chr2\t500\t600\tAAAC\t1\nchr1\t200\t300\tCCCG\t1\n")
+    )
+    c = SeqoutCounts("GSE1", cache_dir=tmp_path)
+    c._files = [SuppFile(f"{FTP}/{path.name}", Role.Skip, "GSM1")]
+    return c
+
+
+def test_fragments_download_indexes_a_file_with_no_deposited_index(tmp_path):
+    pytest.importorskip("pysam")
+    frags = _unindexed_study(tmp_path).fragments(download=True)
+    assert list(frags["indexed"]) == [True]
+    path = frags["path"].iloc[0]
+    assert path.name == "GSM1_fragments.tsv.sorted.gz"
+    assert Path(f"{path}.tbi").exists()
+    assert not (tmp_path / "GSM1_fragments.tsv.sorted").exists()
+
+
+def test_fragments_index_false_downloads_without_indexing(tmp_path):
+    frags = _unindexed_study(tmp_path).fragments(download=True, index=False)
+    assert list(frags["indexed"]) == [False]
+    assert frags["path"].iloc[0] == tmp_path / "GSM1_fragments.tsv.gz"
+    assert not list(tmp_path.glob("*.tbi"))
+
+
+def test_fragments_without_pysam_download_and_warn(monkeypatch, tmp_path, caplog):
+    import importlib.util
+
+    real = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *a: None if name == "pysam" else real(name, *a),
+    )
+    with caplog.at_level("WARNING"):
+        frags = _unindexed_study(tmp_path).fragments(download=True)
+    assert "pysam" in caplog.text
+    assert list(frags["indexed"]) == [False]
+    assert frags["path"].iloc[0].name == "GSM1_fragments.tsv.gz"
+
+
+def test_fragments_index_skips_indexed_and_missing_files(monkeypatch):
+    import seqout.counts as counts_mod
+
+    def boom(_path):
+        pytest.fail("index_fragments must not be called")
+
+    monkeypatch.setattr(counts_mod, "index_fragments", boom)
+    out = pd.DataFrame(
+        {
+            "indexed": [True, False, False],
+            "path": [Path("/no/such/a.gz"), Path("/no/such/b.gz"), None],
+        }
+    )
+    pd.testing.assert_frame_equal(SeqoutCounts._index_fragments_frame(out), out)
+
+
+def test_anndata_fragments_true_indexes_the_download(tmp_path):
+    import gzip
+
+    pytest.importorskip("anndata")
+    pytest.importorskip("scipy")
+    pytest.importorskip("pysam")
+    (tmp_path / "GSM1_matrix.mtx.gz").write_bytes(
+        gzip.compress(
+            b"%%MatrixMarket matrix coordinate integer general\n1 2 2\n1 1 5\n1 2 8\n"
+        )
+    )
+    (tmp_path / "GSM1_barcodes.tsv.gz").write_bytes(gzip.compress(b"AAAC-1\nCCCG-1\n"))
+    (tmp_path / "GSM1_features.tsv.gz").write_bytes(
+        gzip.compress(b"G1\tSOX2\tGene Expression\n")
+    )
+    (tmp_path / "GSM1_atac_fragments.tsv.gz").write_bytes(
+        gzip.compress(b"chr2\t500\t600\tAAAC-1\t1\nchr1\t200\t300\tCCCG-1\t1\n")
+    )
+    c = SeqoutCounts("GSE1", cache_dir=tmp_path, feature_type=None)
+    c._files = [
+        SuppFile(f"{FTP}/{n}", classify(n), "GSM1")
+        for n in (
+            "GSM1_matrix.mtx.gz",
+            "GSM1_barcodes.tsv.gz",
+            "GSM1_features.tsv.gz",
+            "GSM1_atac_fragments.tsv.gz",
+        )
+    ]
+    adata = c.anndata(fragments=True)
+    (rec,) = adata.uns["seqout"]["fragments"]
+    assert rec["indexed"] is True
+    assert rec["path"].endswith("GSM1_atac_fragments.tsv.sorted.gz")
+    assert Path(f"{rec['path']}.tbi").exists()
+
+
+def _annotated_study(tmp_path, *, meta=True):
+    """Fragments with two cells and a background barcode, and a series table."""
+    import gzip
+
+    frags = tmp_path / "GSM1_fragments.tsv.gz"
+    frags.write_bytes(
+        gzip.compress(
+            b"chr1\t100\t200\tACGTACGTACGTAA\t1\n"
+            b"chr1\t300\t400\tTTTTGGGGCCCCAA\t1\n"
+            b"chr2\t100\t200\tACGTACGTACGTAA\t1\n"
+            b"chr2\t500\t600\tGGGGAAAACCCCTT\t1\n"
+        )
+    )
+    table = tmp_path / "GSE1_metadata.tsv.gz"
+    # GSE184462 names a cell "<library>+<barcode>"
+    table.write_bytes(
+        gzip.compress(
+            b"cellID\tcell type\n"
+            b"muscle_1+ACGTACGTACGTAA\tmyocyte\n"
+            b"muscle_1+GGGGAAAACCCCTT\tfibroblast\n"
+            b"heart_1+CCCCAAAAGGGGTT\tcardiomyocyte\n"
+        )
+    )
+    c = SeqoutCounts("GSE1", cache_dir=tmp_path)
+    c._files = [SuppFile(f"{FTP}/{frags.name}", Role.Skip, "GSM1")]
+    c._units = [
+        Unit(
+            "GSE1_RAW.tar",
+            "tar",
+            [],
+            metadata_files=[SuppFile(f"{FTP}/{table.name}", Role.Skip)] if meta else [],
+        )
+    ]
+    return c
+
+
+def test_fragments_download_annotates_the_cells_a_table_names(tmp_path):
+    frags = _annotated_study(tmp_path).fragments(download=True, index=False)
+    cells = frags["cells"].iloc[0]
+    assert list(cells.index) == ["ACGTACGTACGTAA", "GGGGAAAACCCCTT"]
+    assert list(cells["cell type"]) == ["myocyte", "fibroblast"]
+
+
+def test_fragments_without_a_table_give_no_cells(tmp_path):
+    frags = _annotated_study(tmp_path, meta=False).fragments(download=True, index=False)
+    assert frags["cells"].iloc[0] is None
+
+
+def test_fragments_listing_has_no_cells_column(tmp_path):
+    assert "cells" not in _annotated_study(tmp_path).fragments().columns
+
+
+@pytest.mark.parametrize("tools", [True, False])
+def test_fragment_barcodes_are_distinct_in_file_order(monkeypatch, tmp_path, tools):
+    import gzip
+
+    from seqout import counts_tabix
+
+    if not tools:
+        monkeypatch.setattr(counts_tabix.shutil, "which", lambda _name: None)
+    path = tmp_path / "f.tsv.gz"
+    path.write_bytes(
+        gzip.compress(
+            b"# id=CellRanger\nchr1\t1\t2\tBBB\t1\nchr1\t3\t4\tAAA\t1\n"
+            b"chr2\t1\t2\tBBB\t1\n"
+        )
+    )
+    assert counts_tabix.fragment_barcodes(path) == ["BBB", "AAA"]

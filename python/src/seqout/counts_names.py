@@ -200,7 +200,7 @@ def spatial_asset_name(name: str) -> str | None:
     """Canonical SpaceRanger filename for a spatial asset, or None."""
     stem = bare_name(name)
     for part, extensions, canonical in _SPATIAL_ASSETS:
-        if part in stem and stem.endswith(extensions):
+        if any(stem.endswith(f"{part}{ext}") for ext in extensions):
             return canonical
     return None
 

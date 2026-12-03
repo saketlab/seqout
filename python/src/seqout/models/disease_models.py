@@ -84,6 +84,7 @@ class DiseaseProject(BaseModel):
 
     study_accession: str
     title: str | None = None
+    organism: str | None = None
     organisms: list[str] | None = None
     n_samples: int = 0
     n_diseases: int = 0
@@ -92,6 +93,14 @@ class DiseaseProject(BaseModel):
     stated_male: int = 0
     stated_female: int = 0
     stated_missing: int = 0
+    reads_male: int | None = None
+    reads_female: int | None = None
+    n_human_primary: int | None = None
+    n_model: int | None = None
+    n_cell_line: int | None = None
+    n_nonhuman: int | None = None
+    n_unknown_organism: int | None = None
+    cells_human_primary: int | None = None
     diseases: list[str] | None = None
     mondo_ids: list[str] | None = None
     catalogue_diseases: list[str] | None = None
@@ -100,6 +109,10 @@ class DiseaseProject(BaseModel):
     n_samples_in_scope: int = 0
     ancestries: list[str] | None = None
     inheritance: list[str | None] | None = None
+    categories: list[str] | None = None
+    specialties: list[str] | None = None
+    groups: list[str] | None = None
+    nord_types: list[str] | None = None
     has_fastq: bool | None = None
     has_sra: bool | None = None
     n_fastq_runs: int | None = None

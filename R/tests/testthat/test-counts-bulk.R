@@ -60,7 +60,10 @@ test_that("a series-level bulk matrix maps its columns to GSMs", {
   skip_unless_live()
   skip_if_not_installed("SingleCellExperiment")
 
-  se <- suppressMessages(Seqout2SCE(counts_of("GSE126848"), sample_metadata = TRUE))
+  se <- suppressMessages(Seqout2SCE(
+    counts_of("GSE126848"),
+    sample_metadata = TRUE, gene_names = FALSE
+  ))
   cd <- SummarizedExperiment::colData(se)
   # the Python client asserts the same dims and names
   expect_equal(dim(se), c(19786L, 57L))

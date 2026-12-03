@@ -10,7 +10,8 @@ bind_counts(
   labels = NULL,
   max_cells = NULL,
   strict = FALSE,
-  join = c("inner", "outer")
+  join = c("inner", "outer"),
+  seed = NULL
 )
 
 BindCounts(
@@ -18,7 +19,8 @@ BindCounts(
   labels = NULL,
   max_cells = NULL,
   strict = FALSE,
-  join = c("inner", "outer")
+  join = c("inner", "outer"),
+  seed = NULL
 )
 }
 \arguments{
@@ -34,6 +36,9 @@ for \code{join = "outer"}, which drops nothing.}
 
 \item{join}{\code{"inner"} for the shared features, \code{"outer"} for the union with
 absent features zero-filled.}
+
+\item{seed}{Integer seed for \code{max_cells} subsampling without changing the
+caller's RNG state. \code{NULL} uses the current RNG state.}
 }
 \value{
 A matrix, dgCMatrix if the inputs were sparse.

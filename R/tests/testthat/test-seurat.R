@@ -142,6 +142,47 @@ test_that("seqout_seurat deduplicates feature names that collide after Seurat's 
   expect_equal(nrow(obj), 2L)
 })
 
+test_that("seqout_seurat uses var$symbol by default and keeps Ensembl IDs with gene_names = FALSE", {
+  skip_if_not_installed("SeuratObject")
+  skip_if_not_installed("Matrix")
+
+  ids <- c("ENSG00000141510", "ENSG00000012048", "ENSG00000243485")
+  X <- Matrix::Matrix(seq_len(6),
+    nrow = 3, ncol = 2, sparse = TRUE,
+    dimnames = list(ids, c("c1", "c2"))
+  )
+  var <- data.frame(
+    gene_id = ids,
+    symbol = c("TP53", "TP53", ""),
+    row.names = ids,
+    stringsAsFactors = FALSE
+  )
+  m <- mock_matrix(X, demo_obs(), var)
+
+  obj_default <- seqout_seurat(m)
+  expect_identical(rownames(obj_default), c("TP53", "TP53.1", "ENSG00000243485"))
+
+  obj_ids <- seqout_seurat(m, gene_names = FALSE)
+  expect_identical(rownames(obj_ids), ids)
+})
+
+test_that(".name_by_gene keeps Ensembl IDs gracefully when no symbol column and genevintage fails or is absent", {
+  skip_if_not_installed("Matrix")
+
+  ids <- c("ENSG00000141510", "ENSG00000012048")
+  X <- Matrix::Matrix(seq_len(4),
+    nrow = 2, ncol = 2, sparse = TRUE,
+    dimnames = list(ids, c("c1", "c2"))
+  )
+  m <- mock_matrix(X, demo_obs(), data.frame(row.names = ids))
+
+  testthat::local_mocked_bindings(
+    seqout_gene_names = function(...) stop("offline")
+  )
+  out <- .name_by_gene(m, quiet = TRUE)
+  expect_identical(rownames(out$X), ids)
+})
+
 test_that("Seqout2Seurat builds a ready-to-plot Visium Seurat object on real GSM8881930", {
   skip_on_cran()
   skip_if_offline()
@@ -162,4 +203,32 @@ test_that("Seqout2Seurat builds a ready-to-plot Visium Seurat object on real GSM
   expect_false(any(grepl("hires", list.files(cache))))
   p <- Seurat::SpatialFeaturePlot(sp, features = "nCount_Spatial")
   expect_s3_class(p, "gg")
+})
+
+test_that("seqout_seurat indexes the fragments it downloads", {
+  skip_if_not_installed("SeuratObject")
+  skip_if_not_installed("Matrix")
+  a <- mock_matrix(demo_X(), demo_obs())
+  a$sample <- "GSM1"
+  frag_tbl <- tibble::tibble(
+    sample = "GSM1", file = "GSM1_fragments.tsv.gz", url = "ftp://h/GSM1_fragments.tsv.gz",
+    indexed = FALSE, path = "/cache/GSM1_fragments.tsv.gz"
+  )
+  indexed <- frag_tbl
+  indexed$indexed <- TRUE
+  indexed$path <- "/cache/GSM1_fragments.tsv.sorted.gz"
+
+  testthat::local_mocked_bindings(
+    seqout_counts = function(accession, ...) mock_counts(accession),
+    .select_units = function(counts, sample = NULL) list(list(label = "GSM1")),
+    .read_selected = function(counts, units, ...) list(GSM1 = a),
+    .find_fragments = function(counts, sample = NULL, fallback_series = FALSE) frag_tbl,
+    .download_fragments_tibble = function(counts, out) frag_tbl,
+    .index_fragments_tibble = function(out) indexed
+  )
+
+  obj <- seqout_seurat("GSE156478", sample = "GSM1", fragments = TRUE, progress = FALSE)
+  expect_equal(SeuratObject::Misc(obj, slot = "fragments"), indexed)
+  lazy <- seqout_seurat("GSE156478", sample = "GSM1", fragments = FALSE, progress = FALSE)
+  expect_equal(SeuratObject::Misc(lazy, slot = "fragments"), frag_tbl)
 })

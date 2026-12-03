@@ -375,8 +375,17 @@ sq.sample_search(disease_ontology_id="MONDO:0005061", include_descendants=False)
 The `microbe` argument keeps the samples whose reads contain that microbe:
 
 ```python
-# Find cervix samples containing HPV sequences
-hpv_samples = sq.sample_search(tissue="cervix", microbe="HPV")
+# Find liver samples containing hepatitis B virus sequences
+hbv_samples = sq.sample_search(tissue="liver", microbe="HBV")
+```
+
+`microbe_detections()` gives one row for each sample, organism and run.
+`validated_only=True` keeps detections that pass the viral gate:
+
+```python
+from seqout import microbe_detections
+
+microbe_detections(hbv_samples, validated_only=True)
 ```
 
 `microbe_tier` (`"any"`, `"low_breadth"` or `"high_breadth"`) and `microbe_exclude_background=True` narrow which detections count.
@@ -387,115 +396,64 @@ hpv_samples = sq.sample_search(tissue="cervix", microbe="HPV")
 sq.sample_search(tissue="lung", single_cell="either", limit=100)
 ```
 
-### A worked cohort: HPV16 in single-cell cervical cancer
+### A worked cohort: CAR-T in acute lymphoblastic leukemia
 
-Add filters one at a time and read `total` to see how each narrows the cohort:
-
-```python
-with connect() as sq:
-    # Cervical cancer and its subtypes, by ontology term
-    sq.sample_search(disease_ontology_id="MONDO:0002974", limit=1).total
-
-    # ...that were sequenced as single cell
-    sq.sample_search(
-        disease_ontology_id="MONDO:0002974", single_cell_only=True, limit=1
-    ).total
-
-    # ...and whose reads carry HPV16, as called by the Pentimento screen
-    cohort = sq.sample_search(
-        disease_ontology_id="MONDO:0002974",
-        single_cell_only=True,
-        hpv_type="HPV16",
-    )
-    for s in cohort:
-        print(s.sample, s.study_accession, s.cells, s.hpv_top_type)
-```
-
-`single_cell_only` filters on the server, so `total` counts only flagged samples.
-It logs a warning that unscored samples are absent.
-
-`hpv_type` selects one strain. `microbe="HPV"` accepts all strains and attaches
-the detections to each row, with k-mer mass, breadth, and source run:
-
-```python
-cohort = sq.sample_search(
-    disease_ontology_id="MONDO:0002974", single_cell_only=True, microbe="HPV"
-)
-for s in cohort:
-    print(s.sample, [(d["organism"], d["breadth_frac"]) for d in s.microbes])
-```
-
-An age filter drops the samples that have no age. Check the age coverage before you filter:
-
-```python
-with connect() as sq:
-    # age_min_years=0 means "has a recorded age at all"
-    sq.sample_search(
-        disease_ontology_id="MONDO:0002974",
-        single_cell_only=True,
-        age_min_years=0,
-        limit=1,
-    ).total
-```
-
-Ages come back harmonised as `age_days`. `age` is the submitter's own string,
-in whatever unit they used.
-
-### The distribution of HPV types across cervical cancer
-
-Drop `single_cell_only`, keep `microbe="HPV"`, and count the detections. A
-sample can carry more than one strain, so the counts sum to more than the
-cohort:
+Submitters write the therapy as "CAR T" or "CAR-T". `treatment` matches a
+substring. Each spelling finds a different set of samples:
 
 ```python
 from collections import Counter
 
+spellings = ["CAR T", "CAR-T"]
+
 with connect() as sq:
-    cohort = sq.sample_search(disease_ontology_id="MONDO:0002974", microbe="HPV")
+    {s: sq.sample_search(treatment=s, limit=1).total for s in spellings}
 
-any_hit = Counter(d["organism"] for s in cohort for d in s.microbes)
-gated = Counter(
-    d["organism"]
-    for s in cohort
-    for d in s.microbes
-    if d["is_viral_evidence"]
-)
-
-any_hit.most_common()
-gated.most_common()  # only the ones that pass the screen's viral gate
+    # each spelling, then each sample once
+    cohort = {}
+    for s in spellings:
+        for row in sq.sample_search(treatment=s, disease_ontology_id="MONDO:0004967"):
+            cohort.setdefault(row.sample, row)
 ```
 
-Both counts on one axis show how much of the tail is trace signal:
+`MONDO:0004967` is acute lymphoblastic leukemia. The search includes its subtypes.
+`sample_type` separates cell lines from patient samples:
 
 ```python
-import pandas as pd
-
-dist = pd.DataFrame({"any detection": any_hit, "passes the gate": gated}).fillna(0)
-dist.sort_values("any detection").plot.barh()  # needs matplotlib
+Counter(r.sample_type for r in cohort.values()).most_common()
+patients = [r for r in cohort.values() if r.sample_type != "Cell Line"]
 ```
 
-`microbe_detections()` flattens the same detections into one row per (sample,
-organism, run), with `organism`, `class`, `kingdom`, `breadth_frac` and
-`kmer_mass` columns. `validated_only=True` keeps the gated ones:
+Some submitters give the CAR antigen in the free text of `treatment`:
 
 ```python
-from seqout import microbe_detections
+def target(text):
+    text = (text or "").lower()
+    return "CD19" if "cd19" in text else "CD22" if "cd22" in text else "not stated"
 
-d = microbe_detections(cohort, validated_only=True)
-d["organism"].value_counts()
+Counter(target(r.treatment) for r in patients).most_common()
 ```
 
-A detection is a k-mer hit against the reference, down to a few unitigs
-against a mostly uncovered genome. This is why the two tables differ.
-`is_viral_evidence` is the screen's gate. `breadth_frac` and `kmer_mass` are the
-inputs for custom thresholds.
+`single_cell_only` keeps samples that the read screen calls single-cell. Most
+of these samples record no disease. Remove the disease filter:
 
-`hpv_top_type` covers samples processed by the Pentimento single-cell pass.
-`microbes` holds strain detections beyond that coverage.
+```python
+with connect() as sq:
+    sc = {}
+    for s in spellings:
+        for row in sq.sample_search(treatment=s, single_cell_only=True):
+            sc.setdefault(row.sample, row)
 
-The denominator has only the screened samples with detections, so these counts cannot estimate HPV prevalence.
+for r in sorted(sc.values(), key=lambda r: r.cells or 0, reverse=True)[:5]:
+    print(r.sample, r.study_accession, r.treatment, r.cells, r.unfiltered)
+```
 
-From here, `sq.get(s.study_accession)` opens the study behind any row, and
+`single_cell_only` filters on the server, so `total` counts only flagged
+samples. It logs a warning that unscored samples are absent. `cells` is the
+number of matrix columns. If `unfiltered` is true, the columns include all
+barcodes, and `cells` is too high.
+
+From here, `sq.get(row.study_accession)` opens the study behind any row, and
 `SeqoutListCounts` reads its matrices.
 
 ## Query read-derived quality metrics
@@ -559,11 +517,12 @@ adata_sample = counts.anndata(sample="GSM8994520")
 # Download and concatenate all preferred matrices in the study
 adata_cohort = counts.anndata()
 
-# Name the features by gene name. The identifier stays in .var["gene_id"]
-adata_named = counts.anndata(sample="GSM8994520", gene_names=True)
+# Features are named by gene name by default; raw IDs stay in .var["gene_id"].
+# Pass gene_names=False to keep the raw feature identifiers as var_names.
+adata_ids = counts.anndata(sample="GSM8994520", gene_names=False)
 ```
 
-`gene_names=True` uses the `gene_name` column of the files. When the files give one name for each feature, the names do not change. `modalities()` and `pool_counts()` take the same argument.
+`gene_names=True` (the default) uses the gene-name column of the files (`gene_name`, `symbol`, or `gene_names`) and keeps the original identifier in `.var["gene_id"]`. Features with no name keep their identifier. `modalities()` and `pool_counts()` take the same argument.
 
 A multimodal study has paired RNA/ADT/HTO GSM units, 10x Multiome feature classes, or a MuData `.h5mu` file. `modalities()` returns `{modality: AnnData}` on the shared cells. `native()` returns the native object of the container when there is one:
 
@@ -578,6 +537,14 @@ downloads them (plus any deposited `.tbi`/`.tbi.gz` index) with `download=True`,
 ```python
 frags = SeqoutListCounts("GSE156478").fragments(sample="GSM5065524", download=True)
 frags.loc[0, "path"]
+```
+
+A download also adds `cells`. When the study deposits a per-cell table, each
+entry holds the cells the table names, indexed by the barcode in the file:
+
+```python
+frags = SeqoutListCounts("GSE184462").fragments(sample="GSM5589382", download=True)
+frags.loc[0, "cells"]["cell type"].value_counts()
 ```
 
 When a Visium or SpaceRanger sample deposits `tissue_positions*`,
@@ -678,6 +645,8 @@ adata.obs["celltype"] = labels[adata.obs["leiden"].astype(str)].to_numpy()
 To download the processed files of a study, look at the list and call `download_project_supplementary_data()`:
 
 ```python
+from pathlib import Path
+
 with connect() as sq:
     dataset = sq.get("GSE168652")
     files_list = dataset.supplementary
@@ -689,6 +658,8 @@ with connect() as sq:
 The `bams` property lists the submitted BAM files, and `download_bams()` downloads them:
 
 ```python
+from pathlib import Path
+
 with connect() as sq:
     bams = sq.get("ERP117016").bams
     print(f"Openly readable files: {len(bams.openly_readable)}")

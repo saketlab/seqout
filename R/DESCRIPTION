@@ -21,7 +21,7 @@ Description: Search and download genomics study metadata from 'Seqout'
     Sequence Read Archive (DRA) and Genomic Expression Archive (GEA)
     <https://www.ddbj.nig.ac.jp>, ArrayExpress
     <https://www.ebi.ac.uk/biostudies/arrayexpress>, and the Genome
-    Sequence Archive (GSA) <https://ngdc.cncb.ac.cn/gsa/>.
+    Sequence Archive (GSA) <https://ngdc.cncb.ac.cn/>.
 License: BSD_3_clause + file LICENSE
 URL: https://github.com/saketlab/seqout, https://seqout.org, https://seqout.org/cli/R/
 BugReports: https://github.com/saketlab/seqout/issues
@@ -47,6 +47,7 @@ Suggests:
     DESeq2,
     DT,
     duckdb,
+    GenomicRanges,
     genevintage (>= 0.1.2),
     ggplot2,
     hdf5r,
@@ -68,4 +69,4 @@ Config/testthat/edition: 3
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 VignetteBuilder: knitr
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.2

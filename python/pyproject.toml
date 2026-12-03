@@ -48,6 +48,8 @@ dependencies = [
 
 [project.optional-dependencies]
 counts = ["anndata>=0.13", "h5py>=3.11", "isal>=1.6", "rdata>=0.11", "scipy>=1.14"]
+# tabix indexes for ATAC fragments files
+atac = ["pysam>=0.22"]
 # `--save-to FILE.xlsx` in the command line
 excel = ["openpyxl>=3.1"]
 # FTP through SEQOUT_SOCKS_PROXY

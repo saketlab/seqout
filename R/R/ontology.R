@@ -114,6 +114,9 @@ ontology <- function(term, max_hops = 2, children = TRUE, con = .con()) {
 #' OntologyDescendants("plasma cell", depth = 1, ontology = "CL")
 #' }
 ontology_descendants <- function(term, depth = 4, ontology = NULL, con = .con()) {
+  if (!is.null(ontology)) {
+    ontology <- .onto_source(ontology)
+  }
   top <- ontology(term, max_hops = 1, con = con)
   ids <- unlist(top$xrefs[top$relation == "term"])
   seen <- term

@@ -11,6 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from seqout.models.cohort_models import _lift_class
 from seqout.models.models import BaseContainer
 
 
@@ -144,9 +145,7 @@ class TissueMicrobeRate(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _lift_class(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "class" in data and "class_" not in data:
-            return {**data, "class_": data["class"]}
-        return data
+        return _lift_class(data)
 
 
 class TissueMicrobeTissue(BaseModel):

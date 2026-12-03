@@ -93,6 +93,7 @@ nav:
       - Offline with Parquet: examples/04_offline_with_parquet.md
       - Counts and metadata: examples/05_counts_and_metadata.md
       - Ontologies: examples/06_ontology.md
+      - Collections and cohorts: examples/07_collections_and_cohorts.md
   - Reference:
       - Overview: reference/index.md
       - Client: reference/client.md

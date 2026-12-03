@@ -48,7 +48,7 @@ To read processed counts matrices, `seqout` needs four optional dependencies: `a
 ```bash
 uv add "seqout[counts]"
 ```
-The [`SeqoutListCounts`](/reference/counts/) uses them to read the count matrices of an accession into AnnData.
+The [`SeqoutListCounts`](reference/counts.md) class uses them to read the count matrices of an accession into AnnData.
 
 The extra needs `anndata` 0.13 or later, which can write the text columns of pandas 3 to an `.h5ad` file.
 
@@ -56,4 +56,10 @@ To save a table as `.xlsx`, install the `excel` extra:
 
 ```bash
 uv add "seqout[excel]"
+```
+
+To index ATAC fragments files after `fragments(download=True)`, install the `atac` extra. It adds `pysam`. `pysam` has no Windows build:
+
+```bash
+uv add "seqout[atac]"
 ```
