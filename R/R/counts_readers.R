@@ -10,14 +10,13 @@ NULL
 #' Abort unless `pkg` is installed and name where to install it from
 #' @noRd
 .need <- function(pkg, what = "Reading this format",
-                  repo = c("cran", "bioc", "r-universe")) {
+                  repo = c("cran", "bioc")) {
   if (requireNamespace(pkg, quietly = TRUE)) {
     return(invisible(TRUE))
   }
   install <- switch(match.arg(repo),
     cran = 'install.packages("{pkg}")',
-    bioc = 'BiocManager::install("{pkg}")',
-    `r-universe` = 'install.packages("{pkg}", repos = c("https://saketlab.r-universe.dev", "https://cloud.r-project.org"))'
+    bioc = 'BiocManager::install("{pkg}")'
   )
   cli::cli_abort(c(
     "{what} needs the {.pkg {pkg}} package.",

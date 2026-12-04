@@ -34,9 +34,7 @@ Each sample gets one label:
 * `possible_mixed`: both signals are present.
 
 ```{r install, eval=FALSE}
-install.packages(c("seqout", "SexSeek"), repos = c(
-  "https://saketlab.r-universe.dev", "https://cloud.r-project.org"
-))
+install.packages(c("seqout", "SexSeek"))
 ```
 
 ## Calling sex on bulk RNA-seq

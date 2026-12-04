@@ -24,12 +24,10 @@ The two functions accept the result of `SeqoutMatrix()` or a numeric matrix that
 They do not change the expression values or the order of the rows.
 They keep the feature metadata aligned, and record the original labels and the status of each change.
 
-We install seqout and genevintage from the r-universe of Saket Lab:
+We install seqout and genevintage from CRAN:
 
 ```{r install, eval=FALSE}
-install.packages("seqout", repos = c(
-  "https://saketlab.r-universe.dev", "https://cloud.r-project.org"
-))
+install.packages(c("seqout", "genevintage"))
 ```
 
 The full-data commands download GEO files and annotation tables on first use.

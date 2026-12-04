@@ -25,7 +25,6 @@ Description: Search and download genomics study metadata from 'Seqout'
 License: BSD_3_clause + file LICENSE
 URL: https://github.com/saketlab/seqout, https://seqout.org, https://seqout.org/cli/R/
 BugReports: https://github.com/saketlab/seqout/issues
-Additional_repositories: https://saketlab.r-universe.dev
 Depends:
     R (>= 4.1.0)
 Imports:

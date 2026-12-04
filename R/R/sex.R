@@ -25,7 +25,7 @@
 seqout_sex <- function(x, sample = NULL, species = NULL,
                        model = "ratio", symbol_index = NULL, ...,
                        con = .con()) {
-  .need("SexSeek", "Sex inference", repo = "r-universe")
+  .need("SexSeek", "Sex inference")
   dots <- list(...)
   accession_hint <- NULL
   if (is.character(x) && length(x) == 1L) {
