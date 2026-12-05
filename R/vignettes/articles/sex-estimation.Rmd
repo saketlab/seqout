@@ -159,7 +159,7 @@ alone.
 
 ## See also
 
-* [Gene names: old identifiers and Excel errors](../gene-names.html): `SexSeek`
+* [Gene names: old identifiers and Excel errors](gene-names.html): `SexSeek`
   matches marker rows by Ensembl ID first, gene symbol second. If your row
   names need genevintage's ID conversion or Excel-damage repair, do that
   before `SeqoutSex()`.

@@ -1,9 +1,9 @@
 # seqout <img src="man/figures/logo.svg" align="right" height="120" alt="seqout logo" />
 
-Search genomics study metadata from [seqout.org](https://seqout.org), which indexes
-NCBI GEO, NCBI SRA, EBI ENA, DDBJ (DRA and GEA), ArrayExpress and GSA. Resolve an
-accession to its records in every archive, and read GEO supplementary files as counts
-matrices.
+Search and retrieve public sequencing studies on [seqout.org](https://seqout.org). Browse collections of single-cell, spatial, perturbation and long-read studies.
+Read count matrices directly into Seurat, SingleCellExperiment ot AnnData.
+
+`seqout` can repair outdated and Excel-mangled gene names, estimate each sample's sex from expression with [SexSeek](https://github.com/saketlab/sexseek), and map free-text labels such as cell types, tissues and diseases to ontology terms.
 
 ## Installation
 

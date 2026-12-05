@@ -462,6 +462,20 @@ merged_union <- BindCounts(Matrices(counts, sample = picked),
 )
 ```
 
+### Pool several studies
+
+`PoolCounts()` reads each accession as `SeqoutCounts()` does and binds the results on their shared features. `obs$dataset` names the study of each cell, and `obs$sample` keeps its sample. `seed` makes the `max_cells` sample reproducible:
+
+```{r pool, eval = FALSE}
+pooled <- PoolCounts(
+  c("GSE126848", "GSE135251"),
+  max_cells = 500, seed = 1, cache_dir = tempdir()
+)
+table(pooled$obs$dataset)
+```
+
+`PoolCounts()` does not harmonise the studies. If one study uses Ensembl IDs and another uses gene symbols, they share no features and the bind stops; see the [gene names](gene-names.html) vignette. Label columns keep the names that their authors gave, so use `OntologyMatch()` to put them on one vocabulary.
+
 `SeqoutCountsFiles()` downloads the files of a unit without a parse and returns their local paths:
 
 ```{r files, eval = FALSE}

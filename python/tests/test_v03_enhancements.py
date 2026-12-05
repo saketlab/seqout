@@ -130,10 +130,8 @@ def test_fetch_single_cell_all_rows_and_microbe_detections():
 
 def test_search_nl_supports_source_dry_run_and_warns_on_excluded():
     sq, calls = _mock_client(
+        # a dry run sends only `parsed`
         lambda _url, _params: {
-            "total": 0,
-            "took_ms": 1.2,
-            "results": [],
             "parsed": {
                 "q": "liver",
                 "filters": {"organism": "Homo sapiens"},

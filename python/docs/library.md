@@ -196,6 +196,22 @@ sq.search("LINE", case_sensitive=True)
 
 The words still follow the `OR`, `AND` and `NOT` of the query, and a `*` at the end of a word still matches a prefix. Spelling correction is off. `search/structured` filters (`assay_l1`, `geo_*`, ...) have no case-sensitive match, and a combination of them with `case_sensitive` is an error.
 
+### Search with a sentence
+
+`search_nl()` takes one English sentence. The server turns it into a query and filters, then searches. `.parsed` on the result shows how the server read the sentence:
+
+```python
+with connect() as sq:
+    hits = sq.search_nl("human PBMC 10x from 2023", limit=5)
+    hits.parsed["filters"]  # {'organism': ['Homo sapiens'], 'year_from': 2023}
+    hits.parsed["q"]        # 'pbmc 10x'
+
+    # parse only, no search
+    sq.search_nl("mouse liver ATAC after 2022", dry_run=True).parsed
+```
+
+Words that match no filter stay in the query text `q`. The client gives each server warning as a Python warning. The server does not apply a negation such as "excluding mouse", so the client warns and you filter the rows yourself. `search_nl()` returns one page of at most 200 rows; to read more, give the parsed filters to `search()`.
+
 ### Sort search results
 
 To sort the results, set `sortby` (`"citations"`, `"journal"`, or `"year"`) and `order` (`"desc"` or `"asc"`):

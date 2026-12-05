@@ -33,7 +33,11 @@ We start with a text query. `SeqoutSearch()` matches the title, abstract and exp
 SeqoutSearch("liver cancer scRNA", limit = 5)
 ```
 
-The `source` column shows the archive that holds each study.
+The `source` column shows the archive that holds each study. `LastUpdated()` gives the time that seqout last indexed each archive:
+
+```{r last-updated}
+LastUpdated()
+```
 
 The server corrects a misspelled word, and `SearchSuggest()` shows the
 correction. `SearchFacets()` counts the matches by organism, platform, country
@@ -219,6 +223,24 @@ nrow(SeqoutSearch("LINE", case_sensitive = TRUE, limit = 1000))
 - The search does not correct words.
 - Filters such as `assay_l1` and `geo_*` raise an error with `case_sensitive`.
 
+## Searching with a sentence
+
+`SeqoutSearchNL()` takes one English sentence. The server turns it into a query and filters, then searches. The `parsed` attribute shows how the server read the sentence:
+
+```{r search-nl}
+hits <- SeqoutSearchNL("human PBMC 10x from 2023", limit = 5)
+hits
+attr(hits, "parsed")$filters
+```
+
+`dry_run = TRUE` parses the sentence and does not search. Words that match no filter stay in the query text `q`, and `warnings` lists the parts that the server could not use:
+
+```{r search-nl-dry}
+attr(SeqoutSearchNL("mouse liver ATAC after 2022", dry_run = TRUE), "parsed")
+```
+
+`SeqoutSearchNL()` returns one page of at most 200 rows. To read more rows, give the parsed filters to `SeqoutSearch()`.
+
 ## Look up an ontology term
 
 We next look up a term in the graph. `Ontology()` returns the term, its synonyms and its child terms:
@@ -338,6 +360,21 @@ c(samples = nrow(d$samples), runs = nrow(d$runs))
 ```
 
 For each field, see [Metadata](metadata.html).
+
+### Related studies and accessions
+
+`ProjectSimilar()` finds the studies nearest to a study. A smaller `distance` is a nearer study:
+
+```{r similar}
+ProjectSimilar(top$accession[1], limit = 5)
+```
+
+A study often has an accession in more than one archive. `ConvertAccessions()` gives the parent project and the linked accessions of each input. `db` puts the accessions of one archive in the `targets` column:
+
+```{r convert}
+ConvertAccessions(c("GSE168652", "SRR13927092"))
+ConvertAccessions(c("GSE168652", "PRJNA713577"), db = "sra")
+```
 
 ## Finding studies by publication and author
 

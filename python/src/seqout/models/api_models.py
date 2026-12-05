@@ -327,9 +327,10 @@ class SearchCorrection(BaseModel):
 
 
 class SearchResponse(BaseModel):
-    results: list[SearchResult]
+    # /search/nl with dry_run sends only `parsed`
+    results: list[SearchResult] = []
     total: int | None = None  # null when the backend skips the count on broad queries
-    took_ms: float
+    took_ms: float | None = None
     next_cursor: NextCursor | None = None
     correction: SearchCorrection | None = None
     # /search/nl only: how the server read the sentence
