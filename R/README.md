@@ -7,15 +7,12 @@ matrices.
 
 ## Installation
 
-```r
-pak::pak("saketlab/seqout/R")
-```
+`seqout` is available as a [CRAN package](https://cran.r-project.org/web/packages/seqout/index.html). 
 
-or from [r-universe](https://saketlab.r-universe.dev/seqout):
-
-```r
-install.packages("seqout", repos = c("https://saketlab.r-universe.dev", "https://cloud.r-project.org"))
+```R
+install.packages("seqout")
 ```
+Getting started with the `seqout` R package is straightforward:
 
 ## Usage
 
