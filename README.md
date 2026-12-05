@@ -19,6 +19,18 @@
   <a href="https://seqout.org/mcp/"><img src="https://img.shields.io/badge/MCP-276DC3?logo=modelcontextprotocol&logoColor=white" alt="MCP" height="28" style="border:0;vertical-align:middle"></a>
 </p>
 
+<p align="center">
+  <a href="https://claude.ai/directory/seqout">
+    <img src="https://img.shields.io/badge/Available_on-Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Available on Claude">
+  </a>
+  <a href="https://pypi.org/project/seqout/">
+    <img src="https://img.shields.io/pypi/v/seqout?style=for-the-badge&logo=pypi&logoColor=white" alt="PyPI">
+  </a>
+  <a href="https://cran.r-project.org/package=seqout">
+    <img src="https://img.shields.io/cran/v/seqout?style=for-the-badge&logo=R&logoColor=white&color=276DC3" alt="CRAN">
+  </a>
+</p>
+
 Clients for [seqout.org](https://seqout.org), which aggregates study metadata from
 GEO, SRA, ENA, DDBJ, ArrayExpress, GEA and GSA. 
 
