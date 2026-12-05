@@ -73,13 +73,12 @@ Learn more here: [seqout.org/cli/python](https://seqout.org/cli/python/)
 
 ## R package
 
-Install with `pak`:
+`seqout` is available as a [CRAN package](https://cran.r-project.org/web/packages/seqout/index.html). 
 
 ```R
-pak::pak("saketlab/seqout/R")
+install.packages("seqout")
 ```
-
-or via [r-universe](https://saketlab.r-universe.dev/seqout) 
+Getting started with the `seqout` R package is straightforward:
 
 ```r
 library(seqout)
