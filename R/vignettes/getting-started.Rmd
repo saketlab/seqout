@@ -18,14 +18,7 @@ online <- live && seqout::SeqoutOnline()
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = online)
 ```
 
-For this tutorial, we will find a study, read its metadata and load its counts into a Seurat object. `seqout` is an R client for [seqout.org](https://seqout.org), which searches the study and sample metadata of these public archives:
-
-*   Gene Expression Omnibus (GEO)
-*   Sequence Read Archive (SRA)
-*   European Nucleotide Archive (ENA)
-*   ArrayExpress
-*   DNA Data Bank of Japan (DDBJ DRA and GEA)
-*   Genome Sequence Archive (GSA)
+For this tutorial, we will find a study, read its metadata and load its counts into a Seurat object.
 
 ## Set up seqout
 
