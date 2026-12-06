@@ -4,11 +4,13 @@ description: "The seqout Python library: metadata, search with filters, counts m
 
 # Python library
 
-`seqout` can load study metadata from a study, sample, experiment, or run accession, search for studies, and build sample cohorts across studies. It can also map free-text labels to ontology terms and read processed counts matrices into `AnnData`. For the full signature of each method, see the [Reference](reference/index.md).
+The `seqout` python library can load study metadata from a study, sample, experiment, or run accession, search for studies, and build sample cohorts across studies. It can also map free-text labels to ontology terms and read processed counts matrices into `AnnData`. 
+
+For the full signature of each method, see the [Reference](reference/index.md).
 
 ## Connect to a backend
 
-`connect()` returns a client. The `backend` argument selects the data source:
+The `connect()` method returns a client object. The `backend` argument is used for selecting the backend:
 
 ```python
 from seqout import connect
@@ -20,7 +22,7 @@ sq = connect()
 pq = connect(backend="parquet")
 ```
 
-The client is a context manager. Use a `with` block to close the client at the end of the block:
+The `connect()` method can also be optionally used as a context manager.
 
 ```python
 from seqout import connect
@@ -31,7 +33,7 @@ with connect() as sq:
 
 ## Retrieve study datasets
 
-`get()` takes a study, experiment, sample, run, or BioSample accession and returns a `Dataset`, with the linked records from the other archives already resolved.
+The `get()` method takes as input a study, experiment, sample, run, or BioSample accession and returns a `Dataset` object, with the linked records from the other archives resolved.
 
 ```python
 with connect() as sq:
@@ -50,9 +52,7 @@ with connect() as sq:
     dataset.sample_table  # samples, enriched and single_cell joined on the sample
 ```
 
-Fields load lazily. Each one sends its request on first access and caches the result. In `sample_table`, a column prefix names its source: `submitted.`, `enriched.`, or `pentimento.`.
-
-`kind` and the parent accessions are plain attributes:
+`kind` and the parent accessions are given as plain attributes:
 
 ```python
 dataset.kind      # Accession classification (e.g., series, study, sample, run)
@@ -71,36 +71,9 @@ run_detail = sq.get("SRR13927092").detail
 sample_detail = sq.get("GSM5155196").detail
 ```
 
-### Accession prefixes
-
-`get()` accepts these accession types:
-
-| Query accession | Accession type | Resolved study accession |
-|---|---|---|
-| `GSE168652`, `GSM5155196` | GEO Series, GEO Sample | Mapped GEO Series |
-| `SRP310139`, `SRX10306523`, `SRS8447424`, `SRR13927092` | SRA Study, Experiment, Sample, Run | Mapped SRA Study |
-| `ERP120447`, `SAMEA7015536` | ENA Study, BioSample | Mapped ENA Study |
-| `PRJNA1458007` | BioProject | The study or series that the BioProject names |
-| `DRP016022`, `DRX817961`, `DRR839815` | DDBJ Study, Experiment, Run | Mapped DDBJ Study |
-| `CRA002740`, `CRX117570`, `CRR143507`, `HRA000925` | GSA Study, Experiment, Run, GSA-Human Study | Mapped GSA Study |
-| `E-MTAB-16863`, `E-GEAD-657` | ArrayExpress/GEA Series | The series itself |
-
-Microarray datasets have no sequencing runs. Their `runs` field is an empty container.
-
-### Unmapped accessions
-
-`project` raises a `SeqoutError` when the index has no parent record for the accession:
-
-```python
-sq.get("SAMD01591578").project
-# SeqoutError: could not find the study that SAMD01591578 (a biosample) belongs to.
-```
-
-`get()` checks the accession format first and raises an error on a malformed accession without contacting the API.
-
 ## Search for studies
 
-`search()` takes a text query, metadata filters, or both:
+The `search()` method can take a text query, metadata filters, or both:
 
 ```python
 with connect() as sq:
@@ -151,18 +124,17 @@ Filters are keyword arguments:
 
 The `microbes` filter costs one request per result. It stops after 200 results and warns if more remain.
 
-> [!WARNING]
-> `library_source` does not combine with `assay_l1`, `assay_l2`, or any `geo_*` filter. The two groups use different indexes.
+> `library_source` does not combine with `assay_l1`, `assay_l2`, or any `geo_*` filter. 
 
 ### Structured searches
 
-A query is a structured search when it contains uppercase operators (`AND`, `OR`, `NOT`), parentheses `()`, or a `*` wildcard at the end of a word:
+A query becomes a structured search when it contains uppercase logical operators (`AND`, `OR`, `NOT`), parentheses `()`, or a `*` wildcard at the end of a word:
 
 ```python
 results = sq.search('("aging" OR "aged") (gut OR colon) immun*')
 ```
 
-A structured search matches the terms as written, with no synonyms and no spelling correction. `structured=True` gives the same behaviour to a query without operators:
+A structured search matches the terms verbatim, with no synonyms and no spelling correction. `structured=True` gives the same behaviour to a query without operators:
 
 ```python
 # Standard search with synonym expansion
@@ -174,9 +146,9 @@ sq.search("liver cancer", structured=True)
 
 ### Term expansion
 
-Seqout widens every query with synonyms from eight ontologies: `MONDO`, `MeSH`, `HGNC`, `CHEBI`, `UBERON`, `CL`, `EFO`, and `CVCL`. A search for `masld` also finds `nafld`.
+Seqout's search by default widens every query with synonyms from eight ontologies: `MONDO`, `MeSH`, `HGNC`, `CHEBI`, `UBERON`, `CL`, `EFO`, and `CVCL`. 
 
-Two arguments control this. `expand=False` turns expansion off. `exclude_ontology` leaves out the named sources:
+Two arguments can control this behaviour. The `expand=False` flag turns expansion off. To exclude individual ontologies, the `exclude_ontology` flag can be used.
 
 ```python
 # The words as typed; same request as structured=True
@@ -186,23 +158,19 @@ sq.search("spinal muscular atrophy", expand=False)
 sq.search("spinal muscular atrophy", exclude_ontology=["MeSH", "CVCL"])
 ```
 
-A term listed in two ontologies stays in the expansion while either one is enabled. Unknown ontology names raise an error up front.
-
-The `search/structured` filters (`assay_l1`, `geo_*`, and others) never expand. Combining them with an ontology name is an error.
-
 ### Case-sensitive search
 
-By default, `"LINE"` also matches "cell line". With `case_sensitive=True`, a study matches only if its title or summary contains each query word whole and in the same case:
+With `case_sensitive=True`, a study matches only if its title or summary contains each query word whole and in the same case:
 
 ```python
 sq.search("LINE", case_sensitive=True)
 ```
 
-Operators and a trailing `*` still work. Spelling correction does not. The `search/structured` filters (`assay_l1`, `geo_*`, and others) have no case-sensitive mode and raise an error with `case_sensitive`.
+Operators and a trailing `*` still work. Spelling correction is switched off for case sensitive searches.
 
-### Search with a sentence
+### Search in natural language
 
-`search_nl()` accepts a plain English sentence. Seqout reads it as a query plus filters, then searches. The result's `.parsed` attribute shows that reading:
+The `search_nl()` method accepts a plain English sentence.  The result's `.parsed` attribute shows how the query sentence was parsed.
 
 ```python
 with connect() as sq:
@@ -214,13 +182,11 @@ with connect() as sq:
     sq.search_nl("mouse liver ATAC after 2022", dry_run=True).parsed
 ```
 
-Check `.parsed` before trusting the results. Words that match no filter stay in `q`. Seqout warnings surface as Python warnings.
-
-Negations such as "excluding mouse" are not applied. The client warns instead, and the unwanted rows must be removed by hand. `search_nl()` also stops at one page of 200 rows. For more, pass the parsed filters to `search()`.
+> Negations such as "excluding mouse" cannot be used. The `search_nl()` method also stops at one page of 200 rows. For more results, pass the parsed filters to the `search()` method instead.
 
 ### Sort search results
 
-`sortby` sets the sort key: `"citations"`, `"journal"`, or `"year"`. `order` sets the direction: `"desc"` or `"asc"`.
+Search results can be sorted by `"citations"`, `"journal"`, or `"year"`,  in either `"desc"` or `"asc"` order.
 
 ```python
 results = sq.search("hepatocellular carcinoma", sortby="citations", order="desc")
@@ -228,19 +194,16 @@ results = sq.search("hepatocellular carcinoma", sortby="citations", order="desc"
 
 ### Count matches by facet
 
-`search_facets()` breaks down every match of a query by organism, country, library strategy, library source, instrument, platform, and journal. No result pages are read.
+The `search_facets()` method breaks down every match of a query by organism, country, library strategy, library source, instrument, platform, and journal. 
 
-Rows have four columns: `facet`, `value`, `count`, and `score` (the summed match rank). The result also carries `total` and `max_rank`. To narrow the counted set, pass any of `db`, `organism`, `country`, `library_strategy`, `library_source`, `instrument_model`, `platform`, `journal`, `multi_platform`, `case_sensitive`, `year_from`, and `year_to`.
-
-`search_suggest()` returns spelling corrections for a query that found nothing.
+The `search_suggest()` method returns spelling corrections for a query without any results.
 
 ```python
-with connect() as sq:
-    f = sq.search_facets("liver cancer", organism="Homo sapiens")
-    f.total
-    f.to_df().query("facet == 'library_strategy'")
+f = sq.search_facets("liver cancer", organism="Homo sapiens")
+f.total
+f.to_df().query("facet == 'library_strategy'")
 
-    sq.search_suggest("livre cancr")[0].corrected_query  # "liver cancer"
+sq.search_suggest("livre cancr")[0].corrected_query  # "liver cancer"
 ```
 
 ### List filter values
@@ -258,7 +221,7 @@ Filters match exact values. The `list_*` methods return the accepted values, eac
 | `list_centers(limit=500)` | Submitting centres. `limit` accepts 1 to 5000. |
 | `list_sample_values(column=None, limit=50)` | The 17 harmonised sample columns of `sample_search()` and their top values. |
 
-### Other lookups
+### Other search methods
 
 | Method | Returns |
 |---|---|
@@ -268,26 +231,24 @@ Filters match exact values. The `list_*` methods return the accepted values, eac
 | `tissue_microbes()` | Microbial detection rates by tissue, across the whole corpus. |
 | `last_updated()` | The last update time of each archive. |
 
-Each returns a container with `to_df()`. Like `search()`, they work only on the REST API backend.
 
 ## Explore ontology mappings
 
-Search expansion draws its synonyms from an ontology graph, where `"masld"` and `"nonalcoholic fatty liver disease"` are one concept. `ontology()` returns the synonyms and identifiers that the graph holds for a term:
+The `ontology()` method returns the synonyms and identifiers that Seqout's ontology graph holds for a term.
 
 ```python
-with connect() as sq:
-    term = sq.ontology("liver")
+term = sq.ontology("liver")
 
-    print(term.xrefs)          # Mapped ontology CURIEs (e.g., UBERON:0002107)
-    print(term.sources)        # Source ontologies (e.g., UBERON, MeSH)
-    print(term.synonyms)       # Synonym terms matched by the search
-    print(term.children)       # Child terms in the ontology hierarchy
+print(term.xrefs)          # Mapped ontology CURIEs (e.g., UBERON:0002107)
+print(term.sources)        # Source ontologies (e.g., UBERON, MeSH)
+print(term.synonyms)       # Synonym terms matched by the search
+print(term.children)       # Child terms in the ontology hierarchy
 
-    # The identifiers of a term and of the terms below it
-    sq.ontology_descendants("plasma cell", depth=1, ontology="CL")
+# The identifiers of a term and of the terms below it
+sq.ontology_descendants("plasma cell", depth=1, ontology="CL")
 ```
 
-`ontology()` returns `None` for a term the graph does not contain. `max_hops` (1 to 4, default 2) sets how many edges the synonym search follows, and `children=False` skips the child lookup for a faster answer:
+The `max_hops` option (1 to 4, default 2) sets how many edges the synonym search follows. The `children=False` flag skips any child term lookups.
 
 ```python
 sq.ontology("breast cancer", children=False)
@@ -354,7 +315,7 @@ Expect a few hundred labels to take several minutes. Each label costs at least t
 
 `search_ontology("plasmacytoid dendritc", ontology="CL")` runs only the name search.
 
-## Find publications and authors
+## Find studies by publications and authors
 
 `paper()` and `author()` find studies from a publication or a person. `classify()`, `summaries()`, and `citations()` work on known accessions:
 
