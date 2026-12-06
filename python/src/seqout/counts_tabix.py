@@ -8,6 +8,17 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from seqout.counts_io import _compression, _open
+
+
+def _gzip_tools(path: Path, *tools: str) -> bool:
+    """Whether the shell can stream ``path``: a gzip file, with the tools there."""
+    return (
+        os.name == "posix"
+        and _compression(path) == "gz"
+        and all(shutil.which(t) for t in ("gzip", *tools))
+    )
+
 
 def sorted_path(path: Path) -> Path:
     """Where the sorted, bgzipped copy of ``path`` goes."""
@@ -46,7 +57,7 @@ def index_fragments(path: Path) -> Path:
 
 def _sort_fragments(src: Path, dest: Path) -> None:
     """Write ``src`` sorted by chromosome, then start, uncompressed."""
-    if os.name == "posix" and shutil.which("sort") and shutil.which("gzip"):
+    if _gzip_tools(src, "sort"):
         # the pipe reports only the exit of sort, so a damaged file is caught here
         subprocess.run(["gzip", "-t", str(src)], check=True, capture_output=True)  # noqa: S603, S607
         # sort spills to disk beside the file, so the file need not fit in memory
@@ -60,10 +71,8 @@ def _sort_fragments(src: Path, dest: Path) -> None:
 
 
 def _sort_in_memory(src: Path, dest: Path) -> None:
-    """Sort ``src`` in memory; the fallback where no ``sort`` is on the PATH."""
-    import gzip  # noqa: PLC0415
-
-    with gzip.open(src, "rt") as fh:
+    """Sort ``src`` in memory: no ``sort`` on the PATH, or a file gzip cannot read."""
+    with _open(src) as fh:
         rows = [line for line in fh if not line.startswith("#")]
     rows.sort(key=lambda line: (line.split("\t", 2)[0], int(line.split("\t", 2)[1])))
     with dest.open("w") as out:
@@ -72,7 +81,7 @@ def _sort_in_memory(src: Path, dest: Path) -> None:
 
 def fragment_barcodes(path: Path) -> list[str]:
     """List the distinct barcodes of a fragments file, in file order."""
-    if os.name == "posix" and shutil.which("awk") and shutil.which("gzip"):
+    if _gzip_tools(path, "awk"):
         cmd = (
             f"gzip -dc {shlex.quote(str(path))} | "
             "awk -F'\\t' '!/^#/ && !seen[$4]++ { print $4 }'"
@@ -81,9 +90,7 @@ def fragment_barcodes(path: Path) -> list[str]:
             cmd, shell=True, check=True, capture_output=True, text=True
         )
         return res.stdout.splitlines()
-    import gzip  # noqa: PLC0415
-
-    with gzip.open(path, "rt") as fh:
+    with _open(path) as fh:
         return list(
             dict.fromkeys(
                 line.split("\t", 4)[3] for line in fh if not line.startswith("#")

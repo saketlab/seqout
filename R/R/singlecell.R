@@ -35,7 +35,7 @@
 #' [singlecell_projects()] lists. `cells` excludes studies whose only matrix
 #' is unfiltered (raw 10x barcodes, not real cells).
 #'
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @return A one-row tibble of totals.
 #'
 #' @seealso [singlecell_facets()] for the filter values, [singlecell_projects()]
@@ -58,7 +58,7 @@ singlecell_summary <- function(con = .con()) {
 #' Study counts per chemistry, organism, tissue, modality, assay category,
 #' year, and has_matrix/has_fastq/is_long_read status.
 #'
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @return A tibble with `facet`, `value` and `studies` columns.
 #'
 #' @seealso [singlecell_projects()].
@@ -81,13 +81,13 @@ singlecell_facets <- function(con = .con()) {
 #' One row per study with matrix or read-derived single-cell evidence, or a
 #' declared single-cell classification: modality, chemistries (read-derived
 #' barcode chemistry), `cell_or_nucleus` (read-derived from intron fraction /
-#' mito %, independent of chemistry, `NA` when never scanned or ambiguous),
+#' mito %, independent of chemistry, `NULL` when never scanned or ambiguous),
 #' tissues, organisms, sample count, matrix availability, FASTQ/.sra
 #' availability, and whether the study also has long-read sequencing.
 #'
 #' `perturbation_method` is a named method (Perturb-seq, CROP-seq,
 #' ECCITE-seq, Mosaic-seq, sci-Plex, CRISPR-detect) mentioned in the study's
-#' title or description, not a confirmed design. `NA` means none was
+#' title or description, not a confirmed design. `NULL` means none was
 #' detected. `intervention_kind` (genetic/chemical) and `is_pooled` follow
 #' from which method matched. Filter values come from [singlecell_facets()].
 #'
@@ -102,12 +102,14 @@ singlecell_facets <- function(con = .con()) {
 #' @param order `"desc"`, the default, or `"asc"`.
 #' @param limit Maximum studies. `NULL` reads all, in pages of up to 200.
 #' @param offset Number of studies to skip.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A study tibble, with a `total` attribute for the filtered count
 #'   before `limit` cut it.
 #'
 #' @seealso [singlecell_summary()], [singlecell_facets()].
+#'   [single_cell_studies()] lists studies by the kind of evidence Pentimento
+#'   found for them.
 #'
 #' @export
 #' @examplesIf SeqoutOnline()

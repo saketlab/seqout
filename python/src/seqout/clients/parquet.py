@@ -192,9 +192,11 @@ class SeqoutParquetClient(ShortNames):
         """
         out = Path(output_dir)
         out.mkdir(parents=True, exist_ok=True)
-        url_to_dest = {
-            f"{self._base_url}/{f}.parquet": out / f"{f}.parquet" for f in files
-        }
+        # a local source has nothing to download
+        source = str(self._source).rstrip("/")
+        if not source.startswith(("http://", "https://")):
+            source = self._base_url
+        url_to_dest = {f"{source}/{f}.parquet": out / f"{f}.parquet" for f in files}
         self._download_many(url_to_dest, num_workers, chunk_size, with_pbar=with_pbar)
 
     def _datasource_from_study_accession(self, study_accession: str) -> _Datasource:
@@ -435,12 +437,15 @@ class SeqoutParquetClient(ShortNames):
                 geo_samples.append(GeoSample.model_validate(d))
 
             return BaseContainer(geo_samples)
+        # DDBJ GEA shares the E- prefix and keeps its samples in its own table
+        gea = study_accession.upper().startswith("E-GEAD-")
+        table = "gea_samples" if gea else "arrayexpress_samples"
         rows = self._query_rows(
-            "SELECT source_name, sample_title AS title, "
+            "SELECT source_name, sample_title AS title, "  # noqa: S608
             "sample_description AS description, organism, organism_part, "
             "cell_type, genotype, library_strategy, library_source, "
             "library_selection, attributes_json "
-            "FROM arrayexpress_samples WHERE experiment_accession = ?",
+            f"FROM {table} WHERE experiment_accession = ?",
             [study_accession],
         )
         ae_samples: list[AeSample] = []
@@ -1095,7 +1100,7 @@ _REST_ONLY_BY_REASON: dict[str, tuple[str, ...]] = {
         "ontology_descendants",
         "map_to_ontology",
     ),
-    "Precomputed embedding neighbors are not in the dump.": ("fetch_similar",),
+    "Precomputed embedding neighbours are not in the dump.": ("fetch_similar",),
     "Batch cross-archive conversion runs on the server.": (
         "convert_accessions",
         "classify_accession",

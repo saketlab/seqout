@@ -14,8 +14,8 @@ SeqoutExample(file = NULL)
 \code{"sex/GSE135251-liver-excerpt.tsv.gz"}. The default lists the examples.}
 }
 \value{
-The full path of \code{file}, or the paths of all the examples below the
-example directory.
+The full path of \code{file}. With no \code{file}, the paths of all the
+examples, relative to the example directory.
 }
 \description{
 The examples are small excerpts of deposited counts tables and of gene

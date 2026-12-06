@@ -28,13 +28,18 @@ seqout_sex <- function(x, sample = NULL, species = NULL,
   .need("SexSeek", "Sex inference")
   dots <- list(...)
   accession_hint <- NULL
+  # an accession and its counts table read the same way
   if (is.character(x) && length(x) == 1L) {
-    accession_hint <- x
-    counts <- seqout_counts(x, con = con)
-    if (is.null(sample) && grepl("^(GSE|E-[A-Z]{4}-)", toupper(trimws(x)))) {
+    x <- seqout_counts(x, con = con)
+  }
+  if (inherits(x, "seqout_counts")) {
+    counts <- x
+    accession_hint <- .handle(counts)$accession
+    con <- .handle(counts)$con
+    if (is.null(sample) && grepl("^(GSE|E-[A-Z]{4}-)", toupper(trimws(accession_hint)))) {
       ms <- matrices(counts)
       ms <- ms[vapply(ms, function(m) inherits(m, "seqout_matrix"), logical(1))]
-      if (!length(ms)) cli::cli_abort("No readable count matrices were found for {.val {x}}.")
+      if (!length(ms)) cli::cli_abort("No readable count matrices were found for {.val {accession_hint}}.")
       if (length(ms) == 1L) {
         x <- ms[[1]]$X
         if (identical(ms[[1]]$kind, "bulk") && ncol(x) > 1L && !"group" %in% names(dots)) {
@@ -55,10 +60,6 @@ seqout_sex <- function(x, sample = NULL, species = NULL,
     } else {
       x <- seqout_matrix(counts, sample = sample)
     }
-  } else if (inherits(x, "seqout_counts")) {
-    accession_hint <- .handle(x)$accession
-    con <- .handle(x)$con
-    x <- seqout_matrix(x, sample = sample)
   }
   if (inherits(x, "seqout_matrix")) x <- x$X
   is_num_mat <- (is.matrix(x) && is.numeric(x)) ||
@@ -108,6 +109,10 @@ seqout_sex <- function(x, sample = NULL, species = NULL,
 }
 
 #' Plot dual sex-chromosome evidence
+#'
+#' Draws one point per unit: the percentage of expression from Y (or W)
+#' markers on the x axis against the percentage from X-inactivation markers on
+#' the y axis, coloured by the inferred sex. Needs the ggplot2 package.
 #'
 #' @param x A result from [seqout_sex()].
 #' @return A ggplot object.

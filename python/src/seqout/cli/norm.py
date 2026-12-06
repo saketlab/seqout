@@ -1,4 +1,4 @@
-"""seqout --norm prompt building for sample label normalization."""
+"""seqout --norm prompt building for sample label normalisation."""
 
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ from seqout.models.api_models import ExperimentSample, SampleMetadataResult
 
 logger = logging.getLogger(__name__)
 
-# system prompt verbatim from for-ref.md
 SYS_PROMPT = (
     "You are a biomedical data extractor. You extract data from given text to the "
     "following 16 fields ((always all present, null when not determinable)):"

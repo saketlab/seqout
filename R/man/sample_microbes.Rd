@@ -50,13 +50,14 @@ excluded by default.}
 
 \item{limit}{The maximum number of detection rows to read, at most 1000.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 An organism tibble, or a run-by-organism tibble when
-\code{detail = TRUE}. \code{measurable}, \code{n_runs}, \code{totals}, \code{by_kingdom},
-\code{control_kingdoms} and the unpicked view are carried as attributes.
+\code{detail = TRUE}. \code{measurable}, \code{n_runs}, \code{totals}, \code{by_kingdom} and
+\code{control_kingdoms} are carried as attributes. The view that was not
+returned is an attribute too: \code{detections} (per-run rows) by default,
+\code{by_organism} when \code{detail = TRUE}.
 }
 \description{
 Returns one row per organism, ordered by k-mer mass.

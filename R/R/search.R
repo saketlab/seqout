@@ -3,7 +3,15 @@
 #' Searches GEO, SRA, ArrayExpress, ENA, GSA, DRA and GEA together.
 #'
 #' @param query Character. The text to search for. Optional with a filter.
-#' @param ... The filters, by name, from the set above.
+#' @param ... Filters, by name: `db`, `source`, `organism`, `library_strategy`,
+#'   `library_source`, `platform`, `instrument_model`, `multi_platform`,
+#'   `country`, `journal`, `date_from`, `date_to`, `long_read`,
+#'   `case_sensitive`, `assay_l1`, `assay_l2`, `published_after`,
+#'   `published_before`, `pub_date_after`, `pub_date_before`, `sample_tissue`,
+#'   `sample_disease`, `sample_cell_type`, `geo_country`, `geo_country_code`,
+#'   `geo_country_code_iso2`, `geo_state`, `geo_district`, `geo_city`,
+#'   `geo_postcode`, `geo_lat`, `geo_lng` and `geo_radius_km`. The Search
+#'   article describes them.
 #' @param sortby `"citations"`, `"journal"` or `"year"`. The default order is
 #'   relevance.
 #' @param order `"desc"`, the default, or `"asc"`.
@@ -18,7 +26,7 @@
 #'   bacterium. `"none"` keeps studies that were screened with no detection.
 #'   Unscreened studies match neither. The filter makes one request per result
 #'   and reads the first 200 results at most.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A tibble of results, with a `took_ms` attribute.
 #'
@@ -376,13 +384,14 @@ seqout_search_nl <- function(query, limit = 50, source = NULL, dry_run = FALSE,
 
 #' Full-text filters applied locally for structured search
 #'
-#' `date_from` and `date_to` use returned `updated_at`.
+#' `date_from` and `date_to` bound the returned release date: `published_at`,
+#' or `updated_at` when `published_at` is missing.
 #' @noRd
 .local_filters <- c("date_from", "date_to")
 
 #' Filters only `/search/structured` accepts
 #'
-#' Date and center filters stay local because endpoint semantics differ.
+#' Date and centre filters stay local because endpoint semantics differ.
 #' @noRd
 .structured_only <- c(
   "assay_l1", "assay_l2",
@@ -419,7 +428,7 @@ seqout_search_nl <- function(query, limit = 50, source = NULL, dry_run = FALSE,
   "MONDO", "MeSH", "HGNC", "CHEBI", "UBERON", "CL", "EFO", "CVCL"
 )
 
-#' Normalize ontology names and reject unknown values
+#' Normalise ontology names and reject unknown values
 #' @noRd
 .check_ontologies <- function(x) {
   if (is.null(x) || length(x) == 0) {
@@ -540,7 +549,7 @@ seqout_search_nl <- function(query, limit = 50, source = NULL, dry_run = FALSE,
 #' @param structured Read `query` as a boolean expression, as [seqout_search()].
 #' @param exclude_ontology Ontologies to keep out of the query expansion. See
 #'   [seqout_search()].
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A tibble of `facet`, `value`, `count` and `score`, with `total` and
 #'   `max_rank` attributes.
@@ -613,8 +622,11 @@ search_facets <- function(query, ..., structured = FALSE,
 
 #' Suggest spelling corrections for a query
 #'
+#' Asks the server for a corrected spelling of `query`. The result has a
+#' `corrected_query` column and a `corrections` list column.
+#'
 #' @param query Character. The query as it was typed.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A tibble of suggestions, empty when the query needs no correction.
 #'
@@ -668,7 +680,7 @@ search_suggest <- function(query, con = .con()) {
 #' @param db Optional archive filter (`"geo"`, `"sra"`, `"ena"`, `"dra"`,
 #'   `"arrayexpress"`, `"gsa"`, `"gea"`).
 #' @param structured Logical. Parse `query` as an exact boolean expression.
-#' @param country Optional normalized country name filter (e.g. `"India"`).
+#' @param country Optional normalised country name filter (e.g. `"India"`).
 #' @param senior_only Logical. When `TRUE` (default), count only senior (last)
 #'   authors. `FALSE` counts all authors.
 #' @param limit Maximum investigators to return, 1 to 200.

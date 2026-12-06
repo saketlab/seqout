@@ -16,7 +16,7 @@ Ontology(term, max_hops = 2, children = TRUE, con = .con())
 
 \item{children}{Set \code{FALSE} to skip the children, which is much cheaper.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A tibble with one row for the term, one for each synonym and one for

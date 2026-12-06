@@ -4,8 +4,8 @@
 
 The two clients are independent and versioned together. Both answer from the REST
 API at https://seqout.org/api or from DuckDB over remote Parquet files at
-https://seqout.org/data, and both default to REST. You choose the backend, and
-the clients never switch it for you: `connect(backend="parquet")` in Python,
+https://seqout.org/data, and both default to REST. The clients never
+switch backend: `connect(backend="parquet")` in Python,
 `seqout_connect("parquet")` in R. Parquet answers SQL and works offline, and it is
 the only backend for the functions that scan the whole index. REST is current and
 needs no extra packages.
@@ -15,7 +15,7 @@ falls back to a shared REST connection. Every R function is pipe-ready: its subj
 is its first argument, with `con` last (`"GSE151530" |> SeqoutGet()`).
 
 The calls whose subject
-*is* the connection take `con` first instead, so a connection pipes into them
+is the connection take `con` first, so a connection pipes into them
 (`SeqoutConnect("parquet") |> RegisterTables()`): `ListJournals`, `ListCenters`,
 `ListOrganisms`, `ListAssays`, `ListPlatforms`, `ListLibraryStrategies`,
 `ListInstrumentModels`, `SingleCellStudies`, `Tables`, `ClearCache`, `SeqoutClose`,
@@ -25,21 +25,21 @@ chain: `"GSE297547" |> Seqout2Seurat(sample = "GSM8994520")`.
 Install:
 
 ```bash
-# Python library from GitHub (needs Python 3.13+)
-uv add "seqout @ git+https://github.com/saketlab/seqout.git#subdirectory=python"
-uv add "seqout[counts] @ git+https://github.com/saketlab/seqout.git#subdirectory=python"   # with counts-matrix readers
+# Python library from PyPI (needs Python 3.13+)
+uv add seqout
+uv add "seqout[counts]"          # with counts-matrix readers
 
 # using pip
-pip install "git+https://github.com/saketlab/seqout.git#subdirectory=python"
-pip install "seqout[counts] @ git+https://github.com/saketlab/seqout.git#subdirectory=python"
+pip install seqout
+pip install "seqout[counts]"
 
 # CLI tool
-uv tool install "seqout @ git+https://github.com/saketlab/seqout.git#subdirectory=python"
+uv tool install seqout
 ```
 
 ```r
-pak::pak("saketlab/seqout/R")                                              # R package
-install.packages("seqout", repos = "https://saketlab.r-universe.dev")      # or r-universe
+install.packages("seqout")          # R package, from CRAN
+pak::pak("saketlab/seqout/R")       # development version
 ```
 
 Python:
@@ -96,7 +96,7 @@ and `install-aria2c`. `metadata --enriched --pentimento` joins those two tables
 onto the submitted fields, one row per sample.
 `metadata`, `enrichment`, `pentimento` and `fastqs`
 print one table of a study; `--save-to FILE` writes it (`.csv`, `.tsv`,
-`.json`). `counts ACC -o FILE.h5ad` writes AnnData and `-o FILE.rds` a Seurat
+`.json`, `.xlsx`, `.parquet` or `.rds`). `counts ACC -o FILE.h5ad` writes AnnData and `-o FILE.rds` a Seurat
 object (through R). `collection VIEW [KEY] -f NAME=VALUE`
 lists the studies of a collection (`single-cell`, `spatial`, `perturbation`,
 `longread`, `disease`, `tissue`, `country`). `--facets` prints the valid filter
@@ -111,7 +111,7 @@ and most verbs accept `--parquet [SRC]` to answer with no API request.
 `--norm` produces them locally with a language model.
 
 In R, alongside search and project metadata, there are `download_*` helpers,
-`SeqoutGet(...)$enriched`, `Citations(format = "bibtex")` (`citations()`), and `query()` for
+`SeqoutGet(...)$enriched`, `Citations(accession)` (`citations()`, BibTeX), and `query()` for
 raw SQL. `seqout_search()` is the single search entry point. It takes the same
 filters as the Python client, given by name, and the filters select the full-text or
 the structured search. It returns every match, not the first page, unless `limit`
@@ -132,11 +132,16 @@ matches, each with a count: `list_organisms()`,
 `list_sample_values()` / `ListSampleValues()` (harmonised sample columns and
 top values for `sample_search()`). `last_updated()` / `LastUpdated()` reports index
 freshness per archive, and `similar()` / `ProjectSimilar()` (also `d.similar` /
-`d$similar`) returns nearest-neighbor studies in embedding space. `convert()` /
+`d$similar`) returns nearest-neighbour studies in embedding space. `convert()` /
 `ConvertAccessions()` batch-resolves and cross-references up to hundreds of
 accessions across archives in 200-item chunks. `tissue_microbes()` /
 `TissueMicrobes()` returns corpus-wide Pentimento microbial detection rates per
 `(cohort, tissue, organism)`. All of these read the REST API.
+
+Pentimento is Seqout's read-based annotation. It infers sample characteristics
+(species, sex, bulk or single-cell, the single-cell chemistry, cells or nuclei)
+and microbial or viral content directly from the sequencing reads, and reports
+them separately from the submitted metadata.
 
 The Python client has the same names as short methods over `fetch_*`
 (`sq.search_facets()` / `fetch_search_facets()`, `sq.search_suggest()`,
@@ -145,7 +150,7 @@ The Python client has the same names as short methods over `fetch_*`
 `sq.list_instrument_models()`, `sq.list_journals(limit=500)`,
 `sq.list_centers(limit=500)`). Each returns a container with `to_df()`.
 `search_facets()` carries `total` and `max_rank`, and takes the filters `db`,
-`organism`, `country`, `library_strategy`, `library_source`,
+`case_sensitive`, `organism`, `country`, `library_strategy`, `library_source`,
 `instrument_model`, `platform`, `journal`, `multi_platform`, `year_from` and
 `year_to`. It refuses any other name before the request. On the Parquet
 client they raise and point at the REST client, and `pq.tables()` lists the
@@ -191,8 +196,17 @@ samples) or `"either"`. The two assay routes filter locally.
 row per detection. `seqout.file_role()`, `group_key()` and `is_filtered()` /
 `FileRole()` expose the file-name rules the counts reader groups by.
 
-In R a connection is not necessary: every function has `con` as its last
-argument, and the default is a shared REST connection. `query()` needs a Parquet
+R only: `SeqoutGeneNames(x)` converts Ensembl ids to symbols,
+`SeqoutCorrectNames(x)` repairs gene names that a spreadsheet turned into dates
+and `SeqoutGeneReport(x)` shows what was changed (all three need `genevintage`).
+`SeqoutSex(x)` estimates sample sex from expression and `SeqoutSexPlot()` plots
+the evidence (needs `SexSeek`). `SupplementaryFiles(accession)` lists a study's
+scanned supplementary files, `SeqoutCountsFiles(counts, sample)` downloads a
+unit's files without parsing them, `QuickAnnotation(x, clusters, markers)`
+labels clusters from marker genes, `SeqoutExample()` lists the bundled example
+files and `SeqoutOnline()` says whether the REST API is reachable.
+
+`query()` needs a Parquet
 connection and says so if given a REST one. Its views are DuckDB tables, so
 `dplyr` and `dbplyr` work on it, and `cache_table()` materialises one
 locally.
@@ -255,8 +269,8 @@ LongreadProjects(long_read_only = TRUE, limit = 100)
 LongreadProjects(is_single_cell = TRUE, limit = 100)
 ```
 
-Country, single-cell, disease and tissue are four more corpus-wide
-collections, each shaped like long-read: totals, facet values, and one row
+Country, single-cell, spatial, perturbation, disease and tissue are six more
+corpus-wide collections, each shaped like long-read: totals, facet values, and one row
 per matching study. All read the REST API only (Parquet has no table for
 any of them). Country (`fetch_country_summary()` / `CountrySummary()`,
 `fetch_country_facets()` / `CountryFacets()`, `fetch_country_projects()` /
@@ -264,9 +278,15 @@ any of them). Country (`fetch_country_summary()` / `CountrySummary()`,
 (`"IND"`), or country name (`"India"`). Single-cell
 (`fetch_singlecell_summary()` / `SingleCellSummary()`,
 `fetch_singlecell_facets()` / `SingleCellFacets()`,
-`fetch_singlecell_projects()` / `SingleCellProjects()`) is corpus-wide and
+`fetch_singlecell_projects()` / `SingleCellProjects()`) is
 separate from the per-study Pentimento single-cell endpoints. It has one row
-per study with matrix or read-derived single-cell evidence.
+per study with matrix or read-derived single-cell evidence. Spatial
+(`fetch_spatial_summary()` / `SpatialSummary()`, `fetch_spatial_facets()` /
+`SpatialFacets()`, `fetch_spatial_projects()` / `SpatialProjects()`) and
+perturbation (`fetch_perturbation_summary()` / `PerturbationSummary()`,
+`fetch_perturbation_facets()` / `PerturbationFacets()`,
+`fetch_perturbation_projects()` / `PerturbationProjects()`) follow the same
+three calls.
 
 Disease (`fetch_disease_summary()` / `DiseaseSummary()`,
 `fetch_disease_facets()` / `DiseaseFacets()`, `fetch_disease_projects()` /
@@ -339,8 +359,8 @@ connections per file) and with their built-in downloader otherwise.
 
 `InstallAria2c()` in R and `seqout install-aria2c` / `seqout.install_aria2c()`
 in Python install aria2c (Linux, macOS, Windows) for either client to use.
-Under `auto`, Python installs it on the first download when none is found. R
-does so only with `SEQOUT_INSTALL_ARIA2C=true`. Every download resumes and retries across connection drops: the built-in
+Under `auto`, both clients install it on the first download when none is found.
+`SEQOUT_INSTALL_ARIA2C=false` turns that off. Every download resumes and retries across connection drops: the built-in
 downloader from `<name>.part`, the tools from their own state file. Both
 clients show overall download progress by default (`with_pbar=True` /
 `progress=True`, suppressible with `with_pbar=False`, `progress=False`, or

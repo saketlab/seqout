@@ -259,7 +259,7 @@
   "hkg" = "HK"
 )
 
-#' Normalize an alpha-2 code, alpha-3 code, or country name to alpha-2
+#' Normalise an alpha-2 code, alpha-3 code, or country name to alpha-2
 #' @noRd
 .normalize_country_alpha2 <- function(code) {
   raw <- trimws(as.character(code)[1])
@@ -285,7 +285,7 @@
 #' and alpha-2 codes (e.g. `"IN"`), case-insensitively. `country_name_to_code()`
 #' matches case-insensitively with common short aliases (e.g. `"United States"`,
 #' `"UK"`, `"Russia"`) and returns alpha-3 codes by default, or alpha-2 when
-#' `alpha2 = TRUE`. Unrecognized entries return `NA`.
+#' `alpha2 = TRUE`. Unrecognised entries return `NA`.
 #'
 #' @param code,name Character vectors of country codes (`"IN"`, `"IND"`) or
 #'   country names (e.g. `"India"`).

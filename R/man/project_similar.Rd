@@ -22,9 +22,9 @@ A tibble with \code{accession}, \code{distance}, \code{title}, \code{organisms}
 seed study.
 }
 \description{
-Returns precomputed nearest neighbors for a GEO series (\verb{GSE*}) or
+Returns precomputed nearest neighbours for a GEO series (\verb{GSE*}) or
 SRA-family study (\verb{SRP*}, \verb{ERP*}, \verb{DRP*}), ordered by embedding distance.
-Returns an empty tibble when the study has no precomputed neighbors.
+Returns an empty tibble when the study has no precomputed neighbours.
 }
 \details{
 Reads REST.

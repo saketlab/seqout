@@ -41,7 +41,7 @@ FULLTEXT_ONLY = frozenset(
 )
 
 # applied locally when structured filters choose the structured endpoint
-# updated_at matches the full-text endpoint's date field
+# published_at matches the full-text endpoint's date field
 LOCAL_FILTERS = frozenset({"date_from", "date_to"})
 
 # structured-only filters (source is translated from db)

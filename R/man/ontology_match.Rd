@@ -17,7 +17,7 @@ takes a term from any source, which lets a gene symbol claim a label.}
 
 \item{min_score}{Least word overlap, 0 to 1, for a name-search match.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A tibble with one row per distinct label: \code{label}, \code{query} (the
@@ -50,5 +50,6 @@ OntologyMatch(c("CD14 Mono", "CD4 TCM", "B cells", "Doublet"), ontology = "CL")
 \dontshow{\}) # examplesIf}
 }
 \seealso{
-\code{\link[=map_to_ontology]{map_to_ontology()}} for labels that are already ontology names.
+\code{\link[=map_to_ontology]{map_to_ontology()}} to add the identifiers to a data frame, by
+exact lookup or, with \code{fuzzy = TRUE}, by this function.
 }

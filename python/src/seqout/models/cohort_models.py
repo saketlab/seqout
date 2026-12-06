@@ -1,7 +1,7 @@
 """
 Models for harmonised cohorts and read-derived screens.
 
-Cohort rows hold normalized sample labels and ontology IDs. Pentimento rows hold
+Cohort rows hold normalised sample labels and ontology IDs. Pentimento rows hold
 calls from sequencing reads, including species, sex, assay, and microbes.
 """
 

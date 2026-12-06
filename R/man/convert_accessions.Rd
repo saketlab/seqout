@@ -20,7 +20,8 @@ ArrayExpress, GSA, GEA, BioProject, BioSample, or run IDs).}
 \item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
-A tibble, one row per input accession.
+A tibble, one row per input accession. \code{input} holds the accession
+as it was given.
 }
 \description{
 Posts accessions to \verb{/convert} in batches of 200. Each row reports whether

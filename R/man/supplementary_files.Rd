@@ -10,9 +10,10 @@ supplementary_files(accession, con = .con())
 SupplementaryFiles(accession, con = .con())
 }
 \arguments{
-\item{accession}{A GEO (GSE), ArrayExpress (E-\emph{) or DDBJ GEA (E-GEAD-}) accession.}
+\item{accession}{A GEO (\code{GSE}), ArrayExpress (\verb{E-*}) or DDBJ GEA
+(\verb{E-GEAD-*}) accession.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A tibble with one row per supplementary file: \code{accession}, \code{source},

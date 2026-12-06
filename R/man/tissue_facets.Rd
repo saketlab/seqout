@@ -12,8 +12,7 @@ TissueFacets(term, con = .con())
 \arguments{
 \item{term}{Character. A tissue name or UBERON term, e.g. \code{"liver"}.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A tibble with \code{facet}, \code{value} and \code{studies} columns.

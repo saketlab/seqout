@@ -443,6 +443,9 @@ class SeqoutCounts:
                 f".matrices(). See .manifest()."
             )
             raise ValueError(msg)
+        if not units:
+            msg = f"no readable units in {self.accession}; see .manifest()"
+            raise KeyError(msg)
         return units[0]
 
     def raw(
@@ -700,7 +703,7 @@ class SeqoutCounts:
         """Read the selected units. feature_type overrides the object's for one call."""
         units = self._select(sample)
         show = self.progress if progress is None else progress
-        # download_files parallelizes only within a single call.
+        # download_files parallelises only within a single call.
         if len(units) > 1:
             spatial_urls = [f.url for u in units for f in u.spatial_files]
             self._fetch(sorted({*self._urls(units), *spatial_urls}), progress=show)
@@ -1497,26 +1500,30 @@ class SeqoutCounts:
         dest = self._cache / f"{tar_path.name}.extracted"
         if not dest.exists():
             tmp = Path(tempfile.mkdtemp(dir=self._cache))
-            # by name: is_zipfile() is true for a tar that ends in a zip
-            if tar_path.suffix.lower() == ".zip":
-                _unzip_members(tar_path, tmp)
-            else:
-                # r|* streams. r:* inflates a .tar.gz twice, once to enumerate
-                with tarfile.open(tar_path, mode="r|*") as tf:
-                    for m in tf:
-                        if m.isfile() and (
-                            _wanted_member(m.name) or m.name.lower().endswith(".zip")
-                        ):
-                            tf.extract(m, tmp, filter="data")
-            for z in sorted(tmp.rglob("*.zip")):
-                _unzip_members(z, z.with_suffix(""))
-                z.unlink()
-            if not any(p.is_file() for p in tmp.rglob("*")):
-                # an empty directory would pass for the cache of the archive
-                shutil.rmtree(tmp)
-                msg = f"{tar_path.name}: no readable matrix inside"
-                raise ValueError(msg)
-            tmp.rename(dest)
+            try:
+                # by name: is_zipfile() is true for a tar that ends in a zip
+                if tar_path.suffix.lower() == ".zip":
+                    _unzip_members(tar_path, tmp)
+                else:
+                    # r|* streams. r:* inflates a .tar.gz twice, once to enumerate
+                    with tarfile.open(tar_path, mode="r|*") as tf:
+                        for m in tf:
+                            if m.isfile() and (
+                                _wanted_member(m.name)
+                                or m.name.lower().endswith(".zip")
+                            ):
+                                tf.extract(m, tmp, filter="data")
+                for z in sorted(tmp.rglob("*.zip")):
+                    _unzip_members(z, z.with_suffix(""))
+                    z.unlink()
+                if not any(p.is_file() for p in tmp.rglob("*")):
+                    # an empty directory would pass for the cache of the archive
+                    msg = f"{tar_path.name}: no readable matrix inside"
+                    raise ValueError(msg)
+                tmp.rename(dest)
+            finally:
+                # clears a failed extraction; a no-op after the rename
+                shutil.rmtree(tmp, ignore_errors=True)
 
         files = []
         for p in sorted(dest.rglob("*")):

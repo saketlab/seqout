@@ -51,7 +51,7 @@ that \code{"CD14 Mono"} finds its term, and add \verb{<column>_ontology_name} an
 the nearest name is not always the correct cell. Cannot be combined with
 \code{use_synonyms}.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 \code{x} with one new character column for each column that you named,

@@ -47,8 +47,8 @@ or \code{seqout_counts}. Pass \code{"first"} to pick the first preferred unit.
 \item{max_cells}{Cap on cells kept per unit, sampled at random. \code{NULL} keeps
 all cells.}
 
-\item{multimodal}{Build one object per modality found, as extra assays.
-\code{FALSE} reads the preferred unit of each sample.}
+\item{multimodal}{Add each further modality found as an extra assay of the
+same object. \code{FALSE} reads the preferred unit of each sample.}
 
 \item{sample_metadata}{Join the study's sample record onto every cell, by the
 accession the cell came from. A column already in the cell metadata wins.}
@@ -74,7 +74,7 @@ package is installed. An identifier with no name is kept.}
 caller's RNG state. \code{NULL} uses the current RNG state.}
 
 \item{con}{A \code{seqout_connection}, used when \code{x} is an accession. Defaults
-to the shared connection.}
+to the shared connection. An \verb{E-*} accession needs a REST connection.}
 }
 \value{
 A \code{Seurat} object.
@@ -84,8 +84,9 @@ A \code{Seurat} object.
 spatial units with SpaceRanger coordinate, scale-factor, and tissue-image
 files, the default assay is named \code{"Spatial"} and a spatial image (\code{VisiumV2}
 or \code{FOV}) is attached under \code{Images(obj)} ready for \code{SpatialFeaturePlot()}.
-A GSE or GSM accession is resolved through \code{\link[=seqout_counts]{seqout_counts()}}.
-Requires SeuratObject.
+An accession is resolved through \code{\link[=seqout_counts]{seqout_counts()}}.
+Requires SeuratObject. A \code{VisiumV2} image is attached only when the Seurat
+package is installed too.
 }
 \examples{
 \dontrun{

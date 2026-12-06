@@ -31,7 +31,7 @@ match.
 and alpha-2 codes (e.g. \code{"IN"}), case-insensitively. \code{country_name_to_code()}
 matches case-insensitively with common short aliases (e.g. \code{"United States"},
 \code{"UK"}, \code{"Russia"}) and returns alpha-3 codes by default, or alpha-2 when
-\code{alpha2 = TRUE}. Unrecognized entries return \code{NA}.
+\code{alpha2 = TRUE}. Unrecognised entries return \code{NA}.
 }
 \examples{
 CountryCodeToName(c("IND", "US", "XYZ"))

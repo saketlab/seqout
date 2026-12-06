@@ -46,14 +46,16 @@ below it, because two studies often ship a file of the same name.}
 \item{...}{Passed to \code{\link[=seqout_counts]{seqout_counts()}}, for example \code{progress}.}
 
 \item{gene_names}{Replace Ensembl gene identifiers with gene symbols after
-binding.}
+binding. \code{TRUE} by default.}
 
 \item{seed}{Integer seed for \code{max_cells} subsampling without changing the
 caller's RNG state. \code{NULL} uses the current RNG state.}
 
 \item{sample_metadata}{Join each study's sample record onto its cells.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+An ArrayExpress or GEA accession (\verb{E-*}) needs a REST connection, because
+its file list is absent from the dump.}
 }
 \value{
 A \code{seqout_matrix}, as \code{\link[=seqout_matrix]{seqout_matrix()}} returns. A warning says how
@@ -61,14 +63,16 @@ many features the shared set drops.
 }
 \description{
 Each accession is read as \code{\link[=seqout_counts]{seqout_counts()}} reads it, and the results are
-bound on the features they share. \code{obs$dataset} names the study of each
-cell and \code{obs$sample} keeps the sample of the study.
+bound on the features they share (\code{join = "inner"}) or on the union
+(\code{join = "outer"}). \code{obs$dataset} names the study of each cell and
+\code{obs$sample} keeps the sample of the study.
 }
 \details{
-Nothing is harmonised. Studies that name genes differently (Ensembl ids in
-one, symbols in another) share no feature, and the bind stops. See
-\code{\link[=seqout_gene_names]{seqout_gene_names()}}. Label columns keep the names that their authors gave
-them. See \code{\link[=map_to_ontology]{map_to_ontology()}}.
+Nothing is harmonised before the bind. Studies that name genes differently
+(Ensembl ids in one, symbols in another) share no feature, and the bind
+stops. See \code{\link[=seqout_gene_names]{seqout_gene_names()}}. After the bind, \code{gene_names = TRUE}
+replaces Ensembl identifiers with gene symbols. Label columns keep the
+names that their authors gave them. See \code{\link[=map_to_ontology]{map_to_ontology()}}.
 }
 \examples{
 \dontrun{

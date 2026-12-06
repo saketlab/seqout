@@ -8,10 +8,10 @@
 #' resolved to one of the matched ids. `samples` is the matching studies'
 #' total sample count across all annotations.
 #'
-#' A term with no match 404s.
+#' A term with no match is an error (HTTP 404).
 #'
 #' @param term Character. A tissue name or UBERON term, e.g. `"liver"`.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @return A one-row tibble of totals.
 #'
 #' @seealso [tissue_facets()] for the filter values, [tissue_projects()] for

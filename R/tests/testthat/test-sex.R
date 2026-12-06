@@ -67,3 +67,24 @@ test_that("SeqoutSexPlot returns a ggplot built from SeqoutSex output", {
   expect_s3_class(p, "ggplot")
   expect_error(SeqoutSexPlot(data.frame(x = 1)), "Pass the result")
 })
+
+test_that("a counts table of several units reads as its accession does", {
+  testthat::skip_if_not_installed("SexSeek")
+  liver <- as.matrix(read_example("GSE135251-liver-excerpt.tsv.gz", row.names = 1))
+  units <- lapply(1:2, function(i) {
+    structure(list(X = liver[, i, drop = FALSE], kind = "bulk"), class = "seqout_matrix")
+  })
+  names(units) <- colnames(liver)[1:2]
+  counts <- structure(
+    list(),
+    class = "seqout_counts",
+    .counts_handle = list(accession = "GSE135251", con = fake_con(backend = "api"))
+  )
+  local_mocked_bindings(
+    matrices = function(...) units,
+    seqout_matrix = function(...) stop("one unit was asked of a study with two"),
+    .package = "seqout"
+  )
+  calls <- SeqoutSex(counts, species = "human")
+  expect_identical(calls$unit, colnames(liver)[1:2])
+})

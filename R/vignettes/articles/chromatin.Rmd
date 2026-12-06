@@ -12,14 +12,14 @@ seqout::SeqoutDefault(NULL)
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```
 
-For this tutorial, we will rebuild the human chromatin accessibility atlas of
-[Zhang *et al.* (*Cell*, 2021)](https://www.cell.com/cell/pdf/S0092-8674(21)01279-4.pdf). `seqout` groups its GEO supplementary files into
+For this tutorial, we will read the human chromatin accessibility atlas of
+[Zhang *et al.* (*Cell*, 2021)](https://www.cell.com/cell/pdf/S0092-8674(21)01279-4.pdf). seqout groups its GEO supplementary files into
 matrix units, reads them, joins the sample metadata, and binds the matrices on
-shared features. The atlas is two studies:
+shared features. The authors deposited the atlas as two studies:
 
-* [GSE165659](http://seqout.org/p/GSE165659):
+* [GSE165659](https://seqout.org/p/GSE165659):
   bin-by-cell matrices from adult tissues.
-* [GSE184462](http://seqout.org/p/GSE184462):
+* [GSE184462](https://seqout.org/p/GSE184462):
   per-sample fragments files.
 
 ```{r setup}
@@ -31,8 +31,8 @@ FRAGMENTS <- "GSE184462"
 
 ## Fetch data
 
-We start with `SeqoutListCounts()`, to resolve the supplementary
-files into groups taht can be read as a matrix:
+We start by listing the units with `SeqoutListCounts()`, which downloads no
+matrix files:
 
 ```{r units}
 counts <- SeqoutListCounts(MATRICES)
@@ -43,7 +43,7 @@ table(counts$format)
 
 ## Subsetting the atlas before the download
 
-We can use `CountsSamples()` to get the cell count of each sample.
+We can use `CountsSamples()` to get the cell count of each sample. It queries the REST API and downloads no matrix.
 
 ```{r sizes}
 sizes <- CountsSamples(counts)
@@ -56,7 +56,7 @@ range(sizes$cells)
 ## Get the design table
 
 `CountsDesign()` returns the submitter's sample characteristics, one row per
-sample and one column per characteristic. 
+sample and one column per characteristic.
 
 ```{r design}
 design <- CountsDesign(counts)
@@ -65,7 +65,7 @@ dim(design)
 design[1:3, c("accession", "title", "donor age (years)", "donor sex")]
 ```
 
-This study encodes tissue and donor in the sample title. We extract the tissue
+The submitters put the tissue and the donor in the sample title. We extract the tissue
 with `sub()`:
 
 ```{r tissue}
@@ -77,7 +77,7 @@ head(sort(table(design$tissue), decreasing = TRUE), 4)
 
 ## Selecting a cohort
 
-Here we select the muscle samples.
+Here, we select the muscle samples:
 
 ```{r cohort}
 muscle <- design$accession[design$tissue == "muscle"]
@@ -90,7 +90,7 @@ filters such as `tissue`, `disease` and `cell_type` for harmonised samples.
 
 ## Build the object
 
-We read the selected units with `Matrices()` and`BindCounts()`: 
+We read the selected units with `Matrices()` and bind them with `BindCounts()`, with at most 500 cells from each:
 
 ```{r bind, eval = FALSE}
 set.seed(1)
@@ -105,8 +105,7 @@ dim(merged)
 #> [1] 556362   2500
 ```
 
-The samples have different peak sets, so an inner join drops the unshared bins
-and warns. `strict = TRUE` makes feature loss an error.
+The samples' matrices have different sets of bins, so `BindCounts()` drops the bins that they do not share in an inner join, and warns.
 
 `join = "outer"` keeps the union and fills absent bins with zero:
 
@@ -117,9 +116,7 @@ dim(merged)
 #> [1] 564434   2500
 ```
 
-Here we would like to emphasize that padded zero means these are not quantifiable
-and not that these were measured and found to be empty (closed). 
-This is particularly important when you compare condition-specific peaks.
+The outer join writes a zero where a sample's matrix has no such bin, so that zero does not mean that the region was measured and found closed.
 
 `Seqout2SCE()` and `Seqout2Seurat()` bind the same way and return a
 SingleCellExperiment or Seurat object. Each cell carries the study's sample
@@ -143,22 +140,20 @@ table(sce$`donor sex`)
 
 ## Reading the whole atlas
 
-Without `sample`, the call reads all units.
+Without `sample`, `Seqout2SCE()` reads all the preferred units.
 
 ```{r whole, eval = FALSE}
 atlas <- Seqout2SCE(counts, max_cells = 2000)
 ```
 
 > [!WARNING]
-> Use `max_cells` to bound cells per unit while you develop the analysis.
-
-`max_cells` subsamples at random. We recommend a seed for a reproducible
-subsample.
+> Use `max_cells` to cap the number of cells per unit while you develop the analysis. It
+> subsamples at random, so we recommend a seed for a reproducible subsample.
 
 ## Get the fragments files
 
-We can kist the fragment files using `SeqoutFragments()` which can be downloaded on
-request.
+We can list the fragments files with `SeqoutFragments()`. It downloads them
+only with `download = TRUE`.
 
 ```{r fragments}
 frags <- SeqoutFragments(SeqoutListCounts(FRAGMENTS))
@@ -167,9 +162,9 @@ nrow(frags)
 frags[1:3, c("sample", "file", "indexed")]
 ```
 
-`indexed` shows if the submitter aso deposited a `.tbi` index. 
-Given tools like [Signac](https://stuartlab.org/signac/) require this index, we
-also build it automatically when `download = TRUE`:
+`indexed` shows whether the submitter also deposited a `.tbi` index, which
+[Signac](https://stuartlab.org/signac/) needs. `download = TRUE` fetches or
+builds it, as [Read Counts Matrices](counts.html#list-atac-fragments) describes:
 
 ```{r index, eval = FALSE}
 muscle_frags <- SeqoutFragments(SeqoutListCounts(FRAGMENTS),
@@ -179,9 +174,7 @@ muscle_frags$path
 #> [1] ".../GSM5589382_muscle_SM-ADA6L_rep1_fragments.bed.sorted.gz"
 ```
 
-The download also fills `cells`. The study deposits
-`GSE184462_metadata.tsv.gz`, which gives the submitter's cell type for each
-cell. `seqout` joins it on the barcodes of the fragments file.
+The download also fills `cells`. The submitters deposited `GSE184462_metadata.tsv.gz`, which gives their cell type for each cell, and seqout joins it on the barcodes of the fragments file.
 
 ```{r cells, eval = FALSE}
 cells <- muscle_frags$cells[[1]]
@@ -230,12 +223,12 @@ DimPlot(obj, group.by = "label", label = TRUE, repel = TRUE) + NoLegend()
 knitr::include_graphics("chromatin/umap-muscle.png")
 ```
 
-We computed the embedding from the fragments only revealing
-the distinction between the original deposited cell types: type I and type II myocytes.
+The embedding comes from the fragments alone. It separates the deposited
+type I and type II myocytes.
+
 ## Coverage by deposited cell type
 
-We plot the cell types with 300 or more cells near two myosin genes. `MYH7`
-marks slow (type I) fibres. `MYH2` marks fast (type IIa) fibres.
+We plot the coverage near two myosin genes for the cell types with 300 or more cells. `MYH7` marks slow (type I) fibres and `MYH2` marks fast (type IIa) fibres.
 
 ```{r coverage, eval = FALSE}
 Idents(obj) <- obj$`cell type`

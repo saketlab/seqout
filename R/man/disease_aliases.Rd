@@ -14,12 +14,11 @@ DiseaseAliases(q, limit = 20, con = .con())
 
 \item{limit}{Maximum matches to return.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
-A tibble with \code{display_name}, \code{alias}, \code{mondo_ids} and \code{sources}
-(list columns), with a \code{total} attribute for all matches and \code{truncated}
+A tibble with \code{display_name}, \code{alias} and the list columns
+\code{mondo_ids} and \code{sources}, with a \code{total} attribute for all matches and \code{truncated}
 for whether \code{total} exceeds \code{limit}.
 }
 \description{

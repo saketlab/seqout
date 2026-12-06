@@ -40,7 +40,7 @@ SearchInvestigators(
 
 \item{structured}{Logical. Parse \code{query} as an exact boolean expression.}
 
-\item{country}{Optional normalized country name filter (e.g. \code{"India"}).}
+\item{country}{Optional normalised country name filter (e.g. \code{"India"}).}
 
 \item{senior_only}{Logical. When \code{TRUE} (default), count only senior (last)
 authors. \code{FALSE} counts all authors.}

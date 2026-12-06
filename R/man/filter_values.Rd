@@ -47,7 +47,7 @@ ListOrganisms(con = .con(), common_names = FALSE)
 ListPlatforms(con = .con())
 }
 \arguments{
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 
 \item{limit}{The maximum number of values. Only \code{list_journals()} and
 \code{list_centers()} take it.}

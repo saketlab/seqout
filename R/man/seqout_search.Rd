@@ -36,7 +36,15 @@ SeqoutSearch(
 \arguments{
 \item{query}{Character. The text to search for. Optional with a filter.}
 
-\item{...}{The filters, by name, from the set above.}
+\item{...}{Filters, by name: \code{db}, \code{source}, \code{organism}, \code{library_strategy},
+\code{library_source}, \code{platform}, \code{instrument_model}, \code{multi_platform},
+\code{country}, \code{journal}, \code{date_from}, \code{date_to}, \code{long_read},
+\code{case_sensitive}, \code{assay_l1}, \code{assay_l2}, \code{published_after},
+\code{published_before}, \code{pub_date_after}, \code{pub_date_before}, \code{sample_tissue},
+\code{sample_disease}, \code{sample_cell_type}, \code{geo_country}, \code{geo_country_code},
+\code{geo_country_code_iso2}, \code{geo_state}, \code{geo_district}, \code{geo_city},
+\code{geo_postcode}, \code{geo_lat}, \code{geo_lng} and \code{geo_radius_km}. The Search
+article describes them.}
 
 \item{sortby}{\code{"citations"}, \code{"journal"} or \code{"year"}. The default order is
 relevance.}
@@ -60,8 +68,7 @@ bacterium. \code{"none"} keeps studies that were screened with no detection.
 Unscreened studies match neither. The filter makes one request per result
 and reads the first 200 results at most.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A tibble of results, with a \code{took_ms} attribute.

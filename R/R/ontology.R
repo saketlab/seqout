@@ -35,7 +35,7 @@
 #'
 #' Reads REST. The ontology graph is absent from the dump.
 #'
-#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @param term The word or phrase to look up. Case does not matter.
 #' @param max_hops How far to walk the synonym links, 1 to 4.
 #' @param children Set `FALSE` to skip the children, which is much cheaper.
@@ -102,7 +102,7 @@ ontology <- function(term, max_hops = 2, children = TRUE, con = .con()) {
 #' @param depth How many levels to walk down.
 #' @param ontology Keep the identifiers of one source, for example `"CL"`. A
 #'   child with no identifier from it is not followed.
-#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A character vector of CURIEs.
 #'

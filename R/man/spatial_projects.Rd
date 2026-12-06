@@ -78,8 +78,7 @@ study_accession.}
 
 \item{offset}{Number of studies to skip.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A study tibble, with a \code{total} attribute for the filtered count
@@ -126,5 +125,6 @@ SpatialProjects(
 }
 \seealso{
 \code{\link[=spatial_summary]{spatial_summary()}}, \code{\link[=spatial_facets]{spatial_facets()}},
-\code{\link[=seqout_counts]{seqout_counts()}} to read the matrices of a study with \code{has_matrix}.
+\code{\link[=seqout_counts]{seqout_counts()}} to list the matrices of a study with \code{has_matrix}, and
+\code{\link[=seqout_matrix]{seqout_matrix()}} to read one.
 }

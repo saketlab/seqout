@@ -9,8 +9,9 @@
 #'   [seqout_matrix()] or [pool_counts()] (its `$X` is used).
 #' @param clusters Cluster assignment per cell, one entry per column of `x`.
 #' @param markers A named list of marker gene vectors, one per cell type.
-#' @param normalize Scale each cell to 10,000 counts and `log1p()`. `"auto"`
-#'   does it when `x` holds whole numbers.
+#' @param normalize `TRUE` scales each cell to 10,000 counts and applies
+#'   `log1p()`. `FALSE` uses `x` as given. `"auto"`, the default, scales when
+#'   `x` holds whole numbers.
 #'
 #' @return A character vector of labels, named by cluster, with the cluster by
 #'   marker-set score matrix attached as attribute `scores`.
@@ -21,8 +22,9 @@
 #'   neuron = c("Neurod2", "Tbr1"),
 #'   microglia = c("Cx3cr1", "C1qa")
 #' )
-#' expr <- Seurat::GetAssayData(obj, assay = "RNA", slot = "data") # Seurat v4
-#' expr <- SeuratObject::LayerData(Seurat::JoinLayers(obj), layer = "data") # v5
+#' # obj is a clustered Seurat object (Seurat v5)
+#' expr <- SeuratObject::LayerData(Seurat::JoinLayers(obj), layer = "data")
+#' # Seurat v4: expr <- Seurat::GetAssayData(obj, assay = "RNA", slot = "data")
 #'
 #' labels <- QuickAnnotation(expr, obj$seurat_clusters, markers)
 #' obj$celltype <- unname(labels[as.character(obj$seurat_clusters)])
@@ -120,6 +122,20 @@ quick_annotation <- function(x, clusters, markers, normalize = "auto") {
 neighbor_agreement <- function(neighbors, labels, batch = NULL) {
   labels <- if (is.data.frame(labels)) as.list(labels) else list(labels = labels)
   n <- nrow(neighbors)
+  # a short vector recycles silently
+  sizes <- c(lengths(labels), batch = if (!is.null(batch)) length(batch))
+  bad <- sizes[sizes != n]
+  if (length(bad) > 0L) {
+    cli::cli_abort(c(
+      "{.arg labels} and {.arg batch} need one value for each row of {.arg neighbors}.",
+      i = "{.arg neighbors} has {n} row{?s}; {.val {names(bad)}} {?has/have} {bad}."
+    ))
+  }
+  # range() is one pass with no copy
+  span <- if (length(neighbors) > 0L) range(neighbors) else c(1L, n)
+  if (anyNA(span) || span[1] < 1L || span[2] > n) {
+    cli::cli_abort("{.arg neighbors} must hold row numbers between 1 and {n}.")
+  }
   other <- if (is.null(batch)) TRUE else matrix(batch[neighbors], n) != batch
   shares <- vapply(labels, function(v) {
     # integer codes compare faster than labels

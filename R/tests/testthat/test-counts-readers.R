@@ -928,3 +928,40 @@ test_that("real MCP-discovered loom, RCC, and sidecar-annotated 10x datasets rea
   expect_equal(ncol(obj_10x), 100L)
   expect_equal(nrow(obj_10x), 38L)
 })
+
+test_that("a late GC column is a sample, and a leading one is annotation", {
+  dir <- withr::local_tempdir()
+  late <- file.path(dir, "late.csv")
+  writeLines(c("gene,Length,WT,GC", "ENSG1,3634,5,7", "ENSG2,900,1,2"), late)
+  res <- seqout:::.read_table(late)
+  expect_equal(rownames(res$obs), c("WT", "GC"))
+  expect_equal(names(res$var), "Length")
+
+  lead <- file.path(dir, "lead.csv")
+  writeLines(c("gene,GC,Length,WT,KO", "ENSG1,0.4,3634,5,7", "ENSG2,0.5,900,1,2"), lead)
+  res <- seqout:::.read_table(lead)
+  expect_equal(rownames(res$obs), c("WT", "KO"))
+  expect_equal(names(res$var), c("GC", "Length"))
+})
+
+test_that("a spot-by-gene data frame in an RDS keeps its spots as observations", {
+  df <- data.frame(
+    TP53 = c(1, 0, 2), ACTB = c(4, 5, 6),
+    row.names = c("50x26", "50x27", "51x26")
+  )
+  res <- seqout:::.counts_from_object(df)
+  expect_equal(rownames(res$X), c("50x26", "50x27", "51x26"))
+  expect_equal(rownames(res$var), c("TP53", "ACTB"))
+})
+
+test_that("a loom byte attribute keeps one value per row", {
+  grp <- structure(
+    list(
+      CellID = list(read = function() c("c1", "c2", "c3")),
+      flag = list(read = function() as.raw(c(1, 0, 1)))
+    ),
+    class = "H5Group"
+  )
+  out <- seqout:::.loom_attrs(grp, 3L, seqout:::.loom_cell_keys, "cell")
+  expect_equal(out$flag, c(1L, 0L, 1L))
+})

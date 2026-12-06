@@ -18,13 +18,19 @@ online <- live && seqout::SeqoutOnline()
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = online)
 ```
 
-For this tutorial, we will find a study, read its metadata and load its counts into a Seurat object.
+For this tutorial, we will find a study, read its metadata, load its counts into a Seurat object and download its files.
 
 ## Set up seqout
 
-We install the package with `pak`:
+We install the package from CRAN:
 
 ```{r install, eval = FALSE}
+install.packages("seqout")
+```
+
+The development version is on GitHub, and we can install it with `pak`:
+
+```{r install-dev, eval = FALSE}
 # install.packages("pak")
 pak::pak("saketlab/seqout/R")
 ```
@@ -47,7 +53,7 @@ SeqoutSearch("cervical cancer single cell", db = "geo", limit = 5)
 
 ### Finding samples
 
-We next find samples across studies with `SampleSearch()`. It filters on harmonized metadata, for example tissue, disease and age.
+We next find samples across studies with `SampleSearch()`. It filters on harmonised metadata, for example tissue, disease and age.
 
 ```{r cohort}
 liver <- SampleSearch(
@@ -68,7 +74,7 @@ native pipe. The subject is an accession, a `seqout_counts` table, a list of
 cohort filters, or the connection.
 
 ```{r pipes}
-# A PubMed ID or a DOI, told apart by the value, to the datasets that cite it
+# A bare PubMed ID (digits) or DOI (starts with 10.) gives the studies linked to that paper
 "34764296" |>
   Paper() |>
   nrow()
@@ -82,7 +88,7 @@ When the connection is not the subject, `con` is the last argument.
 
 ## Read the metadata of a study
 
-We next get one study with `SeqoutGet()`. It takes a study, sample or run accession and adds the related records in other archives. Each field loads on first read.
+To look at one study, we use `SeqoutGet()`. It takes a study, sample or run accession and adds the related records in other archives.
 
 ```{r dataset}
 d <- SeqoutGet("GSE168652")
@@ -96,9 +102,9 @@ d$meta$title
 c(samples = nrow(d$samples), runs = nrow(d$runs), papers = nrow(d$pubs))
 ```
 
-### Harmonized sample attributes
+### Harmonised sample attributes
 
-The `enriched` field holds harmonized sample metadata, for example tissue, disease and assay:
+The `enriched` field has harmonised sample metadata, for example tissue, disease and assay:
 
 ```{r enriched}
 d$enriched[, c("sample", "tissue", "disease", "assay")]
@@ -108,11 +114,11 @@ For metadata fields, see [Metadata](https://seqout.org/cli/R/articles/metadata.h
 
 ## Read counts matrices
 
-`seqout` reads the processed supplementary files of a GEO study into R matrices.
+seqout reads the processed supplementary files of a GEO study into R matrices.
 
 ### Listing the counts files
 
-We start by listing the matrix units with `SeqoutListCounts()`. A unit is the smallest group of files that `seqout` reads as one matrix, for example a 10x triplet or one `.h5`, `.h5ad` or `.rds` file. Nothing is downloaded at this point.
+We start by listing the matrix units of a study with `SeqoutListCounts()`. A unit is the smallest group of files that seqout reads as one matrix, for example a 10x triplet or one `.h5`, `.h5ad` or `.rds` file. This call downloads nothing.
 
 ```{r counts-table}
 counts <- SeqoutListCounts("GSE297547")
@@ -124,7 +130,7 @@ head(m[, c("unit", "sample", "format", "preferred", "has_metadata")], 4)
 
 ### Reading one matrix
 
-We next read one unit with `SeqoutMatrix()`. It returns a list with `X`, `obs` and `var`.
+We next download and read one unit with `SeqoutMatrix()`. It returns the counts (`X`, features by cells), the cell annotations (`obs`) and the feature annotations (`var`).
 
 ```{r counts-read, eval = FALSE}
 rna <- SeqoutMatrix(counts, sample = "GSM8994520")
@@ -133,7 +139,7 @@ dim(rna$X)
 
 ### Create a Seurat object
 
-We then create a Seurat object with `Seqout2Seurat()`. It takes a matrix unit, a GSM accession, a GSE accession or a `SeqoutListCounts()` table, and passes extra arguments to `CreateSeuratObject()`.
+We can then create a Seurat object with `Seqout2Seurat()`, which passes extra arguments such as `min.cells` to `CreateSeuratObject()`.
 
 ```{r counts-seurat, eval = FALSE}
 obj <- Seqout2Seurat("GSE297547", sample = "GSM8994520", min.cells = 3, min.features = 200)
@@ -162,27 +168,17 @@ report <- SeqoutGeneReport(repaired)
 report[report$status != "unchanged", ]
 ```
 
-genevintage selects GENCODE 17 on GRCh37 for GSE52529, so the call needs no
-version argument. See
-[Gene names: old identifiers and Excel errors](gene-names.html).
+We work through both studies in [Gene names: old identifiers and Excel errors](gene-names.html).
 
 ## Download files
 
-Three functions download files:
-
-* `DownloadSupplementary()`: processed files, for example counts matrices, annotations and archives.
-* `DownloadRuns()`: raw reads in FASTQ or SRA format.
-* `DownloadBAMs()`: submitted BAM files.
-
-Each function writes to `dest_dir`, verifies the published checksums and skips the files already on disk.
-
-We list the files before we download:
+Before we download, we list the processed files of the study from its `supplementary` field:
 
 ```{r supplementary}
 head(d$supplementary, 4)
 ```
 
-We then download:
+We then download the processed files, the raw reads and the submitted BAM files by accession:
 
 ```{r downloads, eval = FALSE}
 DownloadSupplementary("GSE168652", dest_dir = "GSE168652")
@@ -190,18 +186,18 @@ DownloadRuns("SRR12012336", dest_dir = "SRR12012336")
 DownloadBAMs("ERP117016", dest_dir = "ERP117016")
 ```
 
-For download modes and checksums, see [Downloads](https://seqout.org/cli/R/articles/downloads.html).
+For the scope of each function, download modes and checksums, see [Downloads](https://seqout.org/cli/R/articles/downloads.html).
 
 ## Choosing a backend
 
-`seqout` has two backends:
+seqout has two backends:
 
 | Backend | How it works | Use it for |
 | --- | --- | --- |
 | `"api"` (default) | Queries the `seqout.org` REST API over HTTP. | Most work. |
 | `"parquet"` | Queries the published Parquet dump with DuckDB. | Offline work, large batch queries and SQL. |
 
-We select the Parquet backend by name, which prevents an accidental scan of the dump.
+Here, we select the Parquet backend. seqout uses it only when we ask for it in `SeqoutConnect()`, so no call scans the dump by accident.
 
 ```{r parquet}
 con <- SeqoutConnect("parquet", quiet = TRUE)
@@ -209,15 +205,8 @@ con <- SeqoutConnect("parquet", quiet = TRUE)
 Query("SELECT count(*) AS n FROM geo_series", con = con)
 ```
 
-You can pass the connection through `con`, or make it the session default with `SeqoutDefault(con)`. We close it when we finish:
+We can pass the connection through `con`, or make it the session default with `SeqoutDefault(con)`, and we close it with `SeqoutClose()` when we finish:
 
 ```{r close}
 SeqoutClose(con)
 ```
-
-## Next steps
-
-* [Search](https://seqout.org/cli/R/articles/search.html): query operators, filters and sample cohorts.
-* [Metadata](https://seqout.org/cli/R/articles/metadata.html): study fields, publications and read-derived metrics.
-* [Counts](https://seqout.org/cli/R/articles/counts.html): GEO supplementary files and Seurat objects.
-* [Downloads](https://seqout.org/cli/R/articles/downloads.html): raw reads, alignments and database dumps.

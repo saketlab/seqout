@@ -79,3 +79,49 @@ def test_only_a_table_absent_from_the_dump_reads_as_no_experiments(tmp_path):
     _write_experiments(tmp_path / "dra_experiments.parquet", ["accession", "study"])
     with pytest.raises(duckdb.BinderException):
         sq.fetch_study_experiments("DRP1")
+
+
+_SAMPLE_COLS = (
+    "source_name", "sample_title", "sample_description", "organism",
+    "organism_part", "cell_type", "genotype", "library_strategy",
+    "library_source", "library_selection", "attributes_json",
+)  # fmt: skip
+
+
+def _write_samples(path, experiment, source_name):
+    select = ", ".join(
+        f"'{source_name}' AS source_name"
+        if c == "source_name"
+        else f"NULL::VARCHAR AS {c}"
+        for c in _SAMPLE_COLS
+    )
+    duckdb.connect().execute(
+        f"COPY (SELECT '{experiment}' AS experiment_accession, {select}) "
+        f"TO '{path}' (FORMAT PARQUET)"
+    )
+
+
+def test_gea_samples_come_from_their_own_table(tmp_path):
+    _write_samples(tmp_path / "arrayexpress_samples.parquet", "E-MTAB-1", "ae 1")
+    _write_samples(tmp_path / "gea_samples.parquet", "E-GEAD-1", "gea 1")
+    sq = SeqoutParquetClient()
+    sq.set_source(tmp_path)
+    assert [s.source_name for s in sq.fetch_samples("E-GEAD-1")] == ["gea 1"]
+    assert [s.source_name for s in sq.fetch_samples("E-MTAB-1")] == ["ae 1"]
+
+
+@pytest.mark.parametrize(
+    ("source", "base"),
+    [("https://mirror/dump/", "https://mirror/dump"), ("/local/dump", None)],
+)
+def test_the_dump_downloads_from_a_url_source(tmp_path, monkeypatch, source, base):
+    sq = SeqoutParquetClient()
+    sq.set_source(source)
+    asked = {}
+    monkeypatch.setattr(
+        sq, "_download_many", lambda jobs, *_a, **_kw: asked.update(jobs)
+    )
+    sq.download_parquet_files(tmp_path, files=["geo_series"])
+    # a local directory has nothing to download
+    url = f"{base or PARQUET_DUMP_BASE_URL}/geo_series.parquet"
+    assert asked == {url: tmp_path / "geo_series.parquet"}

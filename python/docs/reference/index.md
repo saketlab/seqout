@@ -30,7 +30,7 @@ its full signature, arguments, and return type.
 | [`Dataset.pubs`](dataset.md#seqout.dataset.Dataset) | The publications linked to the dataset |
 | [`Dataset.links`](dataset.md#seqout.dataset.Dataset) | The same data in other archives |
 | [`Dataset.enriched`](dataset.md#seqout.dataset.Dataset) | Structured per-sample labels |
-| [`Dataset.similar`](dataset.md#seqout.dataset.Dataset) | Nearest-neighbor studies in embedding space |
+| [`Dataset.similar`](dataset.md#seqout.dataset.Dataset) | Nearest-neighbour studies in embedding space |
 | [`Dataset.single_cell`](dataset.md#seqout.dataset.Dataset) | Per-sample Pentimento metrics, sex/species calls, and microbial flags |
 | [`Dataset.sample_table`](dataset.md#seqout.dataset.Dataset) | Submitted, enriched and Pentimento fields joined: one row per sample |
 | [`Dataset.detail`](dataset.md#seqout.dataset.Dataset) | The record itself, for a sample or run accession |

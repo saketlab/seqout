@@ -76,8 +76,9 @@ study_accession.}
 \item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
-A study tibble, with a \code{total} attribute for the filtered count
-before \code{limit} cut it.
+A study tibble, with a \code{total} attribute for the number of studies
+the server matched before \code{limit} cut it. \code{is_single_cell} filters
+locally, so \code{total} does not reflect it.
 }
 \description{
 One row per study. A study mirrored in more than one archive counts once.

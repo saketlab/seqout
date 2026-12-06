@@ -17,7 +17,7 @@ example \code{"CL"} for cell types. The default keeps all of them.}
 
 \item{limit}{The most terms to return, 1 to 100.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A tibble with one row per term: \code{name}, \code{xrefs} (a list column of

@@ -6,8 +6,6 @@ description: "Install the seqout Python library and CLI tool with uv, pipx or pi
 
 ## Install as a command-line tool
 
-`seqout` can be used as a standalone CLI command.
-
 ### Using `uv`
 
 ```bash
@@ -21,8 +19,6 @@ pipx install seqout
 ```
 
 ## Install as a library
-
-`seqout` can be used with any Python project with its library.
 
 ### Using `uv`
 
@@ -44,7 +40,7 @@ uv add "git+https://github.com/saketlab/seqout.git#subdirectory=python"
 
 ### Optional components
 
-To read processed counts matrices, `seqout` needs four optional dependencies: `anndata`, `h5py`, `scipy`, and `rdata`. The `counts` extra installs these along with the standard install:
+To read processed counts matrices, `seqout` needs five optional dependencies: `anndata`, `h5py`, `scipy`, `rdata`, and `isal`. The `counts` extra installs these along with the standard install:
 
 ```bash
 uv add "seqout[counts]"
@@ -56,9 +52,14 @@ To save a table as `.xlsx`, install the `excel` extra:
 uv add "seqout[excel]"
 ```
 
-<!-- Come back to this later -->
 To index ATAC fragments files after `fragments(download=True)`, install the `atac` extra. It adds `pysam`. `pysam` has no Windows build:
 
 ```bash
 uv add "seqout[atac]"
+```
+
+To download over FTP through a SOCKS5 proxy, install the `socks` extra and set `SEQOUT_SOCKS_PROXY=host:port`. The extra adds `pysocks`:
+
+```bash
+uv add "seqout[socks]"
 ```

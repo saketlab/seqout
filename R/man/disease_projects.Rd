@@ -100,8 +100,7 @@ study_accession.}
 \item{offset}{Number of studies to skip. Curated collections only. A
 free-text term pages by cursor internally and errors if \code{offset} is set.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A study tibble, with a \code{total} attribute for the filtered count
@@ -121,7 +120,7 @@ specifically (as opposed to \code{n_samples}, the study's total).
 \code{has_fastq}/\code{has_sra} are \code{NA} when the study is absent from the
 download-links table (unknown, not unavailable). A filter on them
 accepts only \code{TRUE} for that reason. \code{scope} (curated only) defaults to
-\code{"human_primary"} (human material that is neither an immortalized line nor
+\code{"human_primary"} (human material that is neither an immortalised line nor
 a derived model). Use \code{"patient_derived_model"}, \code{"cell_line"}, or \code{"all"}
 to see what that excludes.
 }

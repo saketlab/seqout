@@ -17,7 +17,7 @@ OntologyDescendants(term, depth = 4, ontology = NULL, con = .con())
 \item{ontology}{Keep the identifiers of one source, for example \code{"CL"}. A
 child with no identifier from it is not followed.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A character vector of CURIEs.

@@ -13,8 +13,7 @@ DiseaseFacets(collection, con = .con())
 \item{collection}{Character. \code{"rare"}, \code{"nord"}, or a free-text disease
 name/MONDO term (e.g. \code{"fatty liver disease"}).}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A tibble with \code{facet}, \code{value} and \code{studies} columns.

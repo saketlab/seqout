@@ -234,7 +234,7 @@ def _run() -> None:
         type=_accession,
         metavar="ACCESSION",
         help=(
-            "normalize the sample metadata of an accession with a local model "
+            "normalise the sample metadata of an accession with a local model "
             f"({', '.join(VALID_PREFIXES)})"
         ),
     )
@@ -1024,7 +1024,8 @@ def cmd_show(
         table.add_column("type", no_wrap=True)
         table.add_column("organism", overflow="fold")
         for s in samples:
-            org = s.channels[0].organism.text if s.channels[0].organism else "—"
+            ch = s.channels[0] if s.channels else None
+            org = ch.organism.text if ch and ch.organism else "—"
             table.add_row(s.accession, s.title or "—", s.sample_type or "—", org)
     else:
         table.add_column("accession", style="bold cyan", no_wrap=True)
@@ -1152,7 +1153,8 @@ def cmd_show_sample(sq: SeqoutAPIClient, acc: str, console: Console) -> None:
             table.add_row(field, str(value))
 
     if isinstance(s, ExperimentSample):
-        org = s.channels[0].organism.text if s.channels[0].organism else None
+        ch = s.channels[0] if s.channels else None
+        org = ch.organism.text if ch and ch.organism else None
         row("title", s.title)
         row("description", s.description)
         row("sample_type", s.sample_type)
@@ -1230,7 +1232,7 @@ def _save_results(results: list, path: Path) -> None:
 
 
 def _page(console: Console, *renderables: object) -> None:
-    """Use the system pager on TTYs. LESS flags preserve color and wide tables."""
+    """Use the system pager on TTYs. LESS flags preserve colour and wide tables."""
     if not sys.stdout.isatty():
         for r in renderables:
             console.print(r)
@@ -1261,7 +1263,15 @@ def _project_header(
 
 
 def _read_key() -> str:
-    """Read one POSIX keypress and return arrow names when decoded."""
+    """Read one keypress and return arrow names when decoded."""
+    if os.name == "nt":
+        import msvcrt  # noqa: PLC0415
+
+        ch = msvcrt.getwch()
+        # an arrow arrives as a prefix and a second character
+        if ch in ("\x00", "\xe0"):
+            return {"M": "right", "K": "left"}.get(msvcrt.getwch(), "")
+        return ch
     # lazy POSIX imports keep the module importable on Windows
     import select  # noqa: PLC0415
     import termios  # noqa: PLC0415
@@ -1389,7 +1399,7 @@ def cmd_enriched(accession: str) -> None:
 
 
 def cmd_similar(accession: str, limit: int, save_to: Path | None) -> None:
-    """List precomputed nearest-neighbor studies in embedding space."""
+    """List precomputed nearest-neighbour studies in embedding space."""
     console = Console()
     err = Console(stderr=True)
     try:
@@ -2509,7 +2519,9 @@ def _study_of(sq: SeqoutAPIClient, acc: str, col: str) -> str | None:
 
 
 # reverse literature targets keep these accession prefixes. None means all.
-_PUB_TARGET_PREFIX = {"gse": ("GSE",), "srp": ("SRP",)}
+_PUB_TARGET_PREFIX = {"gse": ("GSE",), "srp": ("SRP", "ERP", "DRP")}
+# a publication converts to its projects only
+_PUB_TARGETS = ("study", *_PUB_TARGET_PREFIX)
 
 
 def _is_pmid(up: str) -> bool:
@@ -2568,6 +2580,8 @@ def _convert_special(
     Returns the result list, or None to fall through to the study mesh.
     """
     if _is_pmid(up) or _is_doi(acc):
+        if to_kind not in _PUB_TARGETS:
+            return None
         return _publication_projects(sq, acc, up, to_kind)
     if to_kind in ("pmid", "doi"):
         return _accession_pubs(sq, acc, up, to_kind)
@@ -2825,7 +2839,7 @@ def run_norm(
 
     if len(records) == 1:
         r = records[0]
-        with console.status(f"[bold]Normalizing {r.sample}…[/]"):
+        with console.status(f"[bold]Normalising {r.sample}…[/]"):
             labels, raw = normalize(r)
         if labels is None:
             invalid_panel(r.sample, raw)
@@ -2844,7 +2858,7 @@ def run_norm(
         return
 
     def build_table() -> Table:
-        t = Table(title="Normalized labels", show_lines=True, header_style="bold green")
+        t = Table(title="Normalised labels", show_lines=True, header_style="bold green")
         t.add_column("sample", style="bold cyan", no_wrap=True)
         for f in LABEL_FIELDS:
             t.add_column(f, overflow="fold")
@@ -2867,7 +2881,7 @@ def run_norm(
             if labels is None:
                 invalid.append((r.sample, raw))
             add_result_row(live_table, r.sample, labels)
-            live_table.caption = f"normalized {i}/{n}"
+            live_table.caption = f"normalised {i}/{n}"
             live.update(live_table)
 
     # The final table needs its own width because the live render is transient.
@@ -3034,7 +3048,7 @@ def cmd_pq_show(args: argparse.Namespace, console: Console) -> None:
             table.add_column("organism", no_wrap=True)
             for s in samples:
                 if isinstance(s, GeoSample):
-                    org = s.channels[0].organism or "—"
+                    org = (s.channels[0].organism if s.channels else None) or "—"
                 else:
                     org = s.organism or "—"
                 table.add_row(s.accession, s.title or "—", org)

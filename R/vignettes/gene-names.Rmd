@@ -19,34 +19,23 @@ knitr::opts_chunk$set(
 ```
 
 For this tutorial, we will change old gene IDs to gene names with `SeqoutGeneNames()`.
-We then repair gene symbols that Excel changed into dates with `SeqoutCorrectNames()`.
-The two functions accept the result of `SeqoutMatrix()` or a numeric matrix that has one gene in each row.
-They do not change the expression values or the order of the rows.
-They keep the feature metadata aligned, and record the original labels and the status of each change.
+We then repair gene names that Excel changed into dates with `SeqoutCorrectNames()`.
+Both functions accept the result of `SeqoutMatrix()` or a numeric matrix with one gene in each row. They leave the expression values and the row order unchanged, keep the feature metadata aligned, and record the original label and the status of each change.
 
-We install seqout and genevintage from CRAN:
+We install genevintage alongside seqout:
 
 ```{r install, eval=FALSE}
 install.packages(c("seqout", "genevintage"))
 ```
 
 The full-data commands download GEO files and annotation tables on first use.
-The examples that run here use small excerpts that seqout includes.
-The excerpts are unchanged from the original files and run offline.
-The source URLs and the method of extraction are in
-`extdata/gene-names/README.md` in the installed package.
+So that the examples here run offline, we use small excerpts that seqout includes, copied unchanged from the original files. We list the source URLs and describe how we extracted each excerpt in `extdata/gene-names/README.md` in the installed package.
 
 ## Naming the old Ensembl IDs of a 2014 study
 
-We start with [GSE52529](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE52529), the
-Monocle study of myoblast differentiation.
-It became public on 23 March 2014.
-Its single-cell file has 47,192 gene rows and 372 cells.
-The rows have the original Ensembl IDs with versions, for example `ENSG00000000003.10`.
+We start with [GSE52529](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE52529), the Monocle study of myoblast differentiation, which became public on 23 March 2014. Its single-cell file has 47,192 gene rows and 372 cells, and the rows carry the original Ensembl IDs with versions, for example `ENSG00000000003.10`.
 
-The values are FPKM, not raw counts.
-We select `GSE52529_fpkm_matrix.txt.gz`.
-The `truseq` file has bulk measurements.
+We select `GSE52529_fpkm_matrix.txt.gz`, which has the single cells, and leave the `truseq` file of bulk measurements. The single-cell values are FPKM, not raw counts.
 
 ```{r old-study-download, eval=FALSE}
 old <- SeqoutListCounts("GSE52529") |>
@@ -62,20 +51,15 @@ automatic$gene_annotation[[1]]$annotation
 <details>
 <summary>**Can the automatic selection of a release be incorrect?**</summary>
 
-The selection is a ranked estimate.
-These conditions can make it incorrect:
+The function ranks the candidate releases and takes the first, so it can be wrong in these cases:
 
 *   A filtered set of genes can agree with more than one reference.
 *   Two adjacent releases can have the same set of genes.
-*   The ID versions do not identify only one annotation.
+*   The same ID versions can occur in more than one annotation.
 
 </details>
 
-For this file, the function selects GENCODE 17 on GRCh37.
-This agrees with the
-[GEO record of the sample](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM1268960).
-We do not give the release or the assembly.
-All 47,192 IDs in the file agree accurately with that reference, and their version suffixes also agree.
+We give no release and no assembly in the call. For this file, the function selects GENCODE 17 on GRCh37, which agrees with the [GEO record of the sample](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM1268960). All 47,192 IDs in the file are in that reference, with the same version suffixes.
 
 ```{r automatic-audit, eval=FALSE}
 head(SeqoutGeneReport(automatic))
@@ -85,9 +69,8 @@ stopifnot(
 )
 ```
 
-The rank of the releases does not download an annotation.
-It uses the full vector of the original IDs, which seqout includes as a different file from the expression excerpt.
-If the rank uses only the genes in the excerpt, the result can be different.
+We can rank the candidate releases with `genevintage::detect_release()`, which downloads no annotation.
+We give it the full vector of original IDs, which seqout includes as a file separate from the expression excerpt, because the 12 genes of the excerpt alone can rank a different release first.
 
 ```{r old-study-ranking}
 id_file <- gzfile(SeqoutExample("gene-names/GSE52529-gene-ids.txt.gz"))
@@ -96,7 +79,7 @@ close(id_file)
 head(genevintage::detect_release(old_ids), 3)
 ```
 
-Here we change the IDs of the first 12 genes and the first three cells with the related excerpt of GENCODE 17:
+Here, we name the first 12 genes of the first three cells with the matching excerpt of GENCODE 17:
 
 ```{r old-study-offline}
 old_excerpt <- as.matrix(read.delim(
@@ -112,21 +95,15 @@ stopifnot(identical(as.vector(old_excerpt), as.vector(old_named)))
 The function does not use the version suffixes to find a match, but the record of changes keeps them.
 For example, `ENSG00000000003.10` becomes `TSPAN6`.
 
-An ID with no name in the selected annotation does not change.
-If two rows have the same symbol, each row gets a different label.
-The `name` column of the record keeps the symbol without the suffix.
-The function does not add rows together.
+The function leaves an ID unchanged when the selected annotation has no name for it. If two rows have the same symbol, it adds a suffix (`.1`, `.2`) to keep the row names unique, and the `name` column of the record keeps the symbol without the suffix. It never sums rows.
 
-## Repairing Excel errors in a real matrix from GEO
+## Repairing Excel errors in a matrix from GEO
 
-We next read [GSE101942](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE101942), which has
-gene names that Excel changed.
-The original file `GSE101942_IPSC_rawCounts.txt.gz` has 56,637 rows and six samples.
-Five are summary rows from the count tool.
-The row labels include `1-Mar`, `9-Sep`, and `15-Sep`.
+We next read [GSE101942](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE101942), in which
+Excel changed some gene names into dates.
+The original file `GSE101942_IPSC_rawCounts.txt.gz` has six samples and 56,637 rows, five of which are summary rows from the count tool. Its row labels include `1-Mar`, `9-Sep`, and `15-Sep`.
 
-We give the name of the raw-count file to `SeqoutMatrix()`.
-The study also has tables of differential expression results, which are not count matrices.
+We give `SeqoutMatrix()` the name of the raw-count file, because the study also has tables of differential expression results, which are not counts matrices.
 
 ```{r excel-study-download, eval=FALSE}
 damaged <- SeqoutListCounts("GSE101942") |>
@@ -142,9 +119,8 @@ stopifnot(identical(unname(damaged$X), unname(repaired$X)))
 With Ensembl 116, the function repairs 25 labels.
 `15-Sep` stays unresolved, because this annotation has no candidate for it.
 
-The excerpt in seqout has all the 26 damaged labels and `TP53` as a control that does not change.
-It has the six original sample columns and their counts.
-The annotation excerpt has all the candidates in the reference that relate to month names.
+The excerpt in seqout has all 26 damaged labels with their counts in the six original sample columns, and `TP53` as a control that does not change.
+The annotation excerpt has every gene in the reference that a month-like label can stand for.
 
 ```{r excel-study-offline}
 excel_excerpt <- as.matrix(read.delim(
@@ -164,9 +140,9 @@ stopifnot(identical(as.vector(excel_excerpt), as.vector(excel_fixed)))
 
 ### Compare two Ensembl releases
 
-Human Ensembl 95 and Ensembl 116 give different results for the same damaged labels.
-Here we compare the two references.
-The comparison does not find the release that GSE101942 used.
+Human Ensembl 95 and Ensembl 116 give different names for the same damaged labels.
+Here, we repair the excerpt with each release and compare the names.
+We cannot tell from the comparison which release GSE101942 used.
 
 ```{r excel-vintages}
 human95 <- read.delim(SeqoutExample("gene-names/ensembl95-excel.tsv.gz"), check.names = FALSE)
@@ -184,7 +160,7 @@ data.frame(
 `9-Sep` becomes `SEPT9` with Ensembl 95 and `SEPTIN9` with Ensembl 116.
 
 
-If the damaged symbols are in the feature metadata, you can give that column with the `ids` argument:
+If the damaged symbols are in the feature metadata, we pass that column as `ids`:
 
 ```{r feature-column, eval=FALSE}
 repaired <- SeqoutCorrectNames(
@@ -193,8 +169,7 @@ repaired <- SeqoutCorrectNames(
 )
 ```
 
-The function keeps the original `var$symbol` column.
-The repaired labels become the row names of `X` and of `var`.
+The function keeps the original `var$symbol` column and writes the repaired labels to the row names of `X` and of `var`.
 Each call adds its record of changes to `gene_annotation`.
-To keep this record after you change the data to a Seurat or SingleCellExperiment object,
+To keep this record after you convert the data to a Seurat or SingleCellExperiment object,
 save the corrected `seqout_matrix`.

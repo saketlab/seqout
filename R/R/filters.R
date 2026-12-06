@@ -5,7 +5,7 @@
 #' `list_assays()` returns both assay levels in a `level` column.
 #' These functions read REST. [query()] can count from the dump.
 #'
-#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @param limit The maximum number of values. Only `list_journals()` and
 #'   `list_centers()` take it.
 #'

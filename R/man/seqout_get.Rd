@@ -24,6 +24,12 @@ Lazy fields fetch on first access and then cache their result.
 The fields are:
 
 \describe{
+\item{\code{project}}{the accession of the series or study this accession
+belongs to}
+\item{\code{sra}}{the sequencing study: the project itself, or the study
+linked to a GEO, ArrayExpress or GEA series. \code{NA} when none is linked}
+\item{\code{geo}}{the GEO, ArrayExpress or GEA series: the project itself, or
+the series linked to a sequencing study. \code{NA} when none is linked}
 \item{\code{meta}}{the project record: title, summary, design, dates, files}
 \item{\code{samples}}{one record per sample}
 \item{\code{experiments}}{one record per library preparation}
@@ -37,13 +43,20 @@ alike. \code{sample} is \code{NA} on the ones the series carries itself}
 \item{\code{enriched}}{the harmonised data for the samples: the submitter's free
 text read into one vocabulary, with ontology IDs}
 \item{\code{similar}}{studies closest to this project in embedding space}
-\item{\code{single_cell}}{per-sample Pentimento cell counts, species/sex/assay
-calls, and microbial flags for this project}
+\item{\code{single_cell}}{per-sample cell counts, species/sex/assay calls, and
+microbial flags for this project, from Pentimento, Seqout's read-based
+annotation, which infers sample characteristics and microbial content
+directly from the sequencing reads}
 \item{\code{sample_table}}{one row per sample: the submitted, enriched and
 Pentimento fields together. Each column has the prefix of its source
 (\code{submitted.}, \code{enriched.}, \code{pentimento.})}
-\item{\code{detail}}{the record for a sample or run accession}
+\item{\code{detail}}{the record for a sample, experiment, BioSample or run
+accession. \code{NULL} for a series or study}
 }
+
+On a Parquet connection \code{bams}, \code{similar}, \code{single_cell} and \code{sample_table}
+abort, because they need the REST API. \code{links}, \code{enriched} and \code{pubs} read
+the REST API on either backend.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

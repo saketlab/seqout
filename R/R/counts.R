@@ -21,11 +21,14 @@
 #' @param assay Assay preference: `"rna"` (default), `"adt"`, `"hto"`,
 #'   `"atac"`, or `NULL`.
 #' @param feature_type 10x feature class to keep. Overrides the one implied by
-#'   `assay`. `NULL` keeps every row.
+#'   `assay`. `NULL` takes the class that `assay` implies. With `assay = NULL`
+#'   as well, every row is kept.
 #' @param cache_dir Where downloads land. Defaults to a per-accession directory
 #'   under [tools::R_user_dir()], reused across sessions.
 #' @param progress Show download and read progress. `FALSE` suppresses it.
 #' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#'   An ArrayExpress or GEA accession (`E-*`) needs a REST connection, because
+#'   its file list is absent from the dump.
 #'
 #' @return A tibble, one row per readable unit.
 #'
@@ -211,12 +214,13 @@ seqout_counts <- function(accession, assay = "rna", feature_type = NULL,
 #' @noRd
 .urls_in_json <- function(x) {
   x[is.na(x)] <- ""
-  hits <- regmatches(x, gregexpr("\"(?:#text|url)\":\\s*\"[^\"]*\"", x))
+  # a keyed value, or a bare string of the array (one a colon follows is a key)
+  pattern <- "\"(?:#text|url)\":\\s*\"[^\"]*\"|[\\[,]\\s*\"[^\"]*\"(?!\\s*:)"
+  hits <- regmatches(x, gregexpr(pattern, x, perl = TRUE))
   lapply(hits, function(h) {
-    if (length(h) == 0) {
-      return(character(0))
-    }
-    sub("\"$", "", sub("^.*:\\s*\"", "", h))
+    urls <- sub("^.*\"([^\"]*)\"$", "\\1", h)
+    # GEO writes the literal NONE for a sample with no file
+    urls[grepl("^(https?|ftp)://", urls, ignore.case = TRUE)]
   })
 }
 
@@ -298,12 +302,17 @@ seqout_counts <- function(accession, assay = "rna", feature_type = NULL,
 #'
 #' Keeps samples that match [sample_search()] with a readable unit.
 #'
+#' Reads the REST API, as [sample_search()] does. A `counts` table built on a
+#' Parquet connection aborts.
+#'
 #' @param counts A `seqout_counts` tibble from [seqout_counts()], built on a
 #'   GSE.
 #' @param ... Filters for [sample_search()], by name, such as
 #'   `tissue = "liver"`. `study_accession` comes from `counts`.
 #' @param min_cell_count Smallest cell count to keep. Samples with no recorded
-#'   count go too. `NULL` keeps everything.
+#'   count go too. `NULL` keeps everything. When the filter leaves no sample,
+#'   as in a bulk study that records no cell counts, the search runs again
+#'   without it and a message says so.
 #'
 #' @return Matching samples, sorted by cells, with `unit` and `format`.
 #'
@@ -482,6 +491,9 @@ seqout_units <- function(counts, preferred_only = TRUE) {
 
 #' Download a unit's files and do not parse them
 #'
+#' Fetches the files of one unit into the cache directory of `counts`. Use it
+#' to read the files with another tool.
+#'
 #' @param counts A `seqout_counts` tibble from [seqout_counts()].
 #' @param sample A unit label or sample accession.
 #' @param progress Show download progress. `NULL` inherits from `counts`.
@@ -503,6 +515,10 @@ seqout_counts_files <- function(counts, sample = NULL, progress = NULL) {
 
 #' Read one unit as a counts matrix
 #'
+#' Downloads the files of one unit, unless they are cached, and reads them
+#' into a features-by-observations matrix with observation and feature
+#' metadata.
+#'
 #' @param counts A `seqout_counts` tibble from [seqout_counts()].
 #' @param sample A unit label, sample accession, or `"first"` to pick the first
 #'   preferred unit. Required when the accession holds more than one unit.
@@ -517,7 +533,9 @@ seqout_counts_files <- function(counts, sample = NULL, progress = NULL) {
 #' @param sample_metadata Join the study's sample record onto every observation.
 #'
 #' @return A `seqout_matrix`: a list with `X` (features by observations),
-#'   `obs`, `var`, `kind`, `fmt` and `evidence`.
+#'   `obs`, `var`, `kind`, `evidence`, `fmt`, `accession`, `sample`, `unit`
+#'   and `source`. A spatial unit also carries `spatial_dirs` and
+#'   `spatial_images`.
 #'
 #' @export
 #' @examples
@@ -571,13 +589,15 @@ seqout_matrix <- function(counts, sample = NULL, progress = NULL, genes = NULL,
 #' Read several studies into one matrix
 #'
 #' Each accession is read as [seqout_counts()] reads it, and the results are
-#' bound on the features they share. `obs$dataset` names the study of each
-#' cell and `obs$sample` keeps the sample of the study.
+#' bound on the features they share (`join = "inner"`) or on the union
+#' (`join = "outer"`). `obs$dataset` names the study of each cell and
+#' `obs$sample` keeps the sample of the study.
 #'
-#' Nothing is harmonised. Studies that name genes differently (Ensembl ids in
-#' one, symbols in another) share no feature, and the bind stops. See
-#' [seqout_gene_names()]. Label columns keep the names that their authors gave
-#' them. See [map_to_ontology()].
+#' Nothing is harmonised before the bind. Studies that name genes differently
+#' (Ensembl ids in one, symbols in another) share no feature, and the bind
+#' stops. See [seqout_gene_names()]. After the bind, `gene_names = TRUE`
+#' replaces Ensembl identifiers with gene symbols. Label columns keep the
+#' names that their authors gave them. See [map_to_ontology()].
 #'
 #' @param accessions GEO, ArrayExpress or GEA accessions.
 #' @param genes Keep only these features in every study. See [seqout_matrix()].
@@ -587,11 +607,10 @@ seqout_matrix <- function(counts, sample = NULL, progress = NULL, genes = NULL,
 #'   below it, because two studies often ship a file of the same name.
 #' @param ... Passed to [seqout_counts()], for example `progress`.
 #' @param gene_names Replace Ensembl gene identifiers with gene symbols after
-#'   binding.
-#' @param seed Integer seed for `max_cells` subsampling without changing the
-#'   caller's RNG state. `NULL` uses the current RNG state.
+#'   binding. `TRUE` by default.
 #' @param sample_metadata Join each study's sample record onto its cells.
 #' @inheritParams seqout_counts
+#' @inheritParams seqout_matrix
 #'
 #' @return A `seqout_matrix`, as [seqout_matrix()] returns. A warning says how
 #'   many features the shared set drops.
@@ -638,8 +657,9 @@ pool_counts <- function(accessions, genes = NULL, max_cells = NULL,
 #' spatial units with SpaceRanger coordinate, scale-factor, and tissue-image
 #' files, the default assay is named `"Spatial"` and a spatial image (`VisiumV2`
 #' or `FOV`) is attached under `Images(obj)` ready for `SpatialFeaturePlot()`.
-#' A GSE or GSM accession is resolved through [seqout_counts()].
-#' Requires SeuratObject.
+#' An accession is resolved through [seqout_counts()].
+#' Requires SeuratObject. A `VisiumV2` image is attached only when the Seurat
+#' package is installed too.
 #'
 #' @param x A `seqout_matrix` from [seqout_matrix()], one GEO/ArrayExpress/GEA
 #'   accession (`GSE*`, `GSM*`, `E-MTAB-*`, `E-GEAD-*`), or a `seqout_counts`
@@ -649,8 +669,8 @@ pool_counts <- function(accessions, genes = NULL, max_cells = NULL,
 #'   `NULL` reads every preferred unit.
 #' @param max_cells Cap on cells kept per unit, sampled at random. `NULL` keeps
 #'   all cells.
-#' @param multimodal Build one object per modality found, as extra assays.
-#'   `FALSE` reads the preferred unit of each sample.
+#' @param multimodal Add each further modality found as an extra assay of the
+#'   same object. `FALSE` reads the preferred unit of each sample.
 #' @param sample_metadata Join the study's sample record onto every cell, by the
 #'   accession the cell came from. A column already in the cell metadata wins.
 #' @param fragments Download ATAC fragments files for the selected samples and
@@ -665,10 +685,9 @@ pool_counts <- function(accessions, genes = NULL, max_cells = NULL,
 #'   are Ensembl gene identifiers. The names come from the files. When the
 #'   files give none, they come from [seqout_gene_names()] if the genevintage
 #'   package is installed. An identifier with no name is kept.
-#' @param seed Integer seed for `max_cells` subsampling without changing the
-#'   caller's RNG state. `NULL` uses the current RNG state.
+#' @inheritParams seqout_matrix
 #' @param con A `seqout_connection`, used when `x` is an accession. Defaults
-#'   to the shared connection.
+#'   to the shared connection. An `E-*` accession needs a REST connection.
 #'
 #' @return A `Seurat` object.
 #'
@@ -990,7 +1009,7 @@ seqout_seurat <- function(x, sample = NULL, max_cells = NULL, multimodal = TRUE,
 #' Convert counts to a SingleCellExperiment
 #'
 #' `X` becomes `counts`, `obs` becomes `colData`, `var` becomes `rowData`.
-#' A GSE or GSM accession is resolved through [seqout_counts()].
+#' An accession is resolved through [seqout_counts()].
 #' Requires SingleCellExperiment.
 #'
 #' Use it for bulk RNA-seq too: a `SingleCellExperiment` is a
@@ -1026,10 +1045,9 @@ seqout_seurat <- function(x, sample = NULL, max_cells = NULL, multimodal = TRUE,
 #'   are Ensembl gene identifiers. The names come from the files. When the
 #'   files give none, they come from [seqout_gene_names()] if the genevintage
 #'   package is installed. An identifier with no name is kept.
-#' @param seed Integer seed for `max_cells` subsampling without changing the
-#'   caller's RNG state. `NULL` uses the current RNG state.
+#' @inheritParams seqout_matrix
 #' @param con A `seqout_connection`, used when `x` is an accession. Defaults
-#'   to the shared connection.
+#'   to the shared connection. An `E-*` accession needs a REST connection.
 #'
 #' @return A `SingleCellExperiment` object.
 #'
@@ -1160,8 +1178,7 @@ seqout_sce <- function(x, assay_name = "counts", sample = NULL, max_cells = NULL
 #'   for `join = "outer"`, which drops nothing.
 #' @param join `"inner"` for the shared features, `"outer"` for the union with
 #'   absent features zero-filled.
-#' @param seed Integer seed for `max_cells` subsampling without changing the
-#'   caller's RNG state. `NULL` uses the current RNG state.
+#' @inheritParams seqout_matrix
 #'
 #' @return A matrix, dgCMatrix if the inputs were sparse.
 #'
@@ -1560,7 +1577,9 @@ bind_counts <- function(x, labels = NULL, max_cells = NULL, strict = FALSE,
 
 #' Read every preferred unit
 #'
-#' Broken units are skipped with a warning.
+#' Downloads and reads the preferred unit of every sample, or the units that
+#' `sample` names, into a list. A unit that cannot be read is skipped with a
+#' warning.
 #'
 #' @param counts A `seqout_counts` tibble from [seqout_counts()].
 #' @param sample Unit labels or sample accessions to read. `NULL` reads every
@@ -1716,6 +1735,8 @@ matrices <- function(counts, sample = NULL, progress = NULL, genes = NULL,
     }
     # extract to scratch and rename. Partial dest must fail cache trust
     tmp <- tempfile("untar", tmpdir = .handle(counts)$cache_dir)
+    # clears a failed extraction; a no-op after the rename
+    on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
     extract <- if (is_zip) utils::unzip else utils::untar
     extract(tar_path, files = members, exdir = tmp)
     zips <- list.files(tmp, "\\.zip$", recursive = TRUE, full.names = TRUE, ignore.case = TRUE)
@@ -1862,6 +1883,7 @@ matrices <- function(counts, sample = NULL, progress = NULL, genes = NULL,
     }
     # unzip to scratch and rename. An interrupted copy must not pass for the file
     tmp <- tempfile("unzip", tmpdir = h$cache_dir)
+    on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
     utils::unzip(zip, files = members, exdir = tmp, junkpaths = TRUE)
     got <- list.files(tmp)
     file.rename(file.path(tmp, got), file.path(h$cache_dir, got))
@@ -2467,7 +2489,7 @@ seqout_fragments <- function(counts, sample = NULL, download = FALSE,
     if (isTRUE(index)) out <- .index_fragments_tibble(out)
     out$cells <- .fragments_cells(counts, out)
   }
-  if (!all(out$indexed) && .effective_progress(counts)) {
+  if (!isTRUE(download) && !all(out$indexed) && .effective_progress(counts)) {
     cli::cli_inform(
       "No {.file .tbi} index is deposited; {.code download = TRUE} builds one (needs {.pkg Rsamtools})."
     )
@@ -2503,7 +2525,7 @@ seqout_fragments <- function(counts, sample = NULL, download = FALSE,
 #' The distinct barcodes of a fragments file, in file order
 #' @noRd
 .fragment_barcodes <- function(path) {
-  if (.Platform$OS.type == "unix" && all(nzchar(Sys.which(c("gzip", "awk"))))) {
+  if (.gzip_tools(path, c("gzip", "awk"))) {
     cmd <- sprintf("gzip -dc %s | awk -F'\\t' '!/^#/ && !seen[$4]++ { print $4 }'", shQuote(path))
     return(system(cmd, intern = TRUE))
   }
@@ -2560,8 +2582,7 @@ seqout_fragments <- function(counts, sample = NULL, download = FALSE,
 #' Write a fragments file sorted by chromosome, then start, uncompressed
 #' @noRd
 .sort_fragments <- function(src, dest) {
-  unix <- .Platform$OS.type == "unix" && all(nzchar(Sys.which(c("sort", "gzip"))))
-  if (unix) {
+  if (.gzip_tools(src, c("sort", "gzip"))) {
     # the pipe reports only the exit of sort, so a damaged file is caught here
     if (system2("gzip", c("-t", shQuote(src)), stdout = FALSE, stderr = FALSE) != 0L) {
       cli::cli_abort("{.file {src}} is not a complete gzip file.")
@@ -2817,7 +2838,8 @@ seqout_fragments <- function(counts, sample = NULL, download = FALSE,
 #' @noRd
 .name_by_gene <- function(m, quiet = FALSE) {
   ids <- rownames(m$X)
-  if (mean(grepl("^ENS[A-Z]*G[0-9]+", ids)) <= 0.5) {
+  # no rows gives NaN, which is not a majority either
+  if (!isTRUE(mean(grepl("^ENS[A-Z]*G[0-9]+", ids)) > 0.5)) {
     return(m)
   }
   vnames <- names(m$var)

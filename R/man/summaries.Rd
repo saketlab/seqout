@@ -12,7 +12,9 @@ Summaries(accessions, con = .con())
 \arguments{
 \item{accessions}{A character vector of project accessions.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+A Parquet connection reads the dump and returns only \code{accession}, \code{title}
+and \code{description}.}
 }
 \value{
 A tibble, one row per project.

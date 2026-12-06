@@ -1,8 +1,8 @@
 ---
 title: "Download Datasets and Reads"
 description: >
-  Learn how to download processed files, raw sequencing reads, and alignment BAMs
-  for genomic accessions, verify checksums, and manage data storage.
+  Download processed files, raw sequencing reads, and alignment BAMs for an
+  accession, and verify checksums.
 output:
   rmarkdown::html_document:
     self_contained: true
@@ -20,7 +20,7 @@ For this tutorial, we will download study files to disk with three functions:
 *   `DownloadRuns()`: raw reads.
 *   `DownloadBAMs()`: submitted alignment files (BAMs).
 
-Each function writes into `dest_dir`, which you must give, and makes it if necessary. Our examples use the accession as the directory name. The three functions verify checksums and skip the files that are already on disk.
+Each function needs `dest_dir`, creates the directory when it is missing, and skips the files that are already on disk. In our examples, we name the directory after the accession. `DownloadRuns()` and `DownloadBAMs()` also verify the checksums that the archive publishes.
 
 ```{r setup}
 library(seqout)
@@ -36,9 +36,9 @@ d <- SeqoutGet("GSE168652")
 head(d$supplementary, 4)
 ```
 
-A file of the series has `NA` in `sample`. Each other file belongs to one sample.
+A file that belongs to the whole series has `NA` in `sample`, and every other file belongs to one sample.
 
-For GEO, ArrayExpress and DDBJ GEA studies, `SupplementaryFiles()` lists the same files. Each row also has a download command and the result of the seqout scan for gene names that Excel damaged, for example `"SEPT1"` changed to `"1-Sep"`. If `gene_corruption` is `NULL`, seqout did not scan the file, and the file can contain damaged names:
+For GEO, ArrayExpress and DDBJ GEA studies, `SupplementaryFiles()` lists the same files. Each row also has a download command and a `gene_corruption` column, in which seqout reports what it found when it scanned the file for gene names that Excel damaged, for example `"SEPT1"` changed to `"1-Sep"`. If `gene_corruption` is `NULL`, seqout did not scan the file, and the file can contain damaged names:
 
 ```{r supp-files}
 sf <- SupplementaryFiles("GSE168652")
@@ -54,7 +54,7 @@ nrow(runs)
 head(runs[, c("run_accession", "library_layout", "fastq_bytes", "fastq_ftp")], 3)
 ```
 
-For a paired-end run, one cell holds the two read files with a semicolon between them. The checksum cells use the same format.
+For a paired-end run, one cell has the two read files with a semicolon between them. The checksum cells use the same format.
 
 `RunFiles()` divides those cells into one row for each file, with the size and the checksum of the file. It selects the same copy that `DownloadRuns()` downloads, so we can calculate the total size before we start:
 
@@ -86,13 +86,13 @@ The type of accession sets the scope:
 | GEO Sample (GSM) | That sample only. |
 | Experiment, Run, or BioSample | An error. These accessions host no processed files. |
 
-The error message asks for the accession of the parent study, so a full study does not go into a directory named for one sample or one run.
+The error keeps a full study from going into a directory named for one run or one experiment, and its message gives the parent study to use.
 
 ```{r supp-error, error = TRUE}
 DownloadSupplementary("SRR12012336", "SRR12012336")
 ```
 
-SRA, ENA, DDBJ, and GSA hold no processed supplementary files. The linked GEO or ArrayExpress records hold them, and `DownloadSupplementary()` follows the link.
+SRA, ENA, DDBJ, and GSA have no processed supplementary files. The linked GEO or ArrayExpress records have them, and `DownloadSupplementary()` follows the link.
 
 ```{r supp-ae, eval = FALSE}
 DownloadSupplementary("E-MTAB-11467", "E-MTAB-11467") # Downloads processed archives and raw files
@@ -100,11 +100,11 @@ DownloadSupplementary("E-MTAB-11467", "E-MTAB-11467") # Downloads processed arch
 
 ## Download raw reads
 
-We next download raw reads with `DownloadRuns()`. The accession sets the scope:
+We next download raw reads with `DownloadRuns()`. The accession sets how many runs it downloads:
 
-*   A run accession (SRR) downloads only that run.
-*   An experiment (SRX) or sample (SRS) accession downloads all the runs linked to it.
-*   A study or series accession (SRP/GSE) downloads all the runs of the full study.
+*   With a run accession (SRR), we download only that run.
+*   With an experiment (SRX) or sample (SRS) accession, we download all the runs linked to it.
+*   With a study or series accession (SRP/GSE), we download all the runs of the study.
 
 ```{r runs, eval = FALSE}
 DownloadRuns("SRR12012336", "SRR12012336")
@@ -116,26 +116,26 @@ The archives supply reads in different formats. The `mode` argument selects one 
 
 | Mode | Format Details |
 | --- | --- |
-| `"fastq"` | FASTQ files hosted by ENA, verified against published MD5 checksums. |
+| `"fastq"` | FASTQ files hosted by ENA. |
 | `"sra"` | NCBI's SRA format with full-quality data. |
 | `"sra_lite"` | NCBI's SRA format with binned quality scores. |
 
-Without `mode`, the function downloads the first available format in table order and gives an R warning. We recommend that you always set `mode`:
+Without `mode`, `DownloadRuns()` takes the first format that each run offers, in table order, and warns. We recommend that you always set `mode`:
 
 ```{r runs-mode, eval = FALSE}
 DownloadRuns("SRP150719", "SRP150719", mode = "fastq")
 ```
 
 > [!WARNING]
-> Binned quality scores have less detail. Use `"sra_lite"` only if smaller files are more important to you than that detail.
+> Use `"sra_lite"` only if smaller files matter more to you than full quality scores.
 
-For a study accession, the function shows the number of runs and the estimated size before the download starts:
+For a study accession, the function warns with the number of runs and the estimated size before the download starts:
 
 ```{r runs-study, eval = FALSE}
 DownloadRuns("SRP267291", "SRP267291") # Downloads 34 runs
 ```
 
-Some runs are only in requester-pays cloud buckets (AWS S3 or Google Cloud Storage), which send the bill to the caller. The function refuses `mode = "s3"` and `mode = "gcs"` for anonymous access and stops with an error. If a mirror that all users can read exists, the error message gives that mirror.
+`mode = "s3"` and `mode = "gcs"` select the copies in requester-pays cloud buckets (AWS S3 or Google Cloud Storage), which bill the caller. `DownloadRuns()` cannot read these copies with anonymous access, so it stops with an error that suggests `mode = "sra"`, the same copy over anonymous HTTPS.
 
 ### File names and integrity
 
@@ -143,23 +143,23 @@ FASTQ downloads keep the file names from ENA, for example the `_1` and `_2` suff
 
 NCBI supplies SRA files without extensions. `DownloadRuns()` adds an extension, for example `SRR12012336.sra`, or `SRR12012336_1.sra` for multi-file runs.
 
-If the archive publishes a checksum, the function verifies the file before it moves the file to its final destination. All ENA FASTQ files have a checksum. If the verification fails, the function deletes the file.
+If the archive publishes a checksum, `DownloadRuns()` verifies each file before it moves the file to its final name, and deletes a file that fails. All ENA FASTQ files have a published MD5 checksum.
 
 Each download writes to a temporary `.part` file, so an interrupted download cannot overwrite a complete file.
 
 ## Accelerating downloads
 
-When `aria2c` or `axel` is on your `PATH`, `seqout` uses it to open parallel range connections for each file. If not, it uses the built-in downloader, which can continue a partial download. `InstallAria2c()` downloads a pinned static `aria2c` for Linux, macOS, or Windows into `tools::R_user_dir("seqout", "data")` and checks its SHA-256:
+When `aria2c` or `axel` is on your `PATH`, seqout uses it to open parallel range connections for each file. If not, it uses the built-in downloader, which can continue a partial download. `InstallAria2c()` downloads a pinned static `aria2c` for Linux, macOS, or Windows into `tools::R_user_dir("seqout", "data")` and checks its SHA-256:
 
 ```{r aria2, eval = FALSE}
 InstallAria2c()
 ```
 
-You can set `SEQOUT_DOWNLOADER` to `"auto"` (default), `"aria2c"`, `"axel"`, or `"builtin"` to select a downloader. Set `SEQOUT_INSTALL_ARIA2C=true` to install `aria2c` on the first download when there is none.
+You can set `SEQOUT_DOWNLOADER` to `"auto"` (default), `"aria2c"`, `"axel"`, or `"builtin"` to select a downloader. On the first download, seqout installs `aria2c` when there is none; set `SEQOUT_INSTALL_ARIA2C=false` to prevent the install.
 
 ## Download alignment files
 
-`DownloadBAMs()` downloads the BAM files that the authors uploaded. These files hold the alignments against the reference that the authors selected. They frequently keep metadata that the raw reads do not have, for example barcode tags, methylation marks, and structural variant details.
+`DownloadBAMs()` downloads the authors' BAM files, which contain the alignments against the reference of their choice. BAM files often keep metadata that the raw reads lack, for example barcode tags, methylation marks, and structural variant details.
 
 We start with the `bams` field, which lists the files before download:
 
@@ -174,7 +174,7 @@ head(b[, c("filename", "size", "md5")], 3)
 DownloadBAMs("ERP117016", "ERP117016")
 ```
 
-Many alignment files are in requester-pays cloud storage. `DownloadBAMs()` cannot download these files with anonymous access. It lists their filenames and prints the `aws` commands that download them with your own credentials:
+Many alignment files are in requester-pays cloud storage. `DownloadBAMs()` cannot download these files with anonymous access, so it lists their filenames and prints the `aws` commands that download them with your own credentials:
 
 ```{r bams-paid}
 paid <- SeqoutGet("SRP071083")$bams
@@ -203,4 +203,4 @@ Query("SELECT count(*) FROM unified_metadata", con = con)
 | SRA, ENA, DDBJ | No | Yes | Sometimes |
 | GSA | No | Yes | Sometimes |
 
-`SeqoutGet()` resolves the cross-references between these archives, so one accession gives access to all the related files.
+`SeqoutGet()` resolves the cross-references between these archives.

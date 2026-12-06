@@ -208,27 +208,6 @@ NULL
   list(acc_col = "accession", title_col = "title", desc_col = "abstract")
 }
 
-#' SQL to parse study_publications JSON
-#' @param where_clause SQL WHERE clause (must include "sp." table alias).
-#' @noRd
-.publications_sql <- function(where_clause) {
-  sprintf("
-    SELECT
-      sp.accession,
-      sp.source,
-      json_extract_string(j, '$.doi') AS doi,
-      json_extract_string(j, '$.title') AS pub_title,
-      json_extract_string(j, '$.journal') AS journal,
-      json_extract_string(j, '$.pmid') AS pmid,
-      CAST(json_extract(j, '$.citation_count') AS INTEGER) AS citation_count
-    FROM study_publications sp,
-         LATERAL (
-           SELECT unnest(from_json(sp.publications, '[\"json\"]'::JSON)) AS j
-         )
-    %s
-  ", where_clause)
-}
-
 #' Round-trip float8 cursor text
 #'
 #' The keyset cursor must preserve rank exactly: rounding repeats or skips rows.
@@ -329,6 +308,11 @@ NULL
     res <- do.call(.api_get, c(
       list(con = con, path = path), params, list(limit = want), at
     ))
+    if (is.null(res)) {
+      # no answer, no total
+      if (!length(pages)) total <- NA_integer_
+      break
+    }
     total <- res$total %||% 0L
     rows <- .as_record_list(res$results)
     got <- length(rows)

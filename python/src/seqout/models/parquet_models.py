@@ -4,11 +4,6 @@ from typing import Any
 from pydantic import BaseModel, model_validator
 
 
-class _ExternalRef(BaseModel):
-    source: str
-    accession: str
-
-
 class Study(BaseModel):
     accession: str
     title: str

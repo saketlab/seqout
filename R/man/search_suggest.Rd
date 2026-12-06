@@ -12,14 +12,14 @@ SearchSuggest(query, con = .con())
 \arguments{
 \item{query}{Character. The query as it was typed.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A tibble of suggestions, empty when the query needs no correction.
 }
 \description{
-Suggest spelling corrections for a query
+Asks the server for a corrected spelling of \code{query}. The result has a
+\code{corrected_query} column and a \code{corrections} list column.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

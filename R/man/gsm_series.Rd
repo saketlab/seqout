@@ -13,13 +13,15 @@ GSMSeries(gsm, con = .con())
 \item{gsm}{A GEO sample accession (GSM).}
 
 \item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+A Parquet connection reads the dump first and asks the REST API when the
+dump has no answer.}
 }
 \value{
 The GSE accession, or \code{NA_character_}.
 }
 \description{
-Find the GEO series a sample belongs to
+Returns one series. A sample that several series list, such as a SuperSeries
+and its SubSeries, gets only one of them.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

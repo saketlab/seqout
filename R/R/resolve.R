@@ -3,7 +3,9 @@
 #' Resolves a run, experiment or sample to its study or series.
 #'
 #' @param accession A run, experiment or sample accession.
-#' @inheritParams project
+#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#'   A Parquet connection reads the dump first and asks the REST API when the
+#'   dump has no answer.
 #'
 #' @return The study accession, or `NA_character_` when nothing links back.
 #'
@@ -117,8 +119,13 @@ resolve_study <- function(accession, con = .con()) {
 
 #' Find the GEO series a sample belongs to
 #'
+#' Returns one series. A sample that several series list, such as a SuperSeries
+#' and its SubSeries, gets only one of them.
+#'
 #' @param gsm A GEO sample accession (GSM).
-#' @inheritParams project
+#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#'   A Parquet connection reads the dump first and asks the REST API when the
+#'   dump has no answer.
 #'
 #' @return The GSE accession, or `NA_character_`.
 #'
@@ -162,7 +169,9 @@ gsm_series <- function(gsm, con = .con()) {
 #' GEA resolves through BioProject.
 #'
 #' @param accession A series accession (GSE, E-MTAB-N, E-GEAD-N).
-#' @inheritParams project
+#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#'   Cross-references are read from the REST API on either backend. A Parquet
+#'   connection reads the project record from the dump.
 #'
 #' @return The linked study accession, or `NA_character_`.
 #'
@@ -193,7 +202,8 @@ linked_study <- function(accession, con = .con()) {
 #' Resolves a sequencing study to its GEO or ArrayExpress series.
 #'
 #' @param accession A study accession (SRP, ERP, DRP, PRJ).
-#' @inheritParams project
+#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#'   Cross-references are read from the REST API on either backend.
 #'
 #' @return The linked series accession, or `NA_character_`.
 #'
@@ -240,7 +250,8 @@ linked_geo <- function(accession, con = .con()) {
 #'   `targets` holds the linked accessions in that archive.
 #' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
-#' @return A tibble, one row per input accession.
+#' @return A tibble, one row per input accession. `input` holds the accession
+#'   as it was given.
 #'
 #' @seealso [resolve_study()], [linked_study()], [linked_geo()].
 #'

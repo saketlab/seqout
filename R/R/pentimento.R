@@ -146,20 +146,25 @@
 
 #' Determine if a study is single-cell
 #'
+#' Reports the single-cell call for one study and the evidence behind it. The
+#' call combines the deposited counts matrices with Pentimento, Seqout's
+#' read-based annotation, which infers sample characteristics and microbial
+#' content directly from the sequencing reads.
+#'
 #' `kind` describes the evidence behind the call:
 #' \describe{
 #'   \item{`matrix_and_reads`}{counts and reads, both confirmed}
-#'   \item{`matrix_reads_unscanned`}{counts plus linked FASTQ no read-derived
-#'     call confirmed yet}
+#'   \item{`matrix_reads_unscanned`}{counts plus linked FASTQ, with no
+#'     read-derived call confirmed yet}
 #'   \item{`matrix_only`}{counts, no linked reads}
 #'   \item{`reads_only`}{no parsed matrix}
 #' }
 #'
 #' @param accession A study or series accession, or one that resolves to one.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A one-row tibble, or an empty one when the accession is unknown to
-#'   both the unified catalogue and the Pentimento.
+#'   both the unified catalogue and Pentimento.
 #'
 #' @seealso [project_single_cell_summary()] for the study-level rollup,
 #'   [project_single_cell()] for the per-sample counts.
@@ -202,13 +207,16 @@ project_single_cell_status <- function(accession, con = .con()) {
 
 #' Study-level single-cell summary: cells, reads scanned, microbes
 #'
-#' @param accession A study or series accession, or one that resolves to one.
-#' @inheritParams project
+#' Returns one row for the study: its cell total, the evidence behind the
+#' single-cell call, and the number of viral and bacterial organisms detected.
 #'
-#' @return A one-row tibble, empty when the study is not in the Pentimento.
+#' @param accession A study or series accession, or one that resolves to one.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
+#'
+#' @return A one-row tibble, empty when the study is not in Pentimento.
 #'
 #' @seealso [project_single_cell_status()] when you need an answer even for a
-#'   study absent from the Pentimento.
+#'   study absent from Pentimento.
 #'
 #' @export
 #' @examplesIf SeqoutOnline()
@@ -252,12 +260,15 @@ project_single_cell_summary <- function(accession, con = .con()) {
 
 #' Studies with single-cell evidence
 #'
+#' Lists studies with single-cell evidence from deposited counts matrices or
+#' from Pentimento, Seqout's read-based annotation of the sequencing reads.
+#'
 #' `data` selects on the `kind` column, which says what a study carries:
 #'
 #' \describe{
 #'   \item{`matrix_and_reads`}{counts and reads, both confirmed}
-#'   \item{`matrix_reads_unscanned`}{counts plus linked FASTQ no read-derived
-#'     call confirmed yet}
+#'   \item{`matrix_reads_unscanned`}{counts plus linked FASTQ, with no
+#'     read-derived call confirmed yet}
 #'   \item{`matrix_only`}{counts, no linked reads}
 #'   \item{`reads_only`}{no parsed matrix}
 #' }
@@ -265,19 +276,24 @@ project_single_cell_summary <- function(accession, con = .con()) {
 #' `"any"` includes reads-only studies and warns when rows lack matrices.
 #'
 #' `reads_only` means Pentimento parsed no matrix. GEO supplementary files
-#' can contain a matrix readable by [seqout_counts()].
+#' can still contain one: [seqout_counts()] lists them and [seqout_matrix()]
+#' reads one.
 #'
 #' @param min_evidence Minimum independent measurements, 1 to 3.
 #' @param data What the study must carry: `"any"`, `"matrix"`, `"fastq"` or
 #'   `"both"`.
 #'
-#'   `"matrix"` filters server-side. Other choices read every page before
-#'   `limit` counts.
+#'   `"matrix"` filters server-side and `"any"` does not filter. `"fastq"`
+#'   and `"both"` filter the `kind` column after each page is read, so `limit`
+#'   counts the studies kept.
 #' @param limit Maximum studies. `NULL` reads all, in pages of up to 1000.
 #' @param offset Number of studies to skip.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A study tibble, one row per study.
+#'
+#' @seealso [singlecell_projects()] to filter single-cell studies by tissue,
+#'   organism and chemistry.
 #'
 #' @export
 #' @examplesIf SeqoutOnline()
@@ -364,7 +380,7 @@ single_cell_studies <- function(con = .con(),
     return(invisible(NULL))
   }
   cli::cli_warn(c(
-    "{n} of {nrow(out)} stud{?y/ies} {?has/have} no parsed counts matrix
+    "{n} of {nrow(out)} stud{?y/ies} {cli::qty(n)}{?has/have} no parsed counts matrix
      ({.val reads_only}).",
     i = "{.code data = \"matrix\"} keeps only what you can read a matrix from;
          {.code data = \"fastq\"} keeps what you can realign."
@@ -407,13 +423,14 @@ single_cell_studies <- function(con = .con(),
 #' @param offset Number of samples to skip.
 #' @param all_rows Logical. When `TRUE`, attach every microbial detection row
 #'   (including background and low-breadth rows) under `detections`.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
-#' @return A sample tibble, empty when the study is unprocessed. The `study`
-#'   and `n_samples_total` attributes carry the study row and its total. The
+#' @return A sample tibble. A study that Pentimento has not processed returns
+#'   an empty tibble with no attributes. Otherwise the `study` and
+#'   `n_samples_total` attributes carry the study row and its total, and the
 #'   `longread_chemistry` attribute carries every PacBio/Oxford Nanopore run
-#'   in the study (empty, not `NULL`, when there are none). The server only
-#'   computes it when `offset = 0`.
+#'   in the study. The server computes that run list only for `offset = 0`. It
+#'   has zero rows for any other offset and when the study has no such run.
 #'
 #' @seealso [sample_microbes()] for the per-organism detections behind the
 #'   viral and bacterial flags, [microbe_detections()] to flatten `detections`
@@ -550,11 +567,13 @@ project_single_cell <- function(accession, limit = NULL, offset = 0,
 #' @param detail Return per-run rows. The organism view stays on the
 #'   `by_organism` attribute and costs no second request.
 #' @param limit The maximum number of detection rows to read, at most 1000.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return An organism tibble, or a run-by-organism tibble when
-#'   `detail = TRUE`. `measurable`, `n_runs`, `totals`, `by_kingdom`,
-#'   `control_kingdoms` and the unpicked view are carried as attributes.
+#'   `detail = TRUE`. `measurable`, `n_runs`, `totals`, `by_kingdom` and
+#'   `control_kingdoms` are carried as attributes. The view that was not
+#'   returned is an attribute too: `detections` (per-run rows) by default,
+#'   `by_organism` when `detail = TRUE`.
 #'
 #' @seealso [project_single_cell()] for the study-wide flags.
 #'
@@ -607,7 +626,8 @@ sample_microbes <- function(accession, kind = c("all", "viral", "bacterial", "bo
   attr(out, "by_kingdom") <- by_kingdom
   attr(out, "control_kingdoms") <- unlist(res$control_kingdoms %||% list())
 
-  if (is.na(measurable) || !measurable) {
+  # NULL means no answer, not an unscreened sample
+  if (!is.null(res) && (is.na(measurable) || !measurable)) {
     cli::cli_warn(c(
       "{.val {accession}} was never screened for microbes.",
       i = "The empty result reports missing data, and rules nothing out.",
@@ -645,8 +665,9 @@ sample_microbes <- function(accession, kind = c("all", "viral", "bacterial", "bo
 #' Corpus-wide microbial detection rates by tissue
 #'
 #' Returns Pentimento detection rates per `(cohort, tissue, organism)` across
-#' screened RNA-seq runs. Cells require at least `min_studies` contributing
-#' studies and tissues with at least `min_screened` screened samples.
+#' screened RNA-seq runs. The server reports a row only when enough studies
+#' contribute to it and the tissue has enough screened samples. The two
+#' thresholds are returned as the `min_studies` and `min_screened` attributes.
 #'
 #' Use `cohort = "human"` or `"mouse"` for primary tissue samples (without
 #' cell lines, xenografts, organoids, reference RNA and TCR/BCR libraries), or

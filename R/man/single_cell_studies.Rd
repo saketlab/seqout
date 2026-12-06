@@ -22,16 +22,16 @@ SingleCellStudies(
 )
 }
 \arguments{
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 
 \item{min_evidence}{Minimum independent measurements, 1 to 3.}
 
 \item{data}{What the study must carry: \code{"any"}, \code{"matrix"}, \code{"fastq"} or
 \code{"both"}.
 
-\code{"matrix"} filters server-side. Other choices read every page before
-\code{limit} counts.}
+\code{"matrix"} filters server-side and \code{"any"} does not filter. \code{"fastq"}
+and \code{"both"} filter the \code{kind} column after each page is read, so \code{limit}
+counts the studies kept.}
 
 \item{limit}{Maximum studies. \code{NULL} reads all, in pages of up to 1000.}
 
@@ -41,13 +41,16 @@ A Parquet connection reads the dump.}
 A study tibble, one row per study.
 }
 \description{
-\code{data} selects on the \code{kind} column, which says what a study carries:
+Lists studies with single-cell evidence from deposited counts matrices or
+from Pentimento, Seqout's read-based annotation of the sequencing reads.
 }
 \details{
+\code{data} selects on the \code{kind} column, which says what a study carries:
+
 \describe{
 \item{\code{matrix_and_reads}}{counts and reads, both confirmed}
-\item{\code{matrix_reads_unscanned}}{counts plus linked FASTQ no read-derived
-call confirmed yet}
+\item{\code{matrix_reads_unscanned}}{counts plus linked FASTQ, with no
+read-derived call confirmed yet}
 \item{\code{matrix_only}}{counts, no linked reads}
 \item{\code{reads_only}}{no parsed matrix}
 }
@@ -55,7 +58,8 @@ call confirmed yet}
 \code{"any"} includes reads-only studies and warns when rows lack matrices.
 
 \code{reads_only} means Pentimento parsed no matrix. GEO supplementary files
-can contain a matrix readable by \code{\link[=seqout_counts]{seqout_counts()}}.
+can still contain one: \code{\link[=seqout_counts]{seqout_counts()}} lists them and \code{\link[=seqout_matrix]{seqout_matrix()}}
+reads one.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}
@@ -70,4 +74,8 @@ SingleCellStudies(data = "matrix", limit = 100)
 SingleCellStudies(data = "fastq", limit = 100)
 }
 \dontshow{\}) # examplesIf}
+}
+\seealso{
+\code{\link[=singlecell_projects]{singlecell_projects()}} to filter single-cell studies by tissue,
+organism and chemistry.
 }

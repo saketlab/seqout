@@ -213,7 +213,8 @@ def external_downloader() -> str | None:
 
     SEQOUT_DOWNLOADER picks one: "aria2c", "axel", "builtin", or "auto" (the
     default). "auto" takes aria2c and installs the pinned build on first use
-    when there is none, then axel.
+    when there is none, then axel. SEQOUT_INSTALL_ARIA2C=false turns the
+    install off.
     """
     want = os.environ.get("SEQOUT_DOWNLOADER", "auto").strip().lower() or "auto"
     if want == "builtin":
@@ -224,7 +225,12 @@ def external_downloader() -> str | None:
             f"{', '.join(_ACCELERATORS)}, builtin"
         )
         raise ValueError(msg)
-    if want == "auto" and not _tool_path("aria2c"):
+    if (
+        want == "auto"
+        and os.environ.get("SEQOUT_INSTALL_ARIA2C", "").lower()
+        not in ("0", "false", "no")
+        and not _tool_path("aria2c")
+    ):
         _auto_install()
     for tool in _ACCELERATORS if want == "auto" else (want,):
         if _tool_path(tool):
@@ -258,7 +264,7 @@ def _auto_install() -> None:
             return
         logger.warning(
             "installing aria2c for faster downloads; "
-            "SEQOUT_DOWNLOADER=builtin keeps to the built-in downloader"
+            "SEQOUT_INSTALL_ARIA2C=false turns this off"
         )
         try:
             aria2.install_aria2c()
@@ -608,8 +614,11 @@ def _download_file(
                 r.close()
                 # a 416 with no length (Apache) does not prove the file is whole
                 length = int(named) if named.isdigit() else _remote_size(url)
-                if length is None or length == already_downloaded:
+                if length == already_downloaded:
                     dest_path.replace(final)
+                    return
+                if length is None and dest_path == final:
+                    # nothing to check a finished file against, so it stays
                     return
                 dest_path.unlink()
                 already_downloaded = 0

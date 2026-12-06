@@ -1,7 +1,7 @@
 ---
 title: "Retrieve Dataset Citations"
 description: >
-  Learn how to retrieve BibTeX citations for publication-linked datasets, compile bibliographies, and access publication metadata.
+  Retrieve BibTeX citations for datasets with a linked publication, compile bibliographies, and read publication metadata.
 output:
   rmarkdown::html_document:
     self_contained: true
@@ -13,7 +13,7 @@ seqout::SeqoutDefault(NULL)
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```
 
-We use `Citations()` to get BibTeX entries for the papers linked to a study.
+In this vignette, we use `Citations()` to get BibTeX entries for the papers linked to a study.
 
 ```{r setup}
 library(seqout)
@@ -29,7 +29,7 @@ cat(Citations("GSE151530"))
 
 The citation key is `[FirstAuthorFamilyName][Year]`.
 
-You can write the entry to a file:
+We can write the entry to a file with `writeLines()`:
 
 ```{r write, eval = FALSE}
 writeLines(Citations("GSE151530"), "GSE151530.bib")
@@ -46,7 +46,7 @@ cat(Citations("GSE168652", type = "all"))
 
 ## Studies without publications
 
-Many studies are deposited before publication, and some have no linked paper.
+Authors deposit many studies before publication, and some studies have no linked paper.
 `Citations()` then returns `character(0)`:
 
 ```{r none}
@@ -55,8 +55,7 @@ length(Citations("CRA027437"))
 
 ## Compile a bibliography
 
-For more than one accession, `Citations()` returns one character vector. Each
-entry has the name of its accession:
+For more than one accession, `Citations()` returns one character vector, with each entry named by its accession:
 
 ```{r many}
 accessions <- c("GSE151530", "GSE168652", "SRP267291", "CRA027437")
@@ -65,14 +64,14 @@ bib <- Citations(accessions)
 length(bib)
 ```
 
-An accession without a paper adds no entry. We write the bibliography with
-`writeLines()`:
+An accession without a paper adds no entry. We write the bibliography to
+one file:
 
 ```{r many-write, eval = FALSE}
 writeLines(bib, "study-bibliography.bib")
 ```
 
-The names show which accessions gave a citation:
+The names show which accessions have a citation:
 
 ```{r many-named}
 table(names(bib))
@@ -92,7 +91,8 @@ To find studies by author or paper, refer to [Search](search.html).
 
 ## Backend support
 
-`Citations()` queries the REST API. A Parquet connection raises an error:
+`Citations()` needs the REST API, because the dump does not have the reanalysis
+publications or many release years. With a Parquet connection, `Citations()` stops with an error:
 
 ```{r parquet, error = TRUE}
 con <- SeqoutConnect("parquet", quiet = TRUE)
@@ -102,7 +102,3 @@ Citations("GSE151530", con = con)
 ```{r close, include = FALSE}
 SeqoutClose(con)
 ```
-
-> [!NOTE]
-> The dump does not have the reanalysis publications or many release years.
-> Thus, `Citations()` must use the REST API.

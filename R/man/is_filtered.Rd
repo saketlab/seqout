@@ -16,7 +16,8 @@ IsFiltered(name)
 \code{TRUE} when the name marks filtered output.
 }
 \description{
-Filtered output ranks before raw.
+Tests whether a file name marks CellRanger filtered output.
+\code{\link[=seqout_counts]{seqout_counts()}} ranks a filtered unit before a raw one.
 }
 \examples{
 IsFiltered("GSM1_filtered_feature_bc_matrix.h5")

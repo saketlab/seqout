@@ -104,3 +104,15 @@ test_that("gene names come from the symbol column when the files give one", {
   rownames(m$X) <- rownames(m$var) <- c("A", "B", "C")
   expect_equal(rownames(seqout:::.name_by_gene(m)$X), c("A", "B", "C"))
 })
+
+test_that("neighbor_agreement refuses labels that do not match the cells", {
+  neighbors <- matrix(c(2L, 1L, 4L, 3L))
+  expect_error(neighbor_agreement(neighbors, c("T", "B")), "one value for each row")
+  expect_error(neighbor_agreement(neighbors, c("T", "T", "B", "B"), batch = "a"), "one value for each row")
+  expect_error(neighbor_agreement(matrix(c(2L, 1L, 9L, 3L)), c("T", "T", "B", "B")), "between 1 and 4")
+})
+
+test_that("a matrix with no rows keeps its names and does not stop", {
+  m <- list(X = matrix(numeric(0), 0, 2, dimnames = list(NULL, c("c1", "c2"))), var = data.frame())
+  expect_identical(seqout:::.name_by_gene(m), m)
+})

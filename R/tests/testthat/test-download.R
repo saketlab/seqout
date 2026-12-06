@@ -727,7 +727,7 @@ test_that("a Windows zip unpacks to aria2c.exe", {
   expect_equal(readLines(path), "MZ fake")
 })
 
-test_that("aria2c is installed on first use only when the user has asked", {
+test_that("aria2c is installed on first use unless the user turned it off", {
   # the failure marker is looked for beside the tools directory
   home <- withr::local_tempdir()
   withr::local_envvar(R_USER_DATA_DIR = home, XDG_DATA_HOME = file.path(home, "xdg"))
@@ -743,9 +743,9 @@ test_that("aria2c is installed on first use only when the user has asked", {
       seqout:::.external_downloader()
     )
   }
-  expect_null(pick(""))
+  expect_null(pick("false"))
   expect_equal(calls, 0L)
-  expect_null(pick("true"))
+  expect_null(suppressMessages(pick("")))
   expect_equal(calls, 1L)
 })
 

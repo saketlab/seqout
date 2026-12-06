@@ -139,10 +139,24 @@ def conv(acc, to_kind):
         ("34764296", "gse", ["GSE1"]),
         ("34764296", "study", ["GSE1", "SRP1"]),  # no prefix filter, so all
         ("10.1/x", "gse", ["GSE1"]),
+        ("34764296", "run", []),  # a publication gives projects, not their runs
+        ("10.1/x", "gsm", []),
     ],
 )
 def test_convert_directions(acc, to_kind, expected):
     assert conv(acc, to_kind) == expected
+
+
+def test_a_publication_to_srp_keeps_ena_and_ddbj_studies():
+    class Sq(FakeSq):
+        def find_publication(self, *, pmid=None, doi=None):
+            accs = ("GSE1", "ERP1", "DRP1", "SRP1")
+            return SimpleNamespace(
+                projects=[SimpleNamespace(accession=a) for a in accs]
+            )
+
+    found = _convert_one(Sq(), "34764296", "34764296", "srp", _QUIET)
+    assert found == ["ERP1", "DRP1", "SRP1"]
 
 
 def test_archive_prefixes_route_to_mesh_columns():

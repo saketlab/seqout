@@ -20,7 +20,8 @@ SeqoutCountsFiles(counts, sample = NULL, progress = NULL)
 The paths of the downloaded files.
 }
 \description{
-Download a unit's files and do not parse them
+Fetches the files of one unit into the cache directory of \code{counts}. Use it
+to read the files with another tool.
 }
 \examples{
 \dontrun{

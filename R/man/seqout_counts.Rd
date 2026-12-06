@@ -52,14 +52,17 @@ experiment, not to a sample, so its units carry no sample accession.}
 \code{"atac"}, or \code{NULL}.}
 
 \item{feature_type}{10x feature class to keep. Overrides the one implied by
-\code{assay}. \code{NULL} keeps every row.}
+\code{assay}. \code{NULL} takes the class that \code{assay} implies. With \code{assay = NULL}
+as well, every row is kept.}
 
 \item{cache_dir}{Where downloads land. Defaults to a per-accession directory
 under \code{\link[tools:R_user_dir]{tools::R_user_dir()}}, reused across sessions.}
 
 \item{progress}{Show download and read progress. \code{FALSE} suppresses it.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+An ArrayExpress or GEA accession (\verb{E-*}) needs a REST connection, because
+its file list is absent from the dump.}
 }
 \value{
 A tibble, one row per readable unit.

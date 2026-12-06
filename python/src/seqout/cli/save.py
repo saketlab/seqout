@@ -61,6 +61,10 @@ def save_rows(rows: list[dict[str, Any]], save_to: Path | None) -> None:
     if suffix == ".json":
         save_to.write_text(json.dumps(rows, indent=2), encoding="utf-8")
     elif suffix == ".parquet":
+        if not rows:
+            # Parquet needs a column; no rows give none
+            msg = f"{save_to}: there are no rows to write as Parquet"
+            raise SystemExit(msg)
         duckdb.from_df(pd.DataFrame(rows)).write_parquet(str(save_to))
     elif suffix == ".rds":
         writer = _optional("rdata", "pip install 'seqout[counts]'")

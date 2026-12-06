@@ -12,8 +12,7 @@ TissueSummary(term, con = .con())
 \arguments{
 \item{term}{Character. A tissue name or UBERON term, e.g. \code{"liver"}.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A one-row tibble of totals.
@@ -28,7 +27,7 @@ resolved to one of the matched ids. \code{samples} is the matching studies'
 total sample count across all annotations.
 }
 \details{
-A term with no match 404s.
+A term with no match is an error (HTTP 404).
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

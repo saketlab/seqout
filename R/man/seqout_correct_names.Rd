@@ -35,8 +35,9 @@ SeqoutCorrectNames(
 Pass \code{x$var$symbol} when damaged symbols live in a feature column.}
 
 \item{species, release, assembly, source}{Annotation choices passed to
-genevintage. \code{NULL} detects them from the identifiers. \code{source} can be
-\code{"ensembl"}, \code{"gencode"}, or \code{"gencode_all"}.}
+genevintage. Nothing is detected here: give both \code{species} and \code{release}
+unless you give \code{mapping}. \code{source} can be \code{"ensembl"}, \code{"gencode"}, or
+\code{"gencode_all"}.}
 
 \item{mapping}{Optional annotation table with \code{id} and \code{name} columns.
 Bypasses detection and downloads. Excel correction additionally requires

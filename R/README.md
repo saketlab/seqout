@@ -1,7 +1,7 @@
 # seqout <img src="man/figures/logo.svg" align="right" height="120" alt="seqout logo" />
 
 Search and retrieve public sequencing studies from [seqout.org](https://seqout.org). Browse collections of single-cell, spatial, perturbation and long-read studies.
-Read count matrices directly into Seurat, SingleCellExperiment or AnnData.
+Read count matrices into Seurat or SingleCellExperiment objects.
 
 `seqout` can repair outdated and Excel-mangled gene names, estimate each sample's sex from expression with [SexSeek](https://github.com/saketlab/sexseek), and map free-text labels such as cell types, tissues and diseases to ontology terms.
 
@@ -12,7 +12,6 @@ Read count matrices directly into Seurat, SingleCellExperiment or AnnData.
 ```R
 install.packages("seqout")
 ```
-Getting started with the `seqout` R package is straightforward:
 
 ## Usage
 
@@ -27,7 +26,8 @@ d$samples
 d$pubs
 ```
 
-`SeqoutGet()` takes any accession and resolves the rest itself. Each field
+`SeqoutGet()` takes any accession and resolves its study and the linked
+records in other archives. Each field
 makes its request the first time you read it, and it keeps the answer.
 
 ## Two backends

@@ -250,3 +250,25 @@ test_that("one request carries both the organism and the run views", {
   expect_equal(attr(d, "by_organism")$organism, c("HPV16", "Mycoplasma_hominis"))
   expect_equal(calls, 2)
 })
+
+test_that("a request that got no answer is not reported as an unscreened sample", {
+  local_mocked_bindings(.api_get = function(con, path, ...) NULL)
+  expect_no_warning(out <- sample_microbes("GSM1", con = fake_con(backend = "api")))
+  expect_equal(nrow(out), 0)
+})
+
+test_that("the reads-only warning agrees with the count it names", {
+  out <- tibble::tibble(kind = c("reads_only", rep("matrix_only", 4)))
+  expect_warning(seqout:::.warn_reads_only(out), "1 of 5 studies has no parsed")
+})
+
+test_that("a listing that got no answer has an unknown total, not zero", {
+  local_mocked_bindings(.api_get = function(con, path, ...) NULL)
+  out <- seqout:::.walk_pages(
+    fake_con(backend = "api"), "/x", list(),
+    list(study_accession = seqout:::.pnt_chr),
+    limit = NULL
+  )
+  expect_equal(nrow(out), 0)
+  expect_true(is.na(attr(out, "total")))
+})

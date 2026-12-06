@@ -13,7 +13,7 @@ LinkedGEO(accession, con = .con())
 \item{accession}{A study accession (SRP, ERP, DRP, PRJ).}
 
 \item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+Cross-references are read from the REST API on either backend.}
 }
 \value{
 The linked series accession, or \code{NA_character_}.

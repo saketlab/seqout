@@ -22,8 +22,9 @@ DownloadDump(
 )
 }
 \arguments{
-\item{con}{A \code{seqout_connection}. Either backend works: the files are read
-from the same place both point at.}
+\item{con}{A \code{seqout_connection}. The files come from the dump location of
+the connection: \verb{<base_url>/data}, or the \code{data_dir} URL of a Parquet
+connection. The dump location must be a URL.}
 
 \item{dest_dir}{Directory to write into, created when missing. There is no
 default, so nothing lands in the working directory unasked.}
@@ -52,6 +53,7 @@ DownloadDump(
 
 con <- SeqoutConnect("parquet", data_dir = file.path(tempdir(), "seqout-dump"))
 Query("SELECT count(*) FROM unified_metadata", con = con)
+SeqoutClose(con)
 }
 }
 \seealso{

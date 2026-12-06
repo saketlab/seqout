@@ -235,6 +235,12 @@ class TestCountsManifestFragmentsModalitiesReaders:
 
 
 class TestModelsAndCsv:
+    def test_an_empty_container_leaves_the_csv_on_disk_alone(self, tmp_path):
+        out = tmp_path / "microbes.csv"
+        out.write_text("kept\n", encoding="utf-8")
+        Microbes([]).to_csv(out)
+        assert out.read_text(encoding="utf-8") == "kept\n"
+
     def test_base_container_to_csv_handles_extra_fields(self, tmp_path):
         c = Microbes(
             [

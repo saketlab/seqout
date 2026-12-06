@@ -210,3 +210,21 @@ def test_neighbor_agreement_counts_only_the_other_batch():
     out = neighbor_agreement(neighbors, labels, batch=["a", "b", "a", "a"])
     # cells 0 and 1 are in different batches and agree; 2 and 3 share a batch
     assert out.to_dict() == {"other_batch": 0.5, "labels": 1.0}
+
+
+def test_no_rows_to_parquet_is_refused_by_name(tmp_path):
+    out = tmp_path / "t.parquet"
+    with pytest.raises(SystemExit, match="no rows to write as Parquet"):
+        save_rows([], out)
+    assert not out.exists()
+
+
+@pytest.mark.filterwarnings("error")
+def test_neighbor_agreement_with_no_pair_to_count_is_nan_without_a_warning():
+    import numpy as np
+
+    from seqout import neighbor_agreement
+
+    out = neighbor_agreement(np.array([[1], [0]]), ["T", "B"], batch=["a", "a"])
+    assert out["other_batch"] == 0.0
+    assert np.isnan(out["labels"])

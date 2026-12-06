@@ -35,7 +35,7 @@
 #'
 #' `code` can be an ISO-3166-1 alpha-2 code (e.g. `"US"`, `"IN"`), an alpha-3
 #' code (`"USA"`, `"IND"`), or a country name (`"India"`, `"United States"`).
-#' Matching is case-insensitive. An unrecognized code 404s.
+#' Matching is case-insensitive. An unrecognised code is an error (HTTP 404).
 #'
 #' @param code Character. A country code (alpha-2 or alpha-3) or country name.
 #' @param con A REST `seqout_connection`. Defaults to the shared REST connection.

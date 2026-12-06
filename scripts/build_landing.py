@@ -91,7 +91,7 @@ archives from Python or R.">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"seqout",
  "applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux",
  "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},
- "license":"https://opensource.org/licenses/MIT",
+ "license":"https://opensource.org/licenses/BSD-3-Clause",
  "description":"Python and R clients for the seqout.org genomics metadata database, covering NCBI GEO, SRA, ENA, DDBJ, ArrayExpress, GEA and GSA, with counts-matrix readers for GEO supplementary files",
  "author":{"@type":"Person","name":"Saket Choudhary","url":"https://saketlab.org"},
  "url":"https://seqout.org/cli/","codeRepository":"https://github.com/saketlab/seqout",
@@ -121,7 +121,7 @@ PAGES_XML = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 FOOT = """
-<footer>seqout is MIT licensed.
+<footer>seqout is BSD-3-Clause licensed.
 <a href="https://github.com/saketlab/seqout">Source on GitHub</a>.</footer>
 </body></html>
 """
@@ -193,6 +193,7 @@ def build_llms_full(root: Path) -> str:
     ]
     sources = [docs / page for page in _nav_pages(root / "python" / "mkdocs.yml")]
     sources += sorted((root / "R" / "vignettes").glob("*.Rmd"))
+    sources += sorted((root / "R" / "vignettes" / "articles").glob("*.Rmd"))
 
     for src in sources:
         # nav names the Markdown that scripts/render_notebooks.py generates

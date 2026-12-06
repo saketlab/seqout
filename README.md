@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://seqout.org/logo-dark.webp">
     <source media="(prefers-color-scheme: light)" srcset="https://seqout.org/logo-light.webp">
-    <img src="./public/logo-light.webp" height="72" alt="Seqout">
+    <img src="https://seqout.org/logo-light.webp" height="72" alt="Seqout">
   </picture>
 </div>
 
@@ -44,7 +44,7 @@ Install with `uv`:
 uv tool install seqout
 ```
 
-or with `pip`:
+or with `pipx`:
 
 ```bash
 pipx install seqout
@@ -90,7 +90,7 @@ Learn more here: [seqout.org/cli/python](https://seqout.org/cli/python/)
 ```R
 install.packages("seqout")
 ```
-Getting started with the `seqout` R package is straightforward:
+Fetch a study, search, or query the Parquet dump:
 
 ```r
 library(seqout)
@@ -112,8 +112,7 @@ The Python and R clients fetch counts, cell-level metadata, and sample-level met
 
 Supplementary files are grouped into units that read as one matrix: a 10x triplet,
 a CellRanger `.h5`, an `.h5ad`, an `.rds` or a table. The manifest resolves them
-and downloads nothing, and the donor covariates come from the same
-accession.
+and downloads nothing.
 
 ```python
 from seqout import SeqoutListCounts
@@ -138,7 +137,7 @@ Report a bug or request a feature in [GitHub Issues](https://github.com/saketlab
 
 ## License
 
-[BSD-3-Clause license](https://github.com/saketlab/seqout-web?tab=BSD-3-Clause-1-ov-file)
+[BSD-3-Clause license](python/LICENSE)
 
 ## Citation
 

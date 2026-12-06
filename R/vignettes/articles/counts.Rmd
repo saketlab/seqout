@@ -15,14 +15,14 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 
 For this tutorial, we will read GSE297547, a study of PBMCs from patients with myasthenia gravis and healthy controls. We go from the accession to a `Seurat` object and then cluster the cells.
 
-Gene Expression Omnibus (GEO) sets no schema for supplementary files, so each author uses different formats and file names. `seqout` groups related files into units and parses each unit as a counts matrix.
+Gene Expression Omnibus (GEO) sets no schema for supplementary files, so each author uses different formats and file names. seqout groups related files into units and parses each unit as a counts matrix.
 
 To name old Ensembl IDs or repair gene names that Excel changed, refer to
 [Gene names: old identifiers and Excel errors](gene-names.html).
 
 ## Setup
 
-Sparse matrices need `Matrix`. CellRanger `.h5` and AnnData `.h5ad` files need `hdf5r`.
+We need `Matrix` for sparse matrices, and `hdf5r` to read CellRanger `.h5` and AnnData `.h5ad` files.
 
 ```{r install, eval = FALSE}
 install.packages(c("Matrix", "hdf5r"))
@@ -46,7 +46,7 @@ nrow(counts)
 head(counts[, c("unit", "sample", "format", "preferred", "has_metadata")], 8)
 ```
 
-Each row is a unit: the smallest file group that `seqout` can parse as one matrix. `unit` is the label that selects it, `sample` is its GSM accession if `seqout` can assign one, and `format` is its reader.
+Each row is a unit: the smallest file group that seqout can parse as one matrix. `unit` is the label we use to select it, `sample` is its GSM accession if seqout can assign one, and `format` names the reader that seqout uses for it.
 
 A sample can have more than one unit, for example an RNA matrix and a surface protein matrix. The labels can then have a suffix, such as `GSM8994520:h5ad`.
 
@@ -57,13 +57,13 @@ A sample can have more than one unit, for example an RNA matrix and a surface pr
 * CellRanger HDF5 files (`.h5`)
 * AnnData and MuData objects (`.h5ad`, `.h5mu`)
 * Loom files (`.loom`)
-* R serialized datasets and workspaces (`.rds`, `.RData`, `.rda`)
+* R serialised datasets and workspaces (`.rds`, `.RData`, `.rda`)
 * NanoString nCounter files (`.RCC`)
 * Delimited tables (for example CSV and TSV) and `.tar` archives
 
 </details>
 
-We next count the units of each format:
+Let's count the units of each format:
 
 ```{r formats}
 table(counts[["format"]])
@@ -82,7 +82,7 @@ Submitters frequently upload the same data in more than one format. `preferred` 
 
 </details>
 
-The file-name rules are exported, so you can use them on your own file lists:
+seqout exports its file-name rules, so you can use them on your own file lists:
 
 * `FileRole()` gives the role of a file name (`"mtx"`, `"barcodes"`, `"features"`, `"metadata"`, `"table"`, and others).
 * `GroupKey()` returns the key that the files of a 10x triplet share.
@@ -111,17 +111,17 @@ units[, c("unit", "format", "n_files", "files", "metadata_files")]
 
 ### Cell metadata detection
 
-`has_metadata` is `TRUE` when `seqout` finds embedded metadata or a sidecar:
+`has_metadata` is `TRUE` when seqout finds embedded metadata or a sidecar:
 
 * The unit format embeds observation metadata.
-* The name of a sidecar file looks like cell metadata or annotation.
+* The name of a sidecar file marks it as cell metadata or annotation.
 * A table with a generic name (`_samples.txt`, `_Info.txt`, `_cluster.csv`) sits beside a single-cell matrix.
 
-`seqout` joins the metadata file to the cells by barcode, whichever column holds it. These rules link a file to a unit:
+seqout joins the metadata file to the cells by barcode, whichever column has it. seqout links a file to a unit by these rules:
 
 * A file name with a sample identifier links the file to that sample.
 * If the name has none, all the samples in the series share the file.
-* A file that does not name the cells of a unit is skipped for that unit.
+* seqout skips a file for a unit when the file does not name the cells of that unit.
 
 <details>
 <summary>**Which barcode spellings does the join accept?**</summary>
@@ -133,17 +133,17 @@ The matrix and the table seldom spell a barcode the same way. The join accepts:
 * The dots that R writes for dashes in a matrix header (`AAACCTGAGATCGATA.1`).
 * The library tag that an integrated object puts around the barcode (`HC1_AAACCTGAGATCGATA-1`, `AAACCTGAGATCGATA-1_3`).
 
-When a table holds several libraries, the join compares only the tag that names the most cells of the unit.
+When a table has several libraries, the join compares only the tag that names the most cells of the unit.
 
 </details>
 
-The article [Harmonise deposited cell types](celltypes.html) uses these annotations across seventeen studies, three archives and seven file formats.
+We use these annotations to pool studies in [Harmonise deposited cell types](celltypes.html).
 
 ## Read one sample
 
-We next read one sample with `SeqoutMatrix()`. You can pass a unit label, a sample accession, or `sample = "first"` for the first preferred unit.
+We next read one sample with `SeqoutMatrix()`. It takes a unit label, a sample accession, or `sample = "first"` for the first preferred unit.
 
-* `genes =` keeps only the named features. `Matrices()`, `Seqout2Seurat()`, and `Seqout2SCE()` take the same argument.
+* `genes` keeps only the named features. `Matrices()`, `Seqout2Seurat()`, and `Seqout2SCE()` take the same argument.
 * Downloaded files stay in a cache under `tools::R_user_dir("seqout", "cache")` for later sessions.
 
 ```{r read-rna}
@@ -164,14 +164,15 @@ class(rna[["X"]])
 
 ### Single-cell or bulk
 
-`seqout` infers `kind` from the row labels and the shape:
+For some formats, seqout knows `kind` from the format alone: a 10x, `.h5ad`, `.h5mu` or `.loom` unit is `single_cell`, and an nCounter `.RCC` unit is `bulk`. For the other formats, seqout infers `kind` from the observation labels (the row names of `obs`) and the number of observations:
 
 * Labels that look like barcodes imply `single_cell`.
 * Labels that look like GSM accessions imply `bulk`.
+* A matrix with no more observations than the series has samples is `bulk`.
 * 32 observations or fewer imply `bulk`.
 * 400 observations or more imply `single_cell`.
 
-A matrix with 33 to 399 observations stays `unknown`, because small bulk studies and Smart-seq plates both have sizes in that range.
+Otherwise, a matrix with 33 to 399 observations stays `unknown`, because small bulk studies and Smart-seq plates both have sizes in that range.
 
 ```{r evidence}
 rna[["kind"]]
@@ -180,16 +181,16 @@ rna[["evidence"]]
 
 ### Examining the cell annotations
 
-We print the structure of `obs`:
+Here, we print the structure of `obs`, which has the author's annotations for each cell:
 
 ```{r obs-rna}
 str(rna[["obs"]])
 ```
 
-Column names come from the submitted file. In this study, `type1` is the experimental group and `type3` is the donor ID.
+seqout keeps the column names of the submitted file. In this study, `type1` is the experimental group and `type3` is the donor ID.
 
 > [!WARNING]
-> Examine `var` before you do a marker-based analysis. In this study, the author anonymized the gene names.
+> Examine `var` before you do a marker-based analysis. Marker sets match on the row names, so check that these are gene symbols.
 
 ```{r gene-names}
 head(rownames(rna[["var"]]), 5)
@@ -197,7 +198,7 @@ head(rownames(rna[["var"]]), 5)
 
 ## Reading multimodal samples
 
-The `assay` column gives the modality of a unit: `rna`, `adt`, `hto`, or `atac`. `seqout` reads it from the file names. This study has gene expression and a surface antibody panel for each sample:
+The `assay` column gives the modality of a unit: `rna`, `adt`, `hto`, or `atac`. seqout reads it from the file names. This study has gene expression and a surface antibody panel for each sample:
 
 ```{r assays}
 table(counts[["assay"]], useNA = "ifany")
@@ -212,20 +213,20 @@ Assays(mm)
 mm[["ADT"]]
 ```
 
-`Seqout2SCE()` does the same and keeps the other modalities as `altExp()` entries. To read only the preferred unit, you can pass `multimodal = FALSE`.
+`Seqout2SCE()` does the same and keeps the other modalities as `altExp()` entries. To read only the preferred unit, pass `multimodal = FALSE`.
 
-A 10x multiome puts genes and peaks in one matrix and marks each row in `var$feature_type`. `Seqout2Seurat()` divides the matrix into an `RNA` assay and an `ATAC` assay.
+A 10x Multiome matrix has genes and peaks together and marks each row in `var$feature_type`. `Seqout2Seurat()` splits the matrix into an `RNA` assay and an `ATAC` assay.
 
 ### List ATAC fragments
 
-Peak counts use one peak set. Signac can use fragments for coverage tracks, re-quantification, and QC. Here we list the fragment files of a second study before download:
+A peak matrix is tied to one peak set, whereas Signac can use the fragments files for coverage tracks, re-quantification, and QC. Here, we list the fragments files of a second study with `SeqoutFragments()`, before any download:
 
 ```{r fragments}
 atac <- SeqoutListCounts("GSE156478")
 SeqoutFragments(atac)[, c("sample", "file", "indexed")]
 ```
 
-`download = TRUE` downloads the files and fills `path`. If GEO has a `.tbi` or `.tbi.gz` index, `seqout` downloads it too. If not, `seqout` builds one with Rsamtools. Signac can then read the file:
+With `download = TRUE`, seqout downloads the files and fills `path`. It also downloads the `.tbi` or `.tbi.gz` index when GEO has one and builds one with Rsamtools when GEO has none, so that Signac can read the file:
 
 ```{r fragments-download, eval = FALSE}
 frags <- SeqoutFragments(atac, sample = "GSM5065524", download = TRUE)
@@ -245,7 +246,7 @@ SpatialFeaturePlot(sp, features = "nCount_Spatial")
 
 ### Read one modality
 
-To read one modality, we set the `assay` preference in `SeqoutListCounts()`:
+To read one modality, we set the `assay` argument of `SeqoutListCounts()`, which changes the modality that `preferred` marks:
 
 ```{r read-adt}
 adt_m <- SeqoutListCounts(ACCESSION, assay = "adt") |>
@@ -255,7 +256,7 @@ dim(adt_m[["X"]])
 rownames(adt_m[["var"]])
 ```
 
-For 10x data, `feature_type` controls the feature class filter. This ADT unit has cell type classifications in `obs`:
+For 10x data, `feature_type` controls the feature class filter. This ADT unit has cell-type labels in `obs`:
 
 ```{r celltype}
 head(sort(table(adt_m[["obs"]][["Cell_Type_Experimental"]]), decreasing = TRUE))
@@ -263,7 +264,7 @@ head(sort(table(adt_m[["obs"]][["Cell_Type_Experimental"]]), decreasing = TRUE))
 
 ## Join the study metadata
 
-We get the donor demographics and the study design from `SeqoutGet()`.
+To add the study design to the cells, we get the study with `SeqoutGet()`. The design is in `meta` and the donor demographics are in `samples`.
 
 ```{r project}
 d <- SeqoutGet(ACCESSION)
@@ -272,20 +273,20 @@ d[["meta"]][["title"]]
 d[["meta"]][["overall_design"]]
 ```
 
-We select the design columns from the `samples` field:
+From `samples`, which has one row for each sample, we select the design columns:
 
 ```{r design}
 design <- d[["samples"]][, c("accession", "title", "age", "Sex", "tissue")]
 head(design)
 ```
 
-The GSM accession of a matrix unit finds its row in the design:
+We use the GSM accession of a matrix unit to select its row in the design:
 
 ```{r join}
 design[design[["accession"]] == rna[["accession"]], ]
 ```
 
-We select three samples for the remaining sections. `CountsSamples()` joins samples to units. The donor IDs from the author are in `obs`, so we check the donors after the conversion to Seurat.
+We select three samples for the remaining sections and find their units with `CountsSamples()`, which joins samples to units. The author's donor IDs are in `obs`, so we check the donors after the conversion to Seurat.
 
 ```{r cross-check}
 picked <- c("GSM8994520", "GSM8994523", "GSM8994533")
@@ -305,11 +306,11 @@ Seqout2Seurat(m1, project = picked[1])
 
 Cell annotations in `obs` become Seurat `meta.data`. Feature annotations in `var`, such as the gene symbol beside an Ensembl identifier, become the feature metadata of the assay (`obj[["RNA"]][[]]`).
 
-By default (`gene_names = TRUE`), `Seqout2Seurat()` and `Seqout2SCE()` name the RNA features by gene name where the row names are Ensembl identifiers. Pass `gene_names = FALSE` to keep the original Ensembl identifiers.
+By default, `Seqout2Seurat()` and `Seqout2SCE()` name the RNA features by gene name where the row names are Ensembl identifiers. `gene_names = FALSE` keeps the identifiers.
 
-* The names come from the files.
-* When the files give none, they come from [`SeqoutGeneNames()`](../reference/seqout_gene_names.html) if the genevintage package is installed; otherwise the Ensembl identifiers are kept.
-* Identifiers with no name are kept.
+* seqout takes the names from the files when the files have them.
+* When the files have none, it calls [`SeqoutGeneNames()`](../reference/seqout_gene_names.html), which needs the `genevintage` package. Without the package, it keeps the Ensembl identifiers.
+* It also keeps an identifier that has no name.
 
 ```{r seurat-gene-names, eval = FALSE}
 Seqout2Seurat("GSM8730271", gene_names = FALSE)
@@ -326,11 +327,11 @@ sce
 head(SingleCellExperiment::colData(sce), 3)
 ```
 
-`SingleCellExperiment` is an optional Bioconductor dependency: `BiocManager::install("SingleCellExperiment")`. You can pass `assay_name` to use a different assay slot.
+`SingleCellExperiment` is an optional Bioconductor dependency: `BiocManager::install("SingleCellExperiment")`. `assay_name` selects a different assay slot.
 
 ### Going from an accession to an object
 
-Each function takes its subject as the first argument, so the native pipe goes from an accession to an object. `Seqout2SCE()` works in the same chain.
+Here, we chain the calls with the native pipe. `Seqout2SCE()` works in the same chain.
 
 ```{r pipe-seurat, message = FALSE, warning = FALSE}
 gsm_obj <- "GSM8994520" |>
@@ -345,9 +346,9 @@ gse_obj <- ACCESSION |>
 head(gse_obj[[]][, c("sample", "type1", "type3")], 3)
 ```
 
-The GSE form reads each selected unit, keeps its cell metadata, binds the shared features, and adds a `sample` column.
+Given a GSE accession, `Seqout2Seurat()` reads each selected unit, keeps its cell metadata, binds the units on their shared features, and adds a `sample` column.
 
-A list function such as `SingleCellStudies()` takes a connection from the pipe, and a cohort search takes its filters:
+The pipe also works for discovery. `SingleCellStudies()` takes a connection as its subject, and `SampleSearch()` takes a list of filters:
 
 ```{r pipe-discover}
 SeqoutConnect("api") |>
@@ -361,7 +362,7 @@ list(tissue = "blood", assay = "scRNA-seq", has_matrix = TRUE) |>
 
 ### Read several samples into one object
 
-We next read the three selected samples in one call, with a cell limit for each. Each cell gets the study covariates. For a series-level matrix, `seqout` matches the columns to GSM accessions by title, description, or characteristic.
+We next read the three selected samples in one call, with a cell limit for each. seqout adds the study covariates to each cell. For a series-level matrix, seqout matches the columns to GSM accessions by title, description, or characteristic.
 
 ```{r seurat-build, message = FALSE, warning = FALSE}
 set.seed(1)
@@ -390,7 +391,7 @@ unique(pbmc[[]][, c("sample", "title", "type1", "type3")])
 
 ### Cluster the cells
 
-We run the standard Seurat steps: normalize with `SCTransform()`, reduce the dimensions, and find the clusters.
+We run the standard Seurat steps: normalise with `SCTransform()`, reduce the dimensions, and find the clusters.
 
 ```{r sctransform, message = FALSE, warning = FALSE}
 pbmc <- SCTransform(pbmc, vars.to.regress = "percent.mt", verbose = FALSE)
@@ -402,19 +403,19 @@ pbmc <- FindClusters(pbmc, resolution = 0.4, verbose = FALSE)
 pbmc
 ```
 
-Here we plot the clusters:
+Here, we plot the clusters on the UMAP:
 
 ```{r umap-clusters, fig.width = 6, fig.height = 5, message = FALSE, warning = FALSE}
 DimPlot(pbmc, label = TRUE) + ggplot2::ggtitle("Clusters")
 ```
 
-We color the same cells by the study metadata:
+We colour the same cells by donor, group and sex:
 
 ```{r umap-metadata, fig.width = 10, fig.height = 4.5, message = FALSE, warning = FALSE}
 DimPlot(pbmc, group.by = c("donor", "group", "Sex"), ncol = 3)
 ```
 
-We can also compare the cell composition of the two groups:
+The table gives the share of each cluster in the two groups:
 
 ```{r composition}
 round(prop.table(table(pbmc$seurat_clusters, pbmc$group), margin = 2), 3)
@@ -438,7 +439,7 @@ pbmc[["celltype"]] <- unname(labels[as.character(pbmc$seurat_clusters)])
 
 ## Read many units or get local files
 
-`Matrices()` reads the preferred units into a named list of `seqout_matrix` objects and downloads all the files in one pass. If it cannot parse a unit, it gives an R warning and reads the others.
+`Matrices()` reads the preferred units into a named list of `seqout_matrix` objects and downloads all the files in one pass. If it cannot parse a unit, it warns and reads the others.
 
 ```{r whole-study, eval = FALSE}
 mats <- Matrices(counts)
@@ -448,7 +449,7 @@ mats <- Matrices(counts)
 
 * `join = "inner"` (the default) keeps the shared features.
 * `join = "outer"` keeps the union and fills the absent features with zero. We recommend it when samples have different feature sets, such as scATAC-seq peak or bin sets.
-* `strict = TRUE` makes a lost feature an error.
+* With `strict = TRUE`, `BindCounts()` stops with an error if the join would drop a feature.
 
 ```{r bind, eval = FALSE}
 merged <- BindCounts(Matrices(counts, sample = picked),
@@ -464,7 +465,7 @@ merged_union <- BindCounts(Matrices(counts, sample = picked),
 
 ### Pool several studies
 
-`PoolCounts()` reads each accession as `SeqoutCounts()` does and binds the results on their shared features. `obs$dataset` names the study of each cell, and `obs$sample` keeps its sample. `seed` makes the `max_cells` sample reproducible:
+`PoolCounts()` reads each accession as `SeqoutListCounts()` lists it and binds the results on their shared features. `obs$dataset` names the study of each cell, and `obs$sample` keeps its sample. `seed` makes the `max_cells` sample reproducible:
 
 ```{r pool, eval = FALSE}
 pooled <- PoolCounts(
@@ -474,9 +475,9 @@ pooled <- PoolCounts(
 table(pooled$obs$dataset)
 ```
 
-`PoolCounts()` does not harmonise the studies. If one study uses Ensembl IDs and another uses gene symbols, they share no features and the bind stops; see the [gene names](gene-names.html) vignette. Label columns keep the names that their authors gave, so use `OntologyMatch()` to put them on one vocabulary.
+`PoolCounts()` does not harmonise the studies. If one study uses Ensembl IDs and another uses gene symbols, they share no features and the bind stops. See [Gene names: old identifiers and Excel errors](gene-names.html). The label columns keep each author's own wording, so use `OntologyMatch()` to map the labels to one vocabulary.
 
-`SeqoutCountsFiles()` downloads the files of a unit without a parse and returns their local paths:
+`SeqoutCountsFiles()` downloads the files of a unit without parsing them and returns their local paths:
 
 ```{r files, eval = FALSE}
 paths <- SeqoutCountsFiles(counts, sample = "GSM8994520")
@@ -490,7 +491,7 @@ The same functions read bulk series:
 * `BindCounts()` returns a genes-by-samples matrix.
 * `CountsDesign()` returns the sample characteristics as `colData`.
 * A one-column bulk unit gets the name of its GSM. In `Seqout2SCE()`, `colData()$label` keeps the submitter's column name.
-* `seqout` removes the htseq and STAR summary rows (`__no_feature`, `N_unmapped`, and the others), so the library-size estimate excludes them.
+* seqout removes the HTSeq and STAR summary rows (such as `__no_feature` and `N_unmapped`), so the library-size estimate excludes them.
 
 ```r
 library(DESeq2)
@@ -516,8 +517,4 @@ dds <- DESeq(dds)
 results(dds, contrast = c("condition", "NASH_F4", "control"))
 ```
 
-## Limit the download
-
-GEO supplementary data can be large. We recommend `sample` to read only selected samples or units, and `max_cells` while you develop a workflow.
-
-To estimate donor sex from bulk or single-cell count matrices, refer to [Estimating sample sex](sex-estimation.html).
+To estimate donor sex from bulk or single-cell counts matrices, refer to [Estimating sample sex](sex-estimation.html).

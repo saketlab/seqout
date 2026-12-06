@@ -62,3 +62,19 @@ test_that("paper() refuses to guess rather than looking up the wrong paper", {
     "not both"
   )
 })
+
+test_that("paper trims white space around an identifier", {
+  seen <- mock_pages(list(list(projects = list())))
+  paper(" 34764296 ", con = fake_con(backend = "api"))
+  expect_equal(seen()[[1]]$pmid, "34764296")
+})
+
+test_that("project_citations reads REST on a Parquet connection, with no dump query", {
+  local_mocked_bindings(
+    .api_get = function(con, path, ...) list(list(doi = "10.1/x")),
+    .db_query = function(...) stop("the dump has no publications table"),
+    .package = "seqout"
+  )
+  out <- project_citations("GSE1", con = fake_con())
+  expect_equal(out$doi, "10.1/x")
+})

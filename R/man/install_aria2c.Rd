@@ -20,14 +20,15 @@ Downloads an \code{aria2c} for this machine (Linux, macOS or Windows) into the p
 directory, \code{\link[tools:R_user_dir]{tools::R_user_dir()}}. Downloads then open several connections
 to each file. The archive comes from
 a pinned release and is unpacked only if its SHA-256 is the one recorded in
-the package. Nothing else on the machine is changed.
+the package. The check needs R 4.5.0 or later, or the openssl package.
+Nothing else on the machine is changed.
 }
 \details{
 An \code{aria2c} or \code{axel} already on the \code{PATH} is used without this. The
 environment variable \code{SEQOUT_DOWNLOADER} chooses between \code{"aria2c"},
 \code{"axel"}, \code{"builtin"} (curl) and \code{"auto"}, the default, which prefers
-aria2c. With \code{SEQOUT_INSTALL_ARIA2C=true} (in \code{.Renviron}, say) the first
-download installs it when there is none.
+aria2c. The first download installs it when there is none;
+\code{SEQOUT_INSTALL_ARIA2C=false} (in \code{.Renviron}, say) turns that off.
 }
 \examples{
 \dontrun{

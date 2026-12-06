@@ -116,6 +116,8 @@ seqout_connect <- function(backend = c("api", "parquet"),
 
 #' Set the process-wide default connection
 #'
+#' A function called with no `con` argument uses this connection.
+#'
 #' @param con A `seqout_connection`, or `NULL` to go back to the built-in
 #'   REST default.
 #'
@@ -275,7 +277,7 @@ seqout_default <- function(con) {
 
 #' Register the remote Parquet views
 #'
-#' Views are lazy. Catalog reads need them registered first.
+#' Views are lazy. Catalogue reads need them registered first.
 #'
 #' @param con A Parquet `seqout_connection` from [seqout_connect()].
 #' @param tables Which tables to register. Defaults to all of them.

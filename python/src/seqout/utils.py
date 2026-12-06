@@ -45,7 +45,7 @@ def _run_files_to_fetch(
 def _url_destinations(
     urls: list[str], out_dir: Path, names: list[str] | None = None
 ) -> dict[str, Path]:
-    """Map each normalized URL to its path in out_dir, named by `names` if given."""
+    """Map each normalised URL to its path in out_dir, named by `names` if given."""
     dest: dict[str, Path] = {}
     for url, name in zip(urls, names or [None] * len(urls), strict=True):
         normalized = _normalize_url(url)
@@ -54,7 +54,7 @@ def _url_destinations(
 
 
 def _md5_by_url(urls: list[str], md5s: list[str | None] | None) -> dict[str, str]:
-    """Key each checksum by its normalized URL, as `_url_destinations` keys paths."""
+    """Key each checksum by its normalised URL, as `_url_destinations` keys paths."""
     return {
         _normalize_url(u): m for u, m in zip(urls, md5s or [], strict=bool(md5s)) if m
     }
@@ -90,7 +90,7 @@ def country_name_to_code(name: str, *, alpha2: bool = False) -> str | None:
     Return the ISO 3166-1 code for a country name, or None.
 
     Returns an alpha-3 code by default (`"IND"`), or alpha-2 (`"IN"`) when
-    `alpha2=True`. Matching is case-insensitive and recognizes common short
+    `alpha2=True`. Matching is case-insensitive and recognises common short
     names such as `"United States"` and `"UK"`.
     """
     cleaned = name.strip()

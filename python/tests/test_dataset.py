@@ -108,7 +108,7 @@ def test_unknown_accession_says_what_is_accepted():
     with pytest.raises(SeqoutError) as e:
         sq.get("not an accession")
     msg = str(e.value)
-    assert "not an accession this library recognizes" in msg
+    assert "not an accession this library recognises" in msg
     assert "GSA" in msg
     assert "ArrayExpress" in msg
     assert "sq.search" in msg

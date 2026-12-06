@@ -748,6 +748,22 @@ def test_a_tar_with_no_matrix_leaves_no_cache_directory(tmp_path):
     assert not list(cache.glob("*.extracted"))
 
 
+def test_a_broken_tar_leaves_no_scratch_directory(tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "GSE1_RAW.tar").write_bytes(b"not a tar")
+    with pytest.raises(tarfile.ReadError):
+        _handle(tmp_path)._expand_tar(_raw_tar_unit())
+    assert [p.name for p in cache.iterdir()] == ["GSE1_RAW.tar"]
+
+
+def test_reading_one_unit_of_a_study_with_none_says_so(tmp_path, monkeypatch):
+    counts = _handle(tmp_path)
+    monkeypatch.setattr(counts, "units", lambda **_kw: [])
+    with pytest.raises(KeyError, match="no readable units in GSE1"):
+        counts._one(None)
+
+
 def test_a_matrix_takes_the_name_files_of_its_lengths(tmp_path):
     # GSE207192: four matrices, a gene file for each, one cell file for each pair
     pytest.importorskip("scipy")

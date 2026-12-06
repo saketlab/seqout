@@ -74,6 +74,10 @@ seqout_gene_names <- function(x, ids = NULL, species = NULL, release = NULL,
 #' @inheritParams seqout_gene_names
 #' @param ids Gene names to repair, in matrix row order. Defaults to row names.
 #'   Pass `x$var$symbol` when damaged symbols live in a feature column.
+#' @param species,release,assembly,source Annotation choices passed to
+#'   genevintage. Nothing is detected here: give both `species` and `release`
+#'   unless you give `mapping`. `source` can be `"ensembl"`, `"gencode"`, or
+#'   `"gencode_all"`.
 #' @return See [seqout_gene_names()]. Status is `"corrected"`, `"ambiguous"`,
 #'   `"unresolved"`, or `"unchanged"`. The audit preserves damaged input tokens.
 #' @seealso [seqout_gene_names()]

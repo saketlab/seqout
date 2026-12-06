@@ -36,7 +36,7 @@
 #' platform. `studies_long_read_only` did not. The remainder have no
 #' experiment rows to judge by (GEO-only entries).
 #'
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @return A one-row tibble of totals.
 #'
 #' @seealso [longread_facets()] for the filter values, [longread_projects()]
@@ -77,7 +77,7 @@ longread_summary <- function(con = .con()) {
 #' Study counts per technology, platform, instrument model, library strategy,
 #' organism, archive, chemistry and year.
 #'
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @return A tibble with `facet`, `value` and `studies` columns.
 #'
 #' @seealso [longread_projects()].
@@ -154,8 +154,9 @@ longread_facets <- function(con = .con()) {
 #' @param offset Number of studies to skip.
 #' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
-#' @return A study tibble, with a `total` attribute for the filtered count
-#'   before `limit` cut it.
+#' @return A study tibble, with a `total` attribute for the number of studies
+#'   the server matched before `limit` cut it. `is_single_cell` filters
+#'   locally, so `total` does not reflect it.
 #'
 #' @seealso [longread_summary()], [longread_facets()],
 #'   [project_longread_chemistry()] for one study's per-run detail.
@@ -215,13 +216,12 @@ longread_projects <- function(technology = NULL, platform = NULL,
 #' `instrument_model` alone, `unknown` otherwise.
 #'
 #' @param accession A study or series accession, or one that resolves to one.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A run tibble, empty when the study has no long-read runs.
 #'
 #' @seealso [project_single_cell()], whose `longread_chemistry` attribute
-#'   answers the same question restricted to the study's first page of
-#'   samples.
+#'   carries the same run list when `offset = 0`.
 #'
 #' @export
 #' @examplesIf SeqoutOnline()

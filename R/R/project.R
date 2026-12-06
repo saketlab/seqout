@@ -150,6 +150,8 @@ project_runs <- function(study, full = FALSE, con = .con()) {
 #' REST only: the dump lacks cross-references.
 #'
 #' @inheritParams project
+#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#'   The REST API is read on either backend.
 #' @return A tibble with cross-reference entries.
 #' @keywords internal
 project_xref <- function(accession, con = .con()) {
@@ -164,6 +166,8 @@ project_xref <- function(accession, con = .con()) {
 #' REST only: enrichment is absent from the dump.
 #'
 #' @inheritParams project
+#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#'   The REST API is read on either backend.
 #' @return A tibble with enriched sample metadata (v3 if available, else v1).
 #' @keywords internal
 project_enriched <- function(accession, con = .con()) {
@@ -181,6 +185,8 @@ project_enriched <- function(accession, con = .con()) {
 #' @inheritParams project
 #' @param type One of `"original"` or `"all"`.
 #' @param format One of `"tibble"` (default) or `"bibtex"`.
+#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#'   The REST API is read on either backend.
 #' @return A tibble with citation data, or a character string of BibTeX.
 #' @keywords internal
 project_citations <- function(accession, type = "original",
@@ -190,35 +196,18 @@ project_citations <- function(accession, type = "original",
   type <- match.arg(type, c("original", "all"))
   format <- match.arg(format, c("tibble", "bibtex"))
 
-  from_api <- function() {
-    if (format == "bibtex") {
-      # 404 means no linked paper
-      return(.api_get_text(con, paste0("/project/", accession, "/cite"),
-        type = type, format = "bibtex", null_on = 404L
-      ) %||% character(0))
-    }
-    .records_to_tibble(.as_record_list(
-      .api_get(con, paste0("/project/", accession, "/cite"),
-        type = type, format = "json"
-      )
-    ))
+  # the dump has no publications table, so either backend reads REST
+  if (format == "bibtex") {
+    # 404 means no linked paper
+    return(.api_get_text(con, paste0("/project/", accession, "/cite"),
+      type = type, format = "bibtex", null_on = 404L
+    ) %||% character(0))
   }
-
-  if (identical(con$backend, "parquet")) {
-    # BibTeX is API-only. The dump answers tibble form
-    if (format == "bibtex") {
-      return(from_api())
-    }
-    # dump lacks study_publications
-    return(tryCatch(
-      .db_query(con, .publications_sql("WHERE sp.accession = ?"),
-        params = list(accession)
-      ),
-      error = function(e) from_api()
-    ))
-  }
-
-  from_api()
+  .records_to_tibble(.as_record_list(
+    .api_get(con, paste0("/project/", accession, "/cite"),
+      type = type, format = "json"
+    )
+  ))
 }
 
 #' @noRd

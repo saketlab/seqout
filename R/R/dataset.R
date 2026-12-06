@@ -5,6 +5,12 @@
 #' The fields are:
 #'
 #' \describe{
+#'   \item{`project`}{the accession of the series or study this accession
+#'     belongs to}
+#'   \item{`sra`}{the sequencing study: the project itself, or the study
+#'     linked to a GEO, ArrayExpress or GEA series. `NA` when none is linked}
+#'   \item{`geo`}{the GEO, ArrayExpress or GEA series: the project itself, or
+#'     the series linked to a sequencing study. `NA` when none is linked}
 #'   \item{`meta`}{the project record: title, summary, design, dates, files}
 #'   \item{`samples`}{one record per sample}
 #'   \item{`experiments`}{one record per library preparation}
@@ -18,13 +24,20 @@
 #'   \item{`enriched`}{the harmonised data for the samples: the submitter's free
 #'     text read into one vocabulary, with ontology IDs}
 #'   \item{`similar`}{studies closest to this project in embedding space}
-#'   \item{`single_cell`}{per-sample Pentimento cell counts, species/sex/assay
-#'     calls, and microbial flags for this project}
+#'   \item{`single_cell`}{per-sample cell counts, species/sex/assay calls, and
+#'     microbial flags for this project, from Pentimento, Seqout's read-based
+#'     annotation, which infers sample characteristics and microbial content
+#'     directly from the sequencing reads}
 #'   \item{`sample_table`}{one row per sample: the submitted, enriched and
 #'     Pentimento fields together. Each column has the prefix of its source
 #'     (`submitted.`, `enriched.`, `pentimento.`)}
-#'   \item{`detail`}{the record for a sample or run accession}
+#'   \item{`detail`}{the record for a sample, experiment, BioSample or run
+#'     accession. `NULL` for a series or study}
 #' }
+#'
+#' On a Parquet connection `bams`, `similar`, `single_cell` and `sample_table`
+#' abort, because they need the REST API. `links`, `enriched` and `pubs` read
+#' the REST API on either backend.
 #'
 #' @param con A `seqout_connection`. Defaults to the shared REST connection.
 #' @param accession Any accession Seqout holds.
@@ -48,7 +61,7 @@ seqout_get <- function(accession, con = .con()) {
   if (is.na(kind)) {
     shapes <- .sq_shapes
     cli::cli_abort(c(
-      "{.val {accession}} is not an accession this library recognizes.",
+      "{.val {accession}} is not an accession this library recognises.",
       "i" = "Expected one of: {shapes}",
       "i" = "To search for it as text instead, use {.fn seqout_search}."
     ))

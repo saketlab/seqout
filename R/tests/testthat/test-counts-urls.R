@@ -17,11 +17,11 @@ test_that("a url key is read as well as a text key", {
 })
 
 test_that("one list is returned per input string, in order", {
-  out <- seqout:::.urls_in_json(c('[{"#text": "a"}]', "[]", '[{"#text": "b"}]'))
+  out <- seqout:::.urls_in_json(c('[{"#text": "ftp://h/a"}]', "[]", '[{"#text": "ftp://h/b"}]'))
   expect_length(out, 3)
-  expect_equal(out[[1]], "a")
+  expect_equal(out[[1]], "ftp://h/a")
   expect_equal(out[[2]], character(0))
-  expect_equal(out[[3]], "b")
+  expect_equal(out[[3]], "ftp://h/b")
 })
 
 test_that("a sample with no supplementary data yields no urls", {
@@ -51,4 +51,14 @@ test_that("records carrying neither key are dropped, not turned into NA", {
 test_that("an empty record list gives no urls", {
   expect_equal(seqout:::.urls_in_records(list()), character(0))
   expect_equal(seqout:::.urls_in_records(NULL), character(0))
+})
+
+test_that("bare url strings are read, and the NONE placeholder is not a url", {
+  expect_equal(
+    seqout:::.urls_in_json('["ftp://host/a.h5", "ftp://host/b.h5"]')[[1]],
+    c("ftp://host/a.h5", "ftp://host/b.h5")
+  )
+  expect_equal(seqout:::.urls_in_json('[{"@type": "H5", "#text": "ftp://host/a.h5"}]')[[1]], "ftp://host/a.h5")
+  expect_equal(seqout:::.urls_in_json('[{"#text": "NONE"}]')[[1]], character(0))
+  expect_equal(seqout:::.urls_in_json('["NONE"]')[[1]], character(0))
 })

@@ -24,7 +24,7 @@ MicrobeDetections(
 \item{validated_only}{Keep only detections that pass the stored gates.}
 
 \item{columns}{Detection fields to keep. The default set covers the organism,
-its class and the two evidence measures.}
+its class and kingdom, and the two evidence measures.}
 }
 \value{
 A tibble of \code{sample} plus the requested detection fields, empty when

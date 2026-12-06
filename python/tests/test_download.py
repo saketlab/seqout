@@ -64,6 +64,8 @@ def serve(monkeypatch):
         server = _Server(**kw)
         monkeypatch.setattr(helpers._session, "get", server.get)
         monkeypatch.setattr(helpers.time, "sleep", lambda _s: None)
+        # the 416 of this server names no length, so a HEAD is asked for it
+        monkeypatch.setattr(helpers, "_remote_size", lambda _url: len(server.body))
         return server
 
     return install
@@ -333,6 +335,29 @@ def test_a_416_with_no_length_does_not_finish_a_short_file(tmp_path, monkeypatch
     dest = tmp_path / "x.bin"
     _part(dest).write_bytes(BODY[:10])
     _download(dest, retries=2)
+    assert dest.read_bytes() == BODY
+
+
+def test_a_416_with_no_length_anywhere_fetches_the_part_again(tmp_path, monkeypatch):
+    # neither the 416 nor a HEAD names a length, so the part proves nothing
+    server = _Fixed(_Response(b"", status=416), _Response(BODY))
+    monkeypatch.setattr(helpers._session, "get", server.get)
+    monkeypatch.setattr(helpers, "_remote_size", lambda _url: None)
+    dest = tmp_path / "x.bin"
+    _part(dest).write_bytes(BODY[:10])
+    _download(dest, retries=2)
+    assert server.asked == ["bytes=10-", None]
+    assert dest.read_bytes() == BODY
+    assert not _part(dest).exists()
+
+
+def test_a_416_with_no_length_anywhere_keeps_a_file_in_place(tmp_path, monkeypatch):
+    server = _Fixed(_Response(b"", status=416))
+    monkeypatch.setattr(helpers._session, "get", server.get)
+    monkeypatch.setattr(helpers, "_remote_size", lambda _url: None)
+    dest = tmp_path / "x.bin"
+    dest.write_bytes(BODY)
+    _download(dest)
     assert dest.read_bytes() == BODY
 
 
@@ -761,12 +786,22 @@ def test_the_pinned_windows_checksums_are_the_ones_recorded():
     assert all(len(sha) == 64 for _, sha in aria2._BUILDS.values())
 
 
+def test_auto_does_not_install_aria2c_when_turned_off(monkeypatch):
+    monkeypatch.undo()
+    monkeypatch.setenv("SEQOUT_DOWNLOADER", "auto")
+    monkeypatch.setenv("SEQOUT_INSTALL_ARIA2C", "false")
+    monkeypatch.setattr(helpers, "_tool_path", lambda _tool: None)
+    monkeypatch.setattr(helpers, "_auto_install", lambda: pytest.fail("installed"))
+    assert helpers.external_downloader() is None
+
+
 def test_auto_installs_aria2c_once_when_none_is_there(monkeypatch, tmp_path):
     calls = []
     monkeypatch.undo()
     # or a failure marker in the real data directory holds the install off
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     monkeypatch.setenv("SEQOUT_DOWNLOADER", "auto")
+    monkeypatch.delenv("SEQOUT_INSTALL_ARIA2C", raising=False)
     monkeypatch.setattr(helpers, "_tool_path", lambda _tool: None)
     monkeypatch.setattr("seqout.aria2.install_aria2c", lambda: calls.append(1))
     helpers._auto_install.cache_clear()
@@ -1160,6 +1195,7 @@ def test_live_aria2c_auto_install_and_download_real_geo_file(tmp_path, monkeypat
     xdg = tmp_path / "xdg"
     monkeypatch.setenv("XDG_DATA_HOME", str(xdg))
     monkeypatch.setenv("SEQOUT_DOWNLOADER", "auto")
+    monkeypatch.delenv("SEQOUT_INSTALL_ARIA2C", raising=False)
     monkeypatch.setattr(helpers.shutil, "which", lambda _t: None)
     helpers._auto_install.cache_clear()
     try:

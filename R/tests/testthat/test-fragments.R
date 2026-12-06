@@ -356,3 +356,14 @@ test_that("fragment barcodes are distinct, in file order, past a header", {
   ))
   expect_equal(seqout:::.fragment_barcodes(path), c("BBB", "AAA"))
 })
+
+test_that("an uncompressed fragments file is read and sorted too", {
+  dir <- withr::local_tempdir()
+  src <- file.path(dir, "x_fragments.tsv")
+  writeLines(c("# id=CellRanger", unsorted_frags), src)
+
+  expect_setequal(seqout:::.fragment_barcodes(src), c("AAAC", "CCCG"))
+  dest <- file.path(dir, "sorted.tsv")
+  seqout:::.sort_fragments(src, dest)
+  expect_equal(readLines(dest)[1:2], c("chr1\t200\t300\tCCCG\t1", "chr1\t1000\t1100\tAAAC\t2"))
+})

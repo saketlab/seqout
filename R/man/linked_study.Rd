@@ -13,7 +13,8 @@ LinkedStudy(accession, con = .con())
 \item{accession}{A series accession (GSE, E-MTAB-N, E-GEAD-N).}
 
 \item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+Cross-references are read from the REST API on either backend. A Parquet
+connection reads the project record from the dump.}
 }
 \value{
 The linked study accession, or \code{NA_character_}.

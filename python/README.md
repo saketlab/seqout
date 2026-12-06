@@ -60,7 +60,7 @@ A `Dataset` is lazy. It fetches a field from the API the first time you read it 
 
 ### Parse processed single-cell matrices
 
-`SeqoutListCounts` reads supplementary files into cell-by-gene matrices and joins the harmonized sample metadata. It needs the `counts` extra:
+`SeqoutListCounts` reads supplementary files into cell-by-gene matrices and joins the harmonised sample metadata. It needs the `counts` extra:
 
 ```python
 from seqout import SeqoutListCounts
@@ -73,7 +73,7 @@ print(counts.manifest())
 matrix = counts.matrix(sample="GSM8994520")
 adata = counts.anndata(sample="GSM8994520")
 
-# Access the harmonized experimental design table
+# Access the harmonised experimental design table
 print(counts.design)
 ```
 
@@ -90,7 +90,7 @@ For the complete options list, run `seqout --help` or `seqout <command> --help`.
 | `seqout metadata <accession>` | Print or save the submitted sample metadata. `--enriched` and `--pentimento` add columns. |
 | `seqout enrichment <accession>` | Print or save the harmonised sample metadata. |
 | `seqout pentimento <accession>` | Print or save the read-derived calls of each sample. |
-| `seqout similar <accession>` | List nearest-neighbor studies in embedding space. |
+| `seqout similar <accession>` | List nearest-neighbour studies in embedding space. |
 | `seqout collection <view>` | Browse corpus-wide collections (`single-cell`, `spatial`, `perturbation`, `longread`, `disease`, `tissue`, `country`). |
 | `seqout pmid <pmid\|doi>` | Retrieve all datasets linked to a publication PMID or DOI. |
 | `seqout author <name>` | Retrieve all datasets linked to an author. |

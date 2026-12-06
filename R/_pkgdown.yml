@@ -16,7 +16,7 @@ template:
         gtag('js', new Date());
         gtag('config', 'G-7MHP1LW5FD');
       </script>
-      <meta name="keywords" content="seqout, R package, GEO, SRA, ENA, ArrayExpress, DDBJ, GSA, genomics metadata, single-cell, counts matrix, DuckDB, Parquet">
+      <meta name="keywords" content="seqout, R package, GEO, SRA, ENA, ArrayExpress, DDBJ, DRA, GEA, GSA, genomics metadata, single-cell, counts matrix, DuckDB, Parquet">
       <link rel="alternate" type="text/plain" href="https://seqout.org/cli/llms.txt" title="llms.txt">
       <meta name="author" content="Saket Choudhary">
       <meta property="og:type" content="website">
@@ -34,7 +34,7 @@ template:
           "price": "0",
           "priceCurrency": "USD"
         },
-        "description": "R client for the Seqout genomics metadata database, covering NCBI GEO, SRA, ENA, ArrayExpress, DDBJ and GSA, with counts-matrix readers for GEO supplementary files",
+        "description": "R client for the Seqout genomics metadata database, covering NCBI GEO, SRA, ENA, ArrayExpress, DDBJ DRA and GEA, and GSA, with counts-matrix readers for GEO supplementary files",
         "author": {
           "@type": "Person",
           "name": "Saket Choudhary",
@@ -56,7 +56,8 @@ template:
 home:
   title: "Genomics datasets with R"
   description: >
-    Query study metadata from NCBI GEO, SRA, ENA, ArrayExpress, DDBJ and GSA,
+    Query study metadata from NCBI GEO, SRA, ENA, ArrayExpress, DDBJ DRA and
+    GEA, and GSA,
     resolve accessions across archives, and read GEO supplementary files as
     counts matrices.
 
@@ -87,7 +88,7 @@ navbar:
 
     website:
       text: Saket Lab
-      href: https://saketlab.in/
+      href: https://saketlab.org
 
 articles:
 - title: Guides

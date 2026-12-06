@@ -17,8 +17,9 @@ QuickAnnotation(x, clusters, markers, normalize = "auto")
 
 \item{markers}{A named list of marker gene vectors, one per cell type.}
 
-\item{normalize}{Scale each cell to 10,000 counts and \code{log1p()}. \code{"auto"}
-does it when \code{x} holds whole numbers.}
+\item{normalize}{\code{TRUE} scales each cell to 10,000 counts and applies
+\code{log1p()}. \code{FALSE} uses \code{x} as given. \code{"auto"}, the default, scales when
+\code{x} holds whole numbers.}
 }
 \value{
 A character vector of labels, named by cluster, with the cluster by
@@ -37,8 +38,9 @@ markers <- list(
   neuron = c("Neurod2", "Tbr1"),
   microglia = c("Cx3cr1", "C1qa")
 )
-expr <- Seurat::GetAssayData(obj, assay = "RNA", slot = "data") # Seurat v4
-expr <- SeuratObject::LayerData(Seurat::JoinLayers(obj), layer = "data") # v5
+# obj is a clustered Seurat object (Seurat v5)
+expr <- SeuratObject::LayerData(Seurat::JoinLayers(obj), layer = "data")
+# Seurat v4: expr <- Seurat::GetAssayData(obj, assay = "RNA", slot = "data")
 
 labels <- QuickAnnotation(expr, obj$seurat_clusters, markers)
 obj$celltype <- unname(labels[as.character(obj$seurat_clusters)])

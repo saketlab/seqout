@@ -90,3 +90,21 @@ def test_cellranger_header_does_not_stop_the_index(tmp_path: Path) -> None:
     path = _gz(tmp_path / "h_fragments.tsv.gz", "# id=GSM1\n" + UNSORTED)
     out = index_fragments(path)
     assert list(pysam.TabixFile(str(out)).fetch("chr1", 0, 5000)) == SORTED_CHR1
+
+
+@pytest.mark.parametrize("suffix", ["", ".bz2", ".xz"])
+def test_fragments_that_are_not_gzip_are_sorted_and_listed(
+    tmp_path: Path, suffix: str
+) -> None:
+    import bz2
+    import lzma
+
+    from seqout.counts_tabix import _sort_fragments, fragment_barcodes
+
+    pack = {"": bytes, ".bz2": bz2.compress, ".xz": lzma.compress}[suffix]
+    src = tmp_path / f"x_fragments.tsv{suffix}"
+    src.write_bytes(pack(UNSORTED.encode()))
+    dest = tmp_path / "sorted.tsv"
+    _sort_fragments(src, dest)
+    assert dest.read_text().splitlines()[:2] == SORTED_CHR1
+    assert fragment_barcodes(src) == ["AAAC", "CCCG"]

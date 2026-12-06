@@ -127,13 +127,14 @@
 #' directory, [tools::R_user_dir()]. Downloads then open several connections
 #' to each file. The archive comes from
 #' a pinned release and is unpacked only if its SHA-256 is the one recorded in
-#' the package. Nothing else on the machine is changed.
+#' the package. The check needs R 4.5.0 or later, or the openssl package.
+#' Nothing else on the machine is changed.
 #'
 #' An `aria2c` or `axel` already on the `PATH` is used without this. The
 #' environment variable `SEQOUT_DOWNLOADER` chooses between `"aria2c"`,
 #' `"axel"`, `"builtin"` (curl) and `"auto"`, the default, which prefers
-#' aria2c. With `SEQOUT_INSTALL_ARIA2C=true` (in `.Renviron`, say) the first
-#' download installs it when there is none.
+#' aria2c. The first download installs it when there is none;
+#' `SEQOUT_INSTALL_ARIA2C=false` (in `.Renviron`, say) turns that off.
 #'
 #' @param force Install again over an existing copy.
 #'

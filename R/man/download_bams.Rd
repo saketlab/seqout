@@ -18,7 +18,7 @@ default, so nothing lands in the working directory unasked.}
 
 \item{quiet}{Suppress progress messages.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 The paths of the downloaded files, invisibly.

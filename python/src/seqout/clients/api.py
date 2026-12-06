@@ -276,7 +276,7 @@ CONVERT_BATCH = 200
 ENRICHED_LIMIT_MAX = 100
 # /search/investigators caps rows at 200.
 INVESTIGATOR_LIMIT_MAX = 200
-# /project/{acc}/similar caps neighbors at 100.
+# /project/{acc}/similar caps neighbours at 100.
 SIMILAR_LIMIT_MAX = 100
 _CONVERT_DBS = frozenset(
     {"geo", "sra", "ena", "dra", "arrayexpress", "gsa", "gea", "bioproject"}
@@ -383,7 +383,7 @@ class SeqoutAPIClient(ShortNames):
         num_retries: int = DEFAULT_NUM_RETRIES,
         max_wait: int = DEFAULT_MAX_WAIT,
     ) -> None:
-        """Initialize the API client with connection settings."""
+        """Set the base URL, the request timeout, and the retry count and wait."""
         self._base_url = base_url
         self._timeout = timeout
         self._num_retries = num_retries
@@ -1015,7 +1015,7 @@ class SeqoutAPIClient(ShortNames):
         """
         Search harmonised samples across studies.
 
-        Filters hit normalized tissue, disease, cell type, assay, age, and
+        Filters hit normalised tissue, disease, cell type, assay, age, and
         ontology IDs. At least one filter is required, because an unfiltered search
         returns every harmonised sample. `Cohort.total` counts matches
         before `limit`. `Cohort.filters` reports server-applied filters.
@@ -1303,7 +1303,7 @@ class SeqoutAPIClient(ShortNames):
 
         `code` can be an ISO-3166-1 alpha-2 code ("US", "IN"), an alpha-3 code
         ("USA", "IND"), or a country name ("India", "United States"). A code
-        the server does not recognize raises `requests.HTTPError` with a 404.
+        the server does not recognise raises `requests.HTTPError` with a 404.
         """
         iso2 = _normalize_country_alpha2(code)
         return self._get(
@@ -1877,7 +1877,7 @@ class SeqoutAPIClient(ShortNames):
         return self._filter_values("/filters/journals", limit=_check_limit(limit))
 
     def fetch_centers(self, limit: int = 500) -> FilterValues:
-        """List submitting centers, most records first. `limit` is 1 to 5000."""
+        """List submitting centres, most records first. `limit` is 1 to 5000."""
         return self._filter_values("/filters/centers", limit=_check_limit(limit))
 
     def fetch_organisms(self, *, common_names: bool = False) -> Organisms:
@@ -2022,7 +2022,7 @@ class SeqoutAPIClient(ShortNames):
 
         Supports GEO series (`GSE*`) and SRA-family studies (`SRP*`, `ERP*`,
         `DRP*`). Returns an empty container when the study has no precomputed
-        neighbors. `limit` is 1 to 100.
+        neighbours. `limit` is 1 to 100.
         """
         acc = accession.strip().upper()
         res = self._get_or_none(
@@ -2210,7 +2210,7 @@ class SeqoutAPIClient(ShortNames):
             query: Search text (supports the same boolean syntax as `search()`).
             db: Optional archive filter (`"geo"`, `"sra"`, etc.).
             structured: Parse `query` as an exact boolean query.
-            country: Optional normalized country name filter.
+            country: Optional normalised country name filter.
             senior_only: Count senior (last) authors only. False counts all authors.
             limit: Maximum investigators returned, 1 to 200.
             **filters: Optional search filters (`organism`, `library_strategy`,

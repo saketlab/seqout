@@ -1,8 +1,8 @@
 ---
 title: "Search Studies and Samples"
 description: >
-  Learn how to query genomic datasets, apply metadata filters, perform structured 
-  boolean searches, resolve ontology terms, and construct sample cohorts.
+  Search studies with text and metadata filters, run structured boolean
+  searches, resolve ontology terms, and build sample cohorts.
 output:
   rmarkdown::html_document:
     self_contained: true
@@ -14,7 +14,7 @@ seqout::SeqoutDefault(NULL)
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```
 
-For this tutorial, we will search for studies and samples, then build a CAR-T cohort in acute lymphoblastic leukemia. Four functions search the index through the REST API:
+For this tutorial, we will search for studies and samples, then build a CAR-T cohort in acute lymphoblastic leukaemia. Four functions search the index through the REST API:
 
 *   `SeqoutSearch()` finds studies by text query or filters.
 *   `SampleSearch()` finds samples for a cohort.
@@ -27,21 +27,21 @@ library(seqout)
 
 ## Search for studies
 
-We start with a text query. `SeqoutSearch()` matches the title, abstract and experimental design of each study, in all archives.
+We start with a text query. `SeqoutSearch()` matches it against the title, abstract and experimental design of each study, in all archives.
 
 ```{r first-search}
 SeqoutSearch("liver cancer scRNA", limit = 5)
 ```
 
-The `source` column shows the archive that holds each study. `LastUpdated()` gives the time that seqout last indexed each archive:
+The `source` column shows the archive of each study. `LastUpdated()` shows when seqout last indexed each archive:
 
 ```{r last-updated}
 LastUpdated()
 ```
 
-The server corrects a misspelled word, and `SearchSuggest()` shows the
+The server corrects a misspelt word, and `SearchSuggest()` shows the
 correction. `SearchFacets()` counts the matches by organism, platform, country
-and other fields. It gets no rows, so you can size a query first:
+and other fields. It returns no study rows, so you can size a query first:
 
 ```{r suggest-facets}
 SearchSuggest("hepatocelular carcinoma")
@@ -77,21 +77,22 @@ SeqoutSearch(
 | `organism` | Scientific name of the organism. |
 | `library_strategy`, `library_source`, `platform`, `instrument_model` | Library preparation and sequencing. |
 | `assay_l1`, `assay_l2` | Assay category and protocol. |
-| `country`, `geo_country_code_iso2`, `geo_lat`, `geo_lng`, `geo_radius_km` | Geographic origin of the study. |
+| `country`, `geo_country`, `geo_country_code`, `geo_country_code_iso2`, `geo_state`, `geo_district`, `geo_city`, `geo_postcode`, `geo_lat`, `geo_lng`, `geo_radius_km` | Geographic origin of the study. |
 | `journal` | Journal of the linked publication. |
 | `multi_platform` | Mapped studies that use more than one sequencing platform. |
 | `long_read` | `TRUE` keeps studies with PacBio or Oxford Nanopore experiments. |
-| `date_from`, `date_to` | Range of the study release or update date (`yyyy-mm-dd`). |
+| `case_sensitive` | `TRUE` keeps matches whose title or summary has the query words in the exact case. |
+| `date_from`, `date_to` | Range of the study release date (`yyyy-mm-dd`). |
 | `published_after`, `published_before` | Study release date range on the structured endpoint (`yyyy-mm-dd`). |
 | `pub_date_after`, `pub_date_before` | Linked publication date range (`yyyy-mm-dd`). |
-| `sample_tissue`, `sample_disease`, `sample_cell_type` | Studies with a matching harmonized sample. |
+| `sample_tissue`, `sample_disease`, `sample_cell_type` | Studies with a matching harmonised sample. |
 | `single_cell` | `TRUE` keeps the studies that seqout calls single-cell. |
 | `microbes` | `"found"` keeps the screened studies with a detection. `"none"` keeps the screened studies with no detection. |
 
 </details>
 
 > [!WARNING]
-> Do not use `library_source` with `assay_l1`, `assay_l2` or a `geo_*` filter. The search indexes of these filters do not work together.
+> Do not use `library_source` with `assay_l1`, `assay_l2` or a `geo_*` filter. These filters use search indexes that the server cannot combine.
 
 `db` or `source` needs a query or one other filter:
 
@@ -99,7 +100,7 @@ SeqoutSearch(
 SeqoutSearch("hepatocellular carcinoma", db = "geo", limit = 5)
 ```
 
-`single_cell` and `microbes` filter the returned rows. `microbes` makes one request for each row, so it reads the first 200 rows and warns when there are more:
+seqout applies `single_cell` and `microbes` to the rows after the server returns them. For `microbes` it has to send one request for each row, so it reads only the first 200 rows and warns when there are more:
 
 ```{r read-filters, eval = FALSE}
 SeqoutSearch("PBMC Rhapsody", single_cell = TRUE, microbes = "none")
@@ -158,16 +159,16 @@ nrow(SeqoutSearch("liver", assay_l1 = "Transcriptomic", date_from = "2025-01-01"
 
 We next write a query with operators:
 
-*   Parentheses `()` put terms in a group.
+*   Parentheses `()` group terms.
 *   Double quotes `""` find an exact phrase.
 *   A `*` finds a prefix.
-*   The uppercase operators `AND`, `OR` and `NOT` join terms.
+*   The uppercase operators `AND` and `OR` join terms, and `NOT` excludes a term.
 
 ```{r boolean}
 SeqoutSearch('("aging" OR "aged") (gut OR colon) immun*', limit = 5)
 ```
 
-An implicit `AND` joins adjacent terms. A boolean query finds only the exact terms: the server adds no synonyms and corrects no words. `structured = TRUE` does the same for a query that has no operators:
+The server joins adjacent terms with an implicit `AND`. For a boolean query it searches for the exact terms only: it adds no synonyms and corrects no words. To search a query with no operators in the same way, we set `structured = TRUE`:
 
 ```{r boolean-forced}
 SeqoutSearch("liver cancer", limit = 3)$accession
@@ -175,7 +176,7 @@ SeqoutSearch("liver cancer", structured = TRUE, limit = 3)$accession
 ```
 
 > [!CAUTION]
-> Only the full-text search fields parse boolean operators. A boolean query with a filter such as `assay_l1`, `assay_l2` or `geo_*` raises an error.
+> The server parses boolean operators only in the full-text search fields. A boolean query with a filter such as `assay_l1`, `assay_l2` or `geo_*` raises an error.
 
 ```{r boolean-clash, error = TRUE}
 SeqoutSearch("liver NOT mouse", assay_l1 = "Transcriptomic")
@@ -189,8 +190,7 @@ The server adds synonyms to each query term from eight ontologies:
 
 **How can I switch term expansion off?**
 
-`expand = FALSE` searches for the words as you typed them. `structured = TRUE`
-sends the same request:
+With `expand = FALSE`, the server searches for the words as typed:
 
 ```{r expand-off}
 nrow(SeqoutSearch("spinal muscular atrophy"))
@@ -203,24 +203,22 @@ nrow(SeqoutSearch("spinal muscular atrophy", expand = FALSE))
 nrow(SeqoutSearch("spinal muscular atrophy", exclude_ontology = c("MeSH", "CVCL")))
 ```
 
-- A synonym that two ontologies supply stays while one of the two is on.
-- A name outside the eight ontologies raises an error, because the server
-  ignores an unknown name.
+- If two ontologies supply the same synonym, the server keeps it until you exclude both.
+- If you give a name outside the eight ontologies, the client stops with an error, because the server would ignore the name without a message.
 
 ## Searching with exact case
 
 The search ignores case, so `"LINE"` also finds "cell line". With
 `case_sensitive = TRUE`, each query word must be a whole word in the title or
-summary, in the case that you typed:
+summary, in the same case as the query:
 
 ```{r case-sensitive}
 nrow(SeqoutSearch("LINE", limit = 1000))
 nrow(SeqoutSearch("LINE", case_sensitive = TRUE, limit = 1000))
 ```
 
-- The words still obey `OR`, `AND` and `NOT`, and a `*` at the end of a word still
-  finds a prefix.
-- The search does not correct words.
+- `OR`, `AND` and `NOT` still apply, and a `*` at the end of a word still finds a prefix.
+- The server corrects no words.
 - Filters such as `assay_l1` and `geo_*` raise an error with `case_sensitive`.
 
 ## Searching with a sentence
@@ -233,7 +231,7 @@ hits
 attr(hits, "parsed")$filters
 ```
 
-`dry_run = TRUE` parses the sentence and does not search. Words that match no filter stay in the query text `q`, and `warnings` lists the parts that the server could not use:
+With `dry_run = TRUE`, the server parses the sentence and does not search. Words that match no filter stay in the query text `q`, and `warnings` lists the parts that the server could not use:
 
 ```{r search-nl-dry}
 attr(SeqoutSearchNL("mouse liver ATAC after 2022", dry_run = TRUE), "parsed")
@@ -243,14 +241,14 @@ attr(SeqoutSearchNL("mouse liver ATAC after 2022", dry_run = TRUE), "parsed")
 
 ## Look up an ontology term
 
-We next look up a term in the graph. `Ontology()` returns the term, its synonyms and its child terms:
+We next look up a term in the ontology graph. `Ontology()` returns the term, its synonyms and its child terms:
 
 ```{r ontology}
 onto <- Ontology("liver")
 onto
 ```
 
-The `xrefs` column holds the ontology CURIEs of each row:
+The `xrefs` column has the ontology CURIEs of each row:
 
 ```{r ontology-xrefs}
 onto$xrefs[[1]]
@@ -276,7 +274,7 @@ attr(onto, "children_truncated")
 Ontology("breast cancer", children = FALSE)$xrefs[[1]]
 ```
 
-A term that the graph does not have returns an empty data frame:
+For a term that is not in the graph, `Ontology()` returns an empty data frame:
 
 ```{r ontology-missing}
 nrow(Ontology("not a real term at all"))
@@ -298,17 +296,17 @@ MapToOntology(meta, "celltype")
 MapToOntology(meta, "celltype", ontology = "CL")
 ```
 
-A label that the graph does not have gives `NA`. `use_synonyms = TRUE` lets a label with no identifiers use those of its synonyms:
+A label that is not in the graph gets `NA`. With `use_synonyms = TRUE`, a label with no identifiers of its own takes the identifiers of its synonyms:
 
 ```{r map-to-ontology-synonyms}
 MapToOntology(data.frame(celltype = "nbc"), "celltype", use_synonyms = TRUE)
 ```
 
-Synonym links can connect a label to narrower concepts. Each different label uses one request.
+Synonym links can connect a label to narrower concepts, so check the identifiers that `use_synonyms` adds. seqout sends one request for each distinct label.
 
-### Matching labels that the graph does not have
+### Matching labels that are not in the graph
 
-A deposited cell-type label is seldom in the graph: `"CD14 Mono"`, `"CD4 TCM"`, `"12_B cells"`. `OntologyMatch()` tries each label in three steps: as typed, rewritten towards the wording of the ontology, then by name search. The `match` column names the step that found the term:
+A deposited cell-type label is seldom in the graph: `"CD14 Mono"`, `"CD4 TCM"`, `"Memory CD8 T GZMB+"`. `OntologyMatch()` returns one row for each label, with its term and a `match` column that names how it found the term (`NA` for a label with no term):
 
 ```{r ontology-match}
 OntologyMatch(
@@ -317,7 +315,7 @@ OntologyMatch(
 )
 ```
 
-A `"partial"` match sets aside the words that have no term of their own (`GZMB` above). We recommend that you read the `"fuzzy"` and `"partial"` rows before you use them, because the closest name is not always the correct cell. [Harmonise deposited cell types](celltypes.html) applies this to seventeen studies from three archives across seven file formats.
+[Harmonise deposited cell types](celltypes.html) explains the match steps.
 
 `OntologySearch()` is the name search alone. It accepts spelling errors:
 
@@ -333,7 +331,7 @@ The server sorts results by relevance. `sortby` (`"citations"`, `"journal"` or `
 SeqoutSearch("hepatocellular carcinoma", sortby = "citations", limit = 5)
 ```
 
-The server returns pages of 200 rows. The `total` attribute holds the number of matches, and `took_ms` holds the server time:
+The server returns pages of 200 rows. The `total` attribute is the number of matches, and `took_ms` is the server time:
 
 ```{r all-rows}
 result <- SeqoutSearch("hepatocellular carcinoma scRNA")
@@ -359,17 +357,17 @@ d$meta$title
 c(samples = nrow(d$samples), runs = nrow(d$runs))
 ```
 
-For each field, see [Metadata](metadata.html).
+For the contents of each field, see [Metadata](metadata.html).
 
 ### Related studies and accessions
 
-`ProjectSimilar()` finds the studies nearest to a study. A smaller `distance` is a nearer study:
+`ProjectSimilar()` finds the studies nearest to a study in embedding space. A smaller `distance` is a closer match:
 
 ```{r similar}
 ProjectSimilar(top$accession[1], limit = 5)
 ```
 
-A study often has an accession in more than one archive. `ConvertAccessions()` gives the parent project and the linked accessions of each input. `db` puts the accessions of one archive in the `targets` column:
+`ConvertAccessions()` gives the parent project and the linked accessions of each input. With `db`, the `targets` column lists the accessions of the archive that we name:
 
 ```{r convert}
 ConvertAccessions(c("GSE168652", "SRR13927092"))
@@ -384,13 +382,13 @@ ConvertAccessions(c("GSE168652", "PRJNA713577"), db = "sra")
 Paper(pmid = "34764296")
 ```
 
-The `via` column shows if the archive deposit declared the link or if `seqout` found it.
+The `via` column shows whether the archive deposit declared the link or seqout found it. Here, we use the DOI:
 
 ```{r paper-doi}
 Paper(doi = "10.1038/s41467-021-26864-x")
 ```
 
-A paper with no linked studies returns an empty data frame:
+For a paper with no linked studies, `Paper()` returns an empty data frame:
 
 ```{r paper-unknown}
 nrow(Paper(pmid = "999999999"))
@@ -411,13 +409,13 @@ The name must match the publication record. Initials (`"Regev A"`) do not match:
 nrow(Author("Regev A"))
 ```
 
-`limit` sets the maximum number of rows (default 200):
+`Author()` also takes `limit` (default 200):
 
 ```{r author-limit}
 nrow(Author("Aviv Regev", limit = 5))
 ```
 
-With no name to start from, `SearchInvestigators()` ranks the senior investigators that publish studies on a topic:
+With no name to start from, `SearchInvestigators()` ranks the senior investigators who publish studies on a topic:
 
 ```{r investigators}
 SearchInvestigators("spatial transcriptomics", limit = 5)
@@ -427,9 +425,9 @@ SearchInvestigators("spatial transcriptomics", limit = 5)
 
 Each collection has three functions:
 
-*   `*_summary()` gives the corpus totals.
-*   `*_facets()` gives the filter values.
-*   `*_projects()` gives the studies. With `limit = NULL`, it reads all the pages.
+*   `*Summary()` gives the corpus totals.
+*   `*Facets()` gives the filter values.
+*   `*Projects()` gives the studies. With `limit = NULL`, it reads all the pages.
 
 ```{r collections}
 # single-cell studies with genetic or chemical perturbation evidence
@@ -465,7 +463,7 @@ CountryProjects("IN", organism = "Homo sapiens", limit = 10)
 
 The tissue and disease functions take a free-text term. The server finds the
 term in UBERON or MONDO and adds its descendants. The values `"rare"` and
-`"nord"` select curated disease catalogs:
+`"nord"` select curated disease catalogues:
 
 ```{r ontology-collections}
 TissueSummary("liver")
@@ -483,7 +481,7 @@ DiseaseProjects("rare", organism = "Homo sapiens", limit = 10) # or a MONDO term
 
 ## Build a sample cohort
 
-We now search for samples. `SampleSearch()` finds them in all studies by their harmonized metadata:
+We next search for samples. `SampleSearch()` finds them in all studies by their harmonised metadata:
 
 ```{r cohort}
 liver <- SampleSearch(
@@ -496,7 +494,7 @@ liver <- SampleSearch(
 head(liver[, c("sample", "study_accession", "tissue", "disease", "assay", "age")])
 ```
 
-The `total` attribute holds the number of matches:
+As for `SeqoutSearch()`, the number of matches is in `total`:
 
 ```{r cohort-total}
 attr(liver, "total")
@@ -507,8 +505,8 @@ attr(liver, "total")
 
 | Filter Group | Arguments |
 | --- | --- |
-| Harmonized Attributes | `organism`, `tissue`, `disease`, `cell_type`, `assay`, `sex`, `strain`, `treatment`, and other sample metadata fields. |
-| Harmonized Ontology IDs | `disease_ontology_id`, `tissue_ontology_id`, `cell_type_ontology_id`, `assay_ontology_id`, `development_stage_ontology_id`. |
+| Harmonised Attributes | `organism`, `tissue`, `disease`, `cell_type`, `assay`, `sex`, `strain`, `treatment`, and other sample metadata fields. |
+| Harmonised Ontology IDs | `disease_ontology_id`, `tissue_ontology_id`, `cell_type_ontology_id`, `assay_ontology_id`, `development_stage_ontology_id`. |
 | Value Ranges | `age_min_years`, `age_max_years`, `min_cell_count`, `max_cell_count`, `min_gene_count`, `max_gene_count`. |
 | Read-Derived Metrics | `single_cell`, `single_cell_only`, `has_matrix`, `hpv_type`, `microbe`, `microbe_class`, `microbe_tier`, `microbe_exclude_background`, `microbe_min_breadth`, `microbe_min_kmer_mass`, `microbe_validated_only`. |
 
@@ -516,7 +514,7 @@ attr(liver, "total")
 
 ### Filtering by ontology ID
 
-An ontology ID also finds the samples mapped to the descendants of the term:
+With an ontology ID, we also get the samples mapped to the descendants of the term:
 
 ```{r cohort-ontology}
 nrow(SampleSearch(disease_ontology_id = "MONDO:0005061", limit = 200))
@@ -533,7 +531,7 @@ nrow(SampleSearch(
 
 ### Filtering by the microbial screen
 
-`microbe` keeps the samples that have reads from that microbe. It also adds the detection counts:
+`microbe` keeps the samples that have reads from the microbe we name, and adds the detection counts:
 
 ```{r cohort-microbes}
 hbv <- SampleSearch(
@@ -556,9 +554,9 @@ MicrobeDetections(hbv, validated_only = TRUE)
 > [!NOTE]
 > Use the short organism name (`"HBV"`). `"hepatitis B virus"` does not match. To see detection rates by tissue before you filter, call `TissueMicrobes(cohort = "human", exclude_background = TRUE)`.
 
-### A CAR-T cohort in acute lymphoblastic leukemia
+### A CAR-T cohort in acute lymphoblastic leukaemia
 
-Submitters write the therapy as "CAR T" or "CAR-T". `treatment` matches a substring. Each spelling finds a different set of samples:
+Submitters write the therapy as "CAR T" or "CAR-T", and `treatment` matches a substring, so each spelling finds a different set of samples:
 
 ```{r cohort-cart-spellings}
 spellings <- c("CAR T", "CAR-T")
@@ -567,7 +565,7 @@ vapply(spellings, function(s) {
 }, numeric(1))
 ```
 
-We search with each spelling and remove duplicate samples. `MONDO:0004967` is acute lymphoblastic leukemia. The search includes its subtypes:
+We search with each spelling and remove duplicate samples. `MONDO:0004967` is acute lymphoblastic leukaemia:
 
 ```{r cohort-cart-all}
 cart <- do.call(rbind, lapply(spellings, function(s) {
@@ -595,7 +593,7 @@ table(target)
 
 ### Single-cell CAR-T samples
 
-`single_cell_only` keeps samples that the read screen calls single-cell. Most of these samples record no disease. We remove the disease filter:
+`single_cell_only` keeps samples that the read screen calls single-cell. Most of these samples record no disease, so we remove the disease filter:
 
 ```{r cohort-cart-sc}
 sc <- do.call(rbind, lapply(spellings, function(s) {
@@ -608,9 +606,9 @@ sc <- sc[order(-sc$cells), ]
 head(sc[, c("sample", "study_accession", "treatment", "cells", "unfiltered")])
 ```
 
-`cells` is the number of matrix columns. If `unfiltered` is `TRUE`, the columns include all barcodes, and `cells` is too high.
+If `unfiltered` is `TRUE`, `cells` counts all barcodes and overstates the number of cells (see [Metadata](metadata.html#single-cell-metrics)).
 
-`SeqoutGet()` opens the study of a row. `SeqoutListCounts()` lists the matrices of that study.
+From any row, we can open the study with `SeqoutGet()` and list its matrices with `SeqoutListCounts()`, as [Counts](counts.html) shows.
 
 ## Query the index with SQL
 
@@ -629,9 +627,7 @@ Query("
 ", con = con)
 ```
 
-`Tables()` lists the tables in the dump. `Query()` registers the tables that a
-query names when the query runs. `RegisterTables()` registers them before a
-query, so that dplyr can read them through `con$db`:
+`Tables()` lists the tables in the dump. `Query()` registers the tables named in a query at the moment it runs the query. To read them with `dplyr` through `con$db`, we register them beforehand with `RegisterTables()`:
 
 ```{r tables}
 head(Tables(con))
@@ -639,8 +635,8 @@ con |> RegisterTables("unified_metadata")
 dplyr::tbl(con$db, "unified_metadata") |> head(3)
 ```
 
-Each query reads the remote Parquet again. `CacheTable()` copies one table into
-the connection as `<table>_local`, and queries on that name use no network.
+Each query reads the remote Parquet files again. `CacheTable()` copies one table into
+the connection as `<table>_local`, and queries on that name need no network.
 `ClearCache()` removes the copies:
 
 ```{r cache, eval = FALSE}

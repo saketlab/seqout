@@ -28,7 +28,7 @@
 #' counts studies whose own text names a specific platform (Visium, Xenium,
 #' MERFISH, ...). The rest only say "spatial transcriptomics" generically.
 #'
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @return A one-row tibble of totals.
 #'
 #' @seealso [spatial_facets()] for the filter values,
@@ -52,7 +52,7 @@ spatial_summary <- function(con = .con()) {
 #' tissue, readout assay, cell line, sample type and year. Each facet holds
 #' its top 100 values.
 #'
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @return A tibble with `facet`, `value` and `studies` columns.
 #'
 #' @seealso [spatial_projects()].
@@ -113,13 +113,14 @@ spatial_facets <- function(con = .con()) {
 #' @param order `"desc"`, the default, or `"asc"`.
 #' @param limit Maximum studies. `NULL` reads all, in pages of up to 200.
 #' @param offset Number of studies to skip.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A study tibble, with a `total` attribute for the filtered count
 #'   before `limit` cut it.
 #'
 #' @seealso [spatial_summary()], [spatial_facets()],
-#'   [seqout_counts()] to read the matrices of a study with `has_matrix`.
+#'   [seqout_counts()] to list the matrices of a study with `has_matrix`, and
+#'   [seqout_matrix()] to read one.
 #'
 #' @export
 #' @examplesIf SeqoutOnline()

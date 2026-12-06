@@ -39,8 +39,9 @@ A tibble of \verb{(cohort, tissue, uberon, organism, class, is_background, is_en
 }
 \description{
 Returns Pentimento detection rates per \verb{(cohort, tissue, organism)} across
-screened RNA-seq runs. Cells require at least \code{min_studies} contributing
-studies and tissues with at least \code{min_screened} screened samples.
+screened RNA-seq runs. The server reports a row only when enough studies
+contribute to it and the tissue has enough screened samples. The two
+thresholds are returned as the \code{min_studies} and \code{min_screened} attributes.
 }
 \details{
 Use \code{cohort = "human"} or \code{"mouse"} for primary tissue samples (without

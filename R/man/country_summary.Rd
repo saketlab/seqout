@@ -20,7 +20,7 @@ A one-row tibble of totals.
 \description{
 \code{code} can be an ISO-3166-1 alpha-2 code (e.g. \code{"US"}, \code{"IN"}), an alpha-3
 code (\code{"USA"}, \code{"IND"}), or a country name (\code{"India"}, \code{"United States"}).
-Matching is case-insensitive. An unrecognized code 404s.
+Matching is case-insensitive. An unrecognised code is an error (HTTP 404).
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

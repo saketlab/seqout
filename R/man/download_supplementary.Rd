@@ -10,7 +10,8 @@ download_supplementary(accession, dest_dir, quiet = FALSE, con = .con())
 DownloadSupplementary(accession, dest_dir, quiet = FALSE, con = .con())
 }
 \arguments{
-\item{accession}{Any accession Seqout holds.}
+\item{accession}{A series, study or sample accession. A run, experiment,
+BioSample or submission accession aborts, and the error names its project.}
 
 \item{dest_dir}{Directory to write into, created when missing. There is no
 default, so nothing lands in the working directory unasked.}

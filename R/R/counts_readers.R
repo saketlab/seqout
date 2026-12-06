@@ -32,6 +32,13 @@ NULL
   file.exists(path) && !is.null(.compression_kind(path))
 }
 
+#' Whether a shell pipeline of tools can read path: gzip reads gzip and bgzip only
+#' @noRd
+.gzip_tools <- function(path, tools) {
+  .Platform$OS.type == "unix" && all(nzchar(Sys.which(tools))) &&
+    identical(.compression_kind(path), "gz")
+}
+
 #' The compression a file's first bytes declare: "gz", "bz2", "xz" or NULL
 #' @noRd
 .compression_kind <- function(path) {
@@ -653,7 +660,8 @@ NULL
           }
         }
       } else if (is.atomic(val) && length(val) == n && length(dim(val)) <= 1L) {
-        cols[[nm]] <- if (is.raw(val)) rawToChar(val) else as.vector(val)
+        # one byte per row: rawToChar() would fold the column into one string
+        cols[[nm]] <- if (is.raw(val)) as.integer(val) else as.vector(val)
       }
     }
   }
@@ -1025,14 +1033,14 @@ NULL
     is_ann <- if (cells_in_rows) {
       !is_num
     } else {
-      !is_num | tolower(trimws(names(obj))) %in% .var_cols
+      !is_num | .is_var_col(names(obj), is_num)
     }
     var_df <- obj[, is_ann, drop = FALSE]
     num_df <- obj[, !is_ann, drop = FALSE]
     rm(obj)
     m <- .df_to_csparse(num_df)
     rm(num_df)
-    out <- .orient_counts(m, NULL, container = FALSE)
+    out <- .orient_counts(m, NULL, container = FALSE, cells_in_rows = cells_in_rows)
     if (ncol(var_df) > 0L) {
       if (nrow(var_df) == nrow(out$var)) out$var <- var_df else if (nrow(var_df) == nrow(out$obs)) out$obs <- var_df
     }
@@ -1278,12 +1286,14 @@ NULL
 }
 
 #' @noRd
-.orient_counts <- function(m, meta, container = TRUE) {
+.orient_counts <- function(m, meta, container = TRUE, cells_in_rows = NULL) {
   m <- .as_csparse_bounded(m)
   if (is.null(rownames(m))) rownames(m) <- paste0("gene", seq_len(nrow(m)))
   if (is.null(colnames(m))) colnames(m) <- paste0("cell", seq_len(ncol(m)))
   # bare matrices on GEO occasionally store cells in rows
-  cells_in_rows <- !isTRUE(container) && .mostly_barcodes(rownames(m)) && !.mostly_barcodes(colnames(m))
+  # a caller that already read the row labels (spatial grid, CosMx) decides
+  cells_in_rows <- cells_in_rows %||%
+    (!isTRUE(container) && .mostly_barcodes(rownames(m)) && !.mostly_barcodes(colnames(m)))
   if (!cells_in_rows) {
     m <- Matrix::t(m)
   }
@@ -1333,6 +1343,25 @@ NULL
   # vendor (Novogene, BGI) numeric annotation
   "gene_start", "gene_end", "gene_dbxref", "dbxref", "entrezid", "entrez_id", "entrez"
 )
+
+# bare words that are also sample names ("GC" is germinal centre)
+.var_cols_leading <- c("gc", "start", "end")
+
+#' Which numeric columns are gene annotation
+#'
+#' A bare name counts only in the leading block featureCounts writes, before
+#' the first count column. The compound names hold anywhere, since vendor
+#' tables put them last.
+#' @noRd
+.is_var_col <- function(nms, is_num) {
+  low <- tolower(trimws(nms))
+  hit <- is_num & low %in% .var_cols
+  first_count <- which(is_num & !hit)[1]
+  if (!is.na(first_count)) {
+    hit[seq_along(hit) > first_count & low %in% .var_cols_leading] <- FALSE
+  }
+  hit
+}
 
 #' Which columns hold a length-normalised value beside raw counts
 #'
@@ -1511,7 +1540,7 @@ NULL
   is_ann <- if (cells_in_rows) {
     !is_num
   } else {
-    !is_num | tolower(trimws(names(df))) %in% .var_cols | .normalised_cols(names(df))
+    !is_num | .is_var_col(names(df), is_num) | .normalised_cols(names(df))
   }
   var <- df[, is_ann, drop = FALSE]
   df <- df[, !is_ann, drop = FALSE]

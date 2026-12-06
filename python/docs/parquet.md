@@ -34,7 +34,7 @@ The CLI uses the first source that it finds in this order:
 
 ## Set the source in Python
  
-In Python, the Parquet backend reads from `https://seqout.org/data`. To use a different source, pass `base_url` when you connect or call `set_source()`:
+In Python, pass `base_url` when you connect, or call `set_source()`, to use a source other than the default:
 
 ```python
 from seqout import connect
@@ -60,8 +60,6 @@ seqout parquet set-source /data/seqout
 # Set a custom remote URL
 seqout parquet set-source https://example.org/seqout-data
 ```
-
-The Parquet commands that you run after this use the saved source.
 
 ## Download database tables
 
@@ -111,20 +109,7 @@ seqout parquet show SRP123456 --experiments
 
 ## Enable Parquet mode in standard commands
 
-The `show`, `download`, `pmid`, `author`, and `convert` commands accept the `--parquet` flag. With the flag, the command reads the Parquet source and sends no request to the REST API:
-
-```bash
-# Query study samples using the default Parquet source
-seqout show GSE12345 --parquet
-
-# Map a GEO accession using a specific local Parquet directory
-seqout gse-to-srp GSE12345 --parquet /data/seqout
-
-# Resolve a publication using Parquet
-seqout pmid 34764296 --parquet
-```
-
-The `--parquet` flag follows the source selection order. A path after the flag is the source for that command only.
+The `show`, `download`, `pmid`, `author`, and `convert` commands accept the `--parquet` flag; see [Command-Line Interface](cli.md#enable-parquet-mode-in-standard-commands). The flag follows the source selection order. A path after the flag is the source for that command only.
 
 ## Host your own Parquet dump
 
@@ -140,4 +125,4 @@ seqout parquet set-source https://my-server.example.org/seqout
 
 To apply a filter, the Parquet backend scans the column. The tables have no index and are not sorted by the common lookup keys, so a query over HTTP can be slow.
 
-For large or repeated queries, download the Parquet tables first. Queries on local files are faster than queries over HTTP.
+For large or repeated queries, download the Parquet tables first.

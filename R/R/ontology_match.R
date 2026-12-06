@@ -384,7 +384,8 @@ ontology_search <- function(query, ontology = NULL, limit = 20, con = .con()) {
 #'   name search), `"partial"` (found once words the ontology has no term for,
 #'   such as marker genes, were set aside) or `NA`.
 #'
-#' @seealso [map_to_ontology()] for labels that are already ontology names.
+#' @seealso [map_to_ontology()] to add the identifiers to a data frame, by
+#'   exact lookup or, with `fuzzy = TRUE`, by this function.
 #'
 #' @export
 #' @examplesIf SeqoutOnline()

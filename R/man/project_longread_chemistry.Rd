@@ -12,8 +12,7 @@ ProjectLongreadChemistry(accession, con = .con())
 \arguments{
 \item{accession}{A study or series accession, or one that resolves to one.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A run tibble, empty when the study has no long-read runs.
@@ -34,6 +33,5 @@ ProjectLongreadChemistry("GSE297547")
 }
 \seealso{
 \code{\link[=project_single_cell]{project_single_cell()}}, whose \code{longread_chemistry} attribute
-answers the same question restricted to the study's first page of
-samples.
+carries the same run list when \code{offset = 0}.
 }

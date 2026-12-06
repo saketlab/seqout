@@ -30,8 +30,8 @@ SampleSearch(
 \arguments{
 \item{filters}{Filters as a named list. Names in \code{...} override it.}
 
-\item{...}{The filters, by name, from the set above. At least one is
-required, here or in \code{filters}. An unfiltered call returns the full corpus.}
+\item{...}{The filters, by name, from the list in Details. At least one is
+required, here or in \code{filters}. A call with no filter is an error.}
 
 \item{single_cell}{How to decide a sample is single-cell: \code{"assay"} reads
 assay text, \code{"flag"} reads \code{assay_is_single_cell}, \code{"either"} accepts both.
@@ -52,8 +52,7 @@ of that term. \code{TRUE} by default. Set \code{FALSE} for the exact term only.}
 \item{limit}{The maximum number of samples. The default, \code{NULL}, returns
 every match.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A sample tibble with \code{total} and \code{filters} attributes.

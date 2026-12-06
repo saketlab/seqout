@@ -59,8 +59,7 @@ study_accession.}
 
 \item{limit}{Maximum studies. \code{NULL} reads all, in pages of up to 200.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
 A study tibble, with a \code{total} attribute for the filtered count

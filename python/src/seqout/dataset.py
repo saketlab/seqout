@@ -91,7 +91,7 @@ def _call(client: Any, name: str, *args: Any, **kwargs: Any) -> Any:
 
 
 def _kind(accession: str) -> str | None:
-    """Name what an accession refers to, offline. None if unrecognized."""
+    """Name what an accession refers to, offline. None if unrecognised."""
     up = accession.strip().upper()
     for pattern, entity in _ENTITY_PATTERNS:
         if pattern.match(up):
@@ -196,7 +196,7 @@ class Dataset:
         self.kind = _kind(self.accession)
         if self.kind is None:
             msg = (
-                f"{self.accession!r} is not an accession this library recognizes. "
+                f"{self.accession!r} is not an accession this library recognises. "
                 f"Expected one of: {_SHAPES}. "
                 f"To search for it as text instead, use sq.search({self.accession!r})."
             )
@@ -623,7 +623,7 @@ class ShortNames:
         return _call(self, "fetch_platforms")
 
     def list_centers(self, limit: int = 500) -> Any:
-        """List submitting centers, most records first."""
+        """List submitting centres, most records first."""
         return _call(self, "fetch_centers", limit=limit)
 
     def list_journals(self, limit: int = 500) -> Any:

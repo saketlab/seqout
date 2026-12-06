@@ -43,8 +43,8 @@ with connect() as sq:
     dataset.runs          # Sequencing run details and URLs
     dataset.pubs          # Associated publication records
     dataset.links         # Resolved accession mappings in other archives
-    dataset.enriched      # Harmonized cell-level and sample-level metadata
-    dataset.similar       # Nearest-neighbor studies in embedding space
+    dataset.enriched      # Harmonised cell-level and sample-level metadata
+    dataset.similar       # Nearest-neighbour studies in embedding space
     dataset.single_cell   # Per-sample Pentimento metrics and microbial flags
     dataset.fastqs        # One row for each FASTQ file, with its URL, size and checksum
     dataset.sample_table  # samples, enriched and single_cell joined on the sample
@@ -79,7 +79,8 @@ sample_detail = sq.get("GSM5155196").detail
 |---|---|---|
 | `GSE168652`, `GSM5155196` | GEO Series, GEO Sample | Mapped GEO Series |
 | `SRP310139`, `SRX10306523`, `SRS8447424`, `SRR13927092` | SRA Study, Experiment, Sample, Run | Mapped SRA Study |
-| `PRJNA1458007`, `SAMEA7015536` | ENA Study, BioSample | Mapped ENA Study |
+| `ERP120447`, `SAMEA7015536` | ENA Study, BioSample | Mapped ENA Study |
+| `PRJNA1458007` | BioProject | The study or series that the BioProject names |
 | `DRP016022`, `DRX817961`, `DRR839815` | DDBJ Study, Experiment, Run | Mapped DDBJ Study |
 | `CRA002740`, `CRX117570`, `CRR143507`, `HRA000925` | GSA Study, Experiment, Run, GSA-Human Study | Mapped GSA Study |
 | `E-MTAB-16863`, `E-GEAD-657` | ArrayExpress/GEA Series | The series itself |
@@ -129,7 +130,7 @@ results_limited = sq.search("lung cancer", db="geo", limit=25)
 
 ### Search filters
 
-Filters are keyword arguments, and each one narrows the results:
+Filters are keyword arguments:
 
 | Argument | Effect |
 |---|---|
@@ -137,11 +138,12 @@ Filters are keyword arguments, and each one narrows the results:
 | `organism` | Filters by scientific name, such as `Homo sapiens`. |
 | `library_strategy`, `library_source`, `platform`, `instrument_model` | Filter by library and sequencer. |
 | `assay_l1`, `assay_l2` | Filter by assay class and by assay. |
-| `country`, `geo_country`, `geo_city`, `geo_state`, `geo_lat`, `geo_lng`, `geo_radius_km` | Filter by location. |
+| `country`, `geo_country`, `geo_country_code`, `geo_country_code_iso2`, `geo_state`, `geo_district`, `geo_city`, `geo_postcode`, `geo_lat`, `geo_lng`, `geo_radius_km` | Filter by location. |
 | `journal` | Filters by journal. |
 | `multi_platform` | `True` keeps studies that used more than one platform. |
-| `date_from`, `date_to` | Filter by the date of the last update in the archive. |
-| `published_after`, `published_before` | Filter by the release date of the study. |
+| `long_read` | `True` keeps studies with a PacBio or Oxford Nanopore experiment. |
+| `date_from`, `date_to` | Filter by the release date of the study (`published_at`), as `yyyy-mm-dd`. |
+| `published_after`, `published_before` | Filter by the same release date, on the `search/structured` index. |
 | `pub_date_after`, `pub_date_before` | Filter by the publication date of the linked paper. |
 | `sample_tissue`, `sample_disease`, `sample_cell_type` | Keep studies with at least one sample that has the value. |
 | `single_cell` | `True` keeps the studies that seqout classifies as single-cell. |
@@ -160,7 +162,7 @@ A query is a structured search when it contains uppercase operators (`AND`, `OR`
 results = sq.search('("aging" OR "aged") (gut OR colon) immun*')
 ```
 
-A structured search matches the terms as written, with no synonyms and no spelling correction. `structured=True` gives the same behavior to a query without operators:
+A structured search matches the terms as written, with no synonyms and no spelling correction. `structured=True` gives the same behaviour to a query without operators:
 
 ```python
 # Standard search with synonym expansion
@@ -228,7 +230,7 @@ results = sq.search("hepatocellular carcinoma", sortby="citations", order="desc"
 
 `search_facets()` breaks down every match of a query by organism, country, library strategy, library source, instrument, platform, and journal. No result pages are read.
 
-Rows have four columns: `facet`, `value`, `count`, and `score` (the summed match rank). The result also carries `total` and `max_rank`. To narrow the counted set, pass any of `db`, `organism`, `country`, `library_strategy`, `library_source`, `instrument_model`, `platform`, `journal`, `multi_platform`, `year_from`, and `year_to`.
+Rows have four columns: `facet`, `value`, `count`, and `score` (the summed match rank). The result also carries `total` and `max_rank`. To narrow the counted set, pass any of `db`, `organism`, `country`, `library_strategy`, `library_source`, `instrument_model`, `platform`, `journal`, `multi_platform`, `case_sensitive`, `year_from`, and `year_to`.
 
 `search_suggest()` returns spelling corrections for a query that found nothing.
 
@@ -243,7 +245,7 @@ with connect() as sq:
 
 ### List filter values
 
-Filters match exact values. The `list_*` methods return the accepted values, each with a count:
+Filters match exact values. The `list_*` methods return the accepted values, each with a count. `list_centers()` is the exception: `center` is not a search filter. Filter the results on their `center_name` field instead.
 
 | Method | Returns |
 |---|---|
@@ -253,15 +255,15 @@ Filters match exact values. The `list_*` methods return the accepted values, eac
 | `list_library_strategies()` | Library strategies. |
 | `list_instrument_models()` | Instrument models. |
 | `list_journals(limit=500)` | Journals. `limit` accepts 1 to 5000. |
-| `list_centers(limit=500)` | Submitting centers. `limit` accepts 1 to 5000. |
-| `list_sample_values(column=None, limit=50)` | The 17 harmonized sample columns of `sample_search()` and their top values. |
+| `list_centers(limit=500)` | Submitting centres. `limit` accepts 1 to 5000. |
+| `list_sample_values(column=None, limit=50)` | The 17 harmonised sample columns of `sample_search()` and their top values. |
 
 ### Other lookups
 
 | Method | Returns |
 |---|---|
 | `search_investigators()` | Senior authors (or all authors) of the studies that match a query, ranked. |
-| `similar()` | Nearest-neighbor studies in embedding space. |
+| `similar()` | Nearest-neighbour studies in embedding space. |
 | `convert()` | Linked accessions in other archives, for a batch of accessions. |
 | `tissue_microbes()` | Microbial detection rates by tissue, across the whole corpus. |
 | `last_updated()` | The last update time of each archive. |
@@ -311,7 +313,7 @@ sq.map_to_ontology(meta, ["celltype", "tissue"], ontology="CL")
 sq.map_to_ontology(meta, "celltype", use_synonyms=True)
 ```
 
-Unknown labels and empty cells become NA. By default a label gets only its own identifiers. With `use_synonyms=True`, a label without identifiers borrows them from a synonym within `max_hops` edges (default 1). Be aware that synonym links can reach a narrower concept: `"t cell"` links to `"immature t cell"`.
+Unknown labels and empty cells become NA. By default a label gets only its own identifiers. With `use_synonyms=True`, a label without identifiers borrows them from a synonym within `max_hops` edges (default 1). Synonym links can reach a narrower concept: `"t cell"` links to `"immature t cell"`.
 
 Each distinct label costs one request.
 
@@ -451,7 +453,7 @@ sq.sample_search(tissue="lung", single_cell="either", limit=100)
 
 `"assay"` and `"either"` filter in the client, page by page. `total` therefore reflects the count before this filter. Passing both `single_cell` and `single_cell_only` is an error.
 
-### Example: CAR-T in acute lymphoblastic leukemia
+### Example: CAR-T in acute lymphoblastic leukaemia
 
 Submitters spell the therapy as "CAR T" or "CAR-T". `treatment` matches a substring, and each spelling finds different samples. The code below searches both spellings and keeps each sample once:
 
@@ -470,7 +472,7 @@ with connect() as sq:
             cohort.setdefault(row.sample, row)
 ```
 
-`MONDO:0004967` is acute lymphoblastic leukemia, and the search includes its subtypes. `sample_type` separates cell lines from patient samples:
+`MONDO:0004967` is acute lymphoblastic leukaemia, and the search includes its subtypes. `sample_type` separates cell lines from patient samples:
 
 ```python
 Counter(r.sample_type for r in cohort.values()).most_common()
@@ -502,7 +504,7 @@ for r in sorted(sc.values(), key=lambda r: r.cells or 0, reverse=True)[:5]:
 
 Here `total` counts flagged samples only, because Seqout applies `single_cell_only` itself. The client logs a warning about the unflagged samples it leaves out.
 
-`cells` is the number of matrix columns. Treat it with care when `unfiltered` is `True`: those columns include every barcode, not just cells.
+`cells` is the number of matrix columns. Treat it with care when `unfiltered` is `True`: those columns include every barcode, with or without a cell.
 
 `sq.get(row.study_accession)` opens the study behind any row, and `SeqoutListCounts` reads its matrices.
 
@@ -621,7 +623,7 @@ counts.design
 
 ### Filter samples within a study
 
-`samples()` picks samples by harmonized metadata before any matrix is loaded:
+`samples()` picks samples by harmonised metadata before any matrix is loaded:
 
 ```python
 # Identify liver samples with at least 1000 cells
@@ -651,7 +653,7 @@ adata = counts.anndata()                 # (216, 64253)
 adata.obs[["group in paper", "fibrosis stage", "nas score"]].head()
 ```
 
-`counts.design` returns the same characteristics as a DataFrame, one row per sample, without reading any matrix. It is the design table a differential expression model needs:
+`counts.design` (see [Sample covariates](#sample-covariates)) is the design table a differential expression model needs:
 
 ```python
 from pydeseq2.dds import DeseqDataSet
@@ -705,7 +707,7 @@ with connect() as sq:
     sq.download_project_supplementary_data(dataset.meta, Path("downloads/"))
 ```
 
-`bams` lists the submitted BAM files. `download_bams()` downloads the openly readable ones and prints commands for the requester-pays ones:
+`bams` lists the submitted BAM files. `download_bams()` downloads the openly readable ones. For the requester-pays ones, it logs a warning with their count and one example `aws s3 cp` command:
 
 ```python
 from pathlib import Path
@@ -714,7 +716,7 @@ with connect() as sq:
     bams = sq.get("ERP117016").bams
     print(f"Openly readable files: {len(bams.openly_readable)}")
 
-    # Download openly readable BAMs and output commands for requester-pays files
+    # Download the openly readable BAMs; requester-pays files are reported, not fetched
     sq.download_bams("ERP117016", Path("bams/"))
 ```
 
@@ -734,7 +736,7 @@ with connect() as sq:
 
 ## Work with the Parquet backend
 
-The Parquet backend mirrors the REST API backend. Method names and return models are the same, and downstream code needs no changes:
+The Parquet backend has the same method names as the REST API backend. A method with no table in the dump, such as `search()` or `sample_search()`, raises `SeqoutError`. `fetch_samples()` returns archive-specific sample models instead of the API's sample list. `get()` and the study, experiment and run lookups work on both:
 
 ```python
 from seqout import connect

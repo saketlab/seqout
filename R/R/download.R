@@ -119,7 +119,9 @@
     reason[at[bad]] <- "checksum mismatch"
     ok <- is.na(reason)
   }
-  file.rename(parts[ok], paths[ok])
+  moved <- suppressWarnings(file.rename(parts[ok], paths[ok]))
+  reason[which(ok)[!moved]] <- "could not be moved into place"
+  ok <- is.na(reason)
   # never resume into an error page or a corrupt body
   unlink(parts[!ok][grepl("^(HTTP |checksum)", reason[!ok])])
 
@@ -152,8 +154,8 @@
 #'
 #' `SEQOUT_DOWNLOADER` picks one: `"aria2c"`, `"axel"`, `"builtin"`, or
 #' `"auto"` (the default) for the first of the two that is on the `PATH` or
-#' was put in place by `install_aria2c()`. With `SEQOUT_INSTALL_ARIA2C` set,
-#' `"auto"` installs aria2c on first use when there is none.
+#' was put in place by `install_aria2c()`. `"auto"` installs aria2c on first
+#' use when there is none, unless `SEQOUT_INSTALL_ARIA2C=false`.
 #' @noRd
 .external_downloader <- function() {
   want <- tolower(trimws(Sys.getenv("SEQOUT_DOWNLOADER", "auto")))
@@ -174,33 +176,32 @@
   NULL
 }
 
-#' Install aria2c when the user asked for that, once per session
+#' Install aria2c when there is none, once per session
 #'
-#' Software is installed only on request: `SEQOUT_INSTALL_ARIA2C=true` is the
-#' standing form of a call to `install_aria2c()`.
+#' `SEQOUT_INSTALL_ARIA2C=false` turns the install off.
 #' @noRd
 .offer_aria2c <- function() {
   if (isTRUE(.seqout_state$aria2c_offered)) {
     return(invisible())
   }
   .seqout_state$aria2c_offered <- TRUE
-  if (tolower(Sys.getenv("SEQOUT_INSTALL_ARIA2C")) %in% c("1", "true", "yes")) {
-    # a machine that cannot reach the release pays for it on every session
-    if (.aria2_failed_recently()) {
-      return(invisible())
-    }
-    tryCatch(install_aria2c(), error = function(e) {
-      .note_aria2_failure()
-      cli::cli_warn(c(
-        "aria2c was not installed: {conditionMessage(e)}",
-        i = "It is not tried again today; {.fn InstallAria2c} tries at once."
-      ))
-    })
-  } else if (interactive()) {
-    cli::cli_inform(c(
-      i = "{.fn InstallAria2c} makes downloads faster; {.envvar SEQOUT_INSTALL_ARIA2C}=true installs it on first use."
-    ))
+  if (tolower(Sys.getenv("SEQOUT_INSTALL_ARIA2C")) %in% c("0", "false", "no")) {
+    return(invisible())
   }
+  # a machine that cannot reach the release pays for it on every session
+  if (.aria2_failed_recently()) {
+    return(invisible())
+  }
+  cli::cli_inform(c(
+    i = "Installing aria2c for faster downloads; {.envvar SEQOUT_INSTALL_ARIA2C}=false turns this off."
+  ))
+  tryCatch(install_aria2c(), error = function(e) {
+    .note_aria2_failure()
+    cli::cli_warn(c(
+      "aria2c was not installed: {conditionMessage(e)}",
+      i = "It is not tried again today; {.fn InstallAria2c} tries at once."
+    ))
+  })
   invisible()
 }
 
@@ -362,8 +363,9 @@
 #' Fetches `.parquet` files for the Parquet backend. Existing files are skipped.
 #' HEAD sizes are reported before transfer when available.
 #'
-#' @param con A `seqout_connection`. Either backend works: the files are read
-#'   from the same place both point at.
+#' @param con A `seqout_connection`. The files come from the dump location of
+#'   the connection: `<base_url>/data`, or the `data_dir` URL of a Parquet
+#'   connection. The dump location must be a URL.
 #' @param dest_dir Directory to write into, created when missing. There is no
 #'   default, so nothing lands in the working directory unasked.
 #' @param tables Which tables to fetch. The default, `NULL`, fetches all of
@@ -387,6 +389,7 @@
 #'
 #' con <- SeqoutConnect("parquet", data_dir = file.path(tempdir(), "seqout-dump"))
 #' Query("SELECT count(*) FROM unified_metadata", con = con)
+#' SeqoutClose(con)
 #' }
 download_dump <- function(con = .con(), dest_dir, tables = NULL,
                           overwrite = FALSE, quiet = FALSE) {
@@ -450,7 +453,8 @@ download_dump <- function(con = .con(), dest_dir, tables = NULL,
 #' Samples stay scoped to their own files.
 #'
 #' @param con A `seqout_connection`. Defaults to the shared REST connection.
-#' @param accession Any accession Seqout holds.
+#' @param accession A series, study or sample accession. A run, experiment,
+#'   BioSample or submission accession aborts, and the error names its project.
 #' @param dest_dir Directory to write into, created when missing. There is no
 #'   default, so nothing lands in the working directory unasked.
 #' @param quiet Suppress progress messages.
@@ -474,7 +478,7 @@ download_supplementary <- function(accession, dest_dir, quiet = FALSE, con = .co
   if (is.na(kind)) {
     shapes <- .sq_shapes
     cli::cli_abort(c(
-      "{.val {accession}} is not an accession this library recognizes.",
+      "{.val {accession}} is not an accession this library recognises.",
       "i" = "Expected one of: {shapes}"
     ))
   }
@@ -553,8 +557,9 @@ download_supplementary <- function(accession, dest_dir, quiet = FALSE, con = .co
 #' gene-symbol-to-date autocorrupt bug (e.g. "SEPT1" -> "1-Sep"). `NULL` means
 #' no data, not a clean result.
 #'
-#' @param accession A GEO (GSE), ArrayExpress (E-*) or DDBJ GEA (E-GEAD-*) accession.
-#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#' @param accession A GEO (`GSE`), ArrayExpress (`E-*`) or DDBJ GEA
+#'   (`E-GEAD-*`) accession.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A tibble with one row per supplementary file: `accession`, `source`,
 #'   `url`, `filename`, `path`, `download_command`, and `gene_corruption` (a
@@ -840,7 +845,7 @@ run_files <- function(x, mode = NULL, con = .con()) {
 #'
 #' Requester-pays files are named with the command to fetch them.
 #'
-#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @param accession Any accession Seqout holds. Resolved to its study, since
 #'   the archive files alignments against one.
 #' @param dest_dir Directory to write into, created when missing. There is no

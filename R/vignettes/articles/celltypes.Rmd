@@ -12,19 +12,18 @@ seqout::SeqoutDefault(NULL)
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
 ```
 
-In this vignette, we will pool seventeen studies of human blood on the cell
-types that their authors deposited. The deposited studies have different file formats
-and celltype vocabulary. For example, `CD14 Mono`, `Monocyte CD14+`, `cMo A`, `Classical_monocytes` and
-`Monocyte_classical` are the same cell. 
+In this vignette, we pool seventeen studies of human blood and harmonise the cell-type
+labels that their authors deposited. The studies differ in file format and in
+cell-type vocabulary. For example, `CD14 Mono`, `Monocyte CD14+`, `cMo A`, `Classical_monocytes` and
+`Monocyte_classical` are the same cell type.
 
-We take studies from NCBI GEO (14), ArrayExpress (2) and DDBJ GEA (1)
-which span seven different file formats. A typical workflow here 
-involves 4 steps:
+We take the studies from NCBI GEO (14), ArrayExpress (2) and DDBJ GEA (1).
+They span seven file formats. The workflow has four steps:
 
 1. `Seqout2Seurat()` reads each study and joins the deposited labels to the cells.
 2. `OntologyMatch()` maps each label to a term of the [Cell Ontology](https://obofoundry.org/ontology/cl.html) (CL).
 3. `OntologyDescendants()` puts each term in a lineage.
-4. Integrate the cells with [harmony](https://www.nature.com/articles/s41592-019-0619-0) 
+4. [Harmony](https://www.nature.com/articles/s41592-019-0619-0) integrates the cells.
 
 ```{r setup}
 library(seqout)
@@ -35,8 +34,8 @@ library(ggplot2)
 
 ## Selecting studies that deposit cell types
 
-We first list the attachments for a study. `SeqoutUnits()` shows the format of
-each matrix and whether a cell annotation comes with it:
+We start by listing the matrix units of a study with `SeqoutListCounts()`. `SeqoutUnits()` shows the format of
+each unit and whether a cell annotation comes with it:
 
 ```{r units}
 counts <- SeqoutListCounts("GSE233275")
@@ -51,7 +50,7 @@ head(SeqoutUnits(counts)[, c("unit", "format", "has_metadata", "metadata_files")
 
 ### Reading from other archives
 
-We can use the previous strategy to read from an ArrayExpress (`E-MTAB-*`) or DDBJ GEA (`E-GEAD-*`) project. 
+We can use the same calls for an ArrayExpress (`E-MTAB-*`) or DDBJ GEA (`E-GEAD-*`) study.
 
 ```{r units-arrayexpress}
 counts <- SeqoutListCounts("E-MTAB-12283")
@@ -65,11 +64,12 @@ counts[counts$format == "10x_mtx", c("unit", "sample", "format", "preferred", "h
 #> 4 pids.myeloid.monocytesdcsnks.counts <NA>   10x_mtx FALSE     TRUE
 ```
 
-The four units have the same format, so `seqout` marks one of them as
+The four units have the same format, so seqout marks one of them as
 preferred. To read other units, give their names to `sample`.
-Here we read the unit of monocytes, dendritic cells and NK cells, and the unit of T cells.
+In the table of studies below, we read two of them: the unit of monocytes, dendritic cells and NK cells, and the unit of T cells.
 
-For GEA, the submission is a zip file which can also be handled by seqout:
+The GEA submission is a zip file, which seqout also reads:
+
 ```{r units-gea}
 SeqoutUnits(SeqoutListCounts("E-GEAD-551"))[, c("unit", "sample", "format", "has_metadata")]
 #> # A tibble: 1 × 4
@@ -78,14 +78,13 @@ SeqoutUnits(SeqoutListCounts("E-GEAD-551"))[, c("unit", "sample", "format", "has
 #> 1 PBMC_scRNAseq.rds <NA>   rds    TRUE
 ```
 
-### Integrating datasets
+### The table of studies
 
-Each study has a deposited label for each cell and healthy or recovered
-baseline blood samples. Our table of studies has these columns:
+Every study deposits a label for each cell and includes healthy or recovered baseline blood samples. Our table of studies has these columns:
 
-* `label`: the column that holds the cell type.
-* `healthy_column` and `healthy_value`: the healthy or baseline cells, when one matrix holds all donors.
-* `sample`: the GSM accessions or unit names to read, when a study has one matrix per sample, or also an annotated series-level `.h5ad`, `.h5mu` or `.loom` file.
+* `label`: the column with the cell type.
+* `healthy_column` and `healthy_value`: the healthy or baseline cells, when one matrix has all donors.
+* `sample`: the GSM accessions or unit names to read. When it is empty, we read the preferred units.
 
 ```{r projects}
 projects <- read.delim(sep = "|", strip.white = TRUE, na.strings = "", text = "
@@ -132,17 +131,17 @@ CountsDesign(SeqoutListCounts("GSE198891"))[, c("accession", "title", "disease s
 
 * GSE267033 and GSE216009 are whole blood, not PBMC, and thus contain neutrophils.
 * In GSE314040, `SampleTag03_hs` is the recovered PBMC timepoint.
-* GSE191332 has reference-mapping predictions that its authors deposited. The other sixteen studies have author annotations.
+* The deposited labels of GSE191332 are reference-mapping predictions. In the other sixteen studies they are author annotations.
 * E-GEAD-551 is one `.rds` object of patients with COVID-19 and healthy controls.
 * E-MTAB-12283 has patients with Omenn syndrome and healthy controls, and no matrix for the B cells. Its two annotation tables name the controls `CTRL` and `CTRLs`, so `healthy_value` has both.
-* E-MTAB-11452 is a Smart-seq3xpress study, a plate method. All its donors are healthy, and cells that failed its quality control have no label. It has a read-count table and a UMI-count table of the same cells, and both are preferred, so we read only the UMI counts.
+* E-MTAB-11452 is a Smart-seq3xpress study, a plate method. All its donors are healthy, and cells that failed its quality control have no label. It has a read-count table and a UMI-count table of the same cells, and both are preferred, so we name only the UMI counts in the table.
 
 </details>
 
 ## Reading the healthy cells of each study
 
-We next define a custom function `read_project()` to read one study. The `Seqout2Seurat()` call
-works for all archives and converts Ensembl IDs to gene symbols by default (`gene_names = TRUE`); the guard below ensures any remaining Ensembl-indexed studies resolve cleanly too. We keep at most 15,000 healthy cells that have a label.
+We next define `read_project()`, which reads one study and keeps at most 15,000 healthy cells that have a label. The `Seqout2Seurat()` call
+converts Ensembl IDs to gene symbols by default (`gene_names = TRUE`). If more than half of the row names still start with `ENSG`, `read_project()` takes the `symbol` column of the assay, or calls `SeqoutGeneNames()` when the assay has no such column.
 
 ```{r read}
 read_project <- function(p, max_cells = 15000) {
@@ -214,7 +213,7 @@ nrow(cells)
 #> [1] 201627
 ```
 
-## Harmonising celltype labels
+## Harmonising cell-type labels
 
 The 201,627 cells have 250 different labels. For example, all these labels
 belong to monocytes:
@@ -245,8 +244,7 @@ label. It tries a label in three ways and stops at the first that finds a term:
 * rewritten to the wording of the ontology (`"normalised"`),
 * searched for by name (`"fuzzy"`).
 
-If the three fail, it sets aside the words that have no term in the ontology,
-such as marker genes, and matches the remaining words (`"partial"`).
+If all three fail, it sets aside the words that have no term in the ontology, such as marker genes, and matches the remaining words (`"partial"`).
 
 
 ```{r match}
@@ -282,26 +280,19 @@ matched[match(shown, matched$label), ]
 #> 14 Doublet                  doublet cell                          NA         NA                                                   NA         NA
 ```
 
-`score` is the share of words that the label and the term have in common. A
-`"partial"` match of a label with many marker names has a low score and a
-broader term, and the marker names are lost: `S100A8-9_hi_neutrophils` becomes
-`neutrophil`.
+`score` is the share of words that the label and the term have in common. A label with many marker names gets a `"partial"` match with a low score and a broader term, and loses the marker names: `S100A8-9_hi_neutrophils` becomes `neutrophil`.
 
 <details>
 <summary>**How does the match read plus and minus signs?**</summary>
 
-A plus sign after a marker is ignored. A minus sign at the end of a marker
-becomes `negative` and stays on that marker: `monocytes CD16-` is the
-CD16-negative monocyte, and `CD16 Mono` is not.
+`OntologyMatch()` ignores a plus sign after a marker. It reads a minus sign at the end of a marker as `negative` and keeps it on that marker: `monocytes CD16-` is the CD16-negative monocyte, and `CD16 Mono` is not.
 
 In the graph, the name `cd16 monocyte` belongs to the CD16-negative monocyte.
 `OntologyMatch()` passes over a term when one of its other names negates a
 marker of the label, so `CD16 Mono` gets `cd16+ monocyte`.
 
 Between two markers, a minus sign means `negative` after a CD marker or `Lin`
-(`CD3-CD56+`, `CD163-HLA-DRhi`). After `CD4` and `CD8` it does so only when the
-next marker is negative too (`CD4-CD8-`), because `CD4-CXCL13+ Tfh` names a CD4
-T cell. The rule is wrong for a label such as `CD4-CD8+ T`.
+(`CD3-CD56+`, `CD163-HLA-DRhi`). After `CD4` and `CD8` it means `negative` only when the next marker is negative too (`CD4-CD8-`), because `CD4-CXCL13+ Tfh` names a CD4 T cell. This rule misreads a label such as `CD4-CD8+ T`.
 
 </details>
 
@@ -341,7 +332,7 @@ a plus sign. In this run, 22 of the 250 labels needed a correction.
 
 </details>
 
-We apply the corrections to the matches:
+We apply the corrections to the matches, and each cell then takes the term of its label:
 
 ```{r fixes}
 fixes <- read.delim(sep = "|", strip.white = TRUE, na.strings = "", text = "
@@ -384,15 +375,14 @@ length(unique(na.omit(cells$cl_id)))
 #> [1] 61
 ```
 
-So from 250 spellings, we could collapse them to 61 terms, and 98.0% of the cells have a term.
+The 250 labels map to 61 terms, and 98.0% of the cells have a term.
 
 ## Putting each term in a lineage
 
 The studies annotate at different depths: one has `T cells` where another has
 `CD4 TCM`. To compare them, we put each term in a broad lineage.
 
-[`OntologyDescendants()`](../reference/ontology_descendants.html) collects the
-identifiers at or below a term. 
+We collect the identifiers at or below a lineage term with [`OntologyDescendants()`](../reference/ontology_descendants.html).
 
 ```{r lineage}
 # The ontology has the natural killer cell below the innate lymphoid cell, so
@@ -451,7 +441,7 @@ ggsave("celltypes/umap-project.png", p, width = 14, height = 6)
 ```
 
 
-![Two UMAPs.](celltypes/umap-project.png)
+![Two UMAPs of the pooled cells coloured by study, before and after Harmony.](celltypes/umap-project.png)
 
 ## Checking the labels on the integrated cells
 
@@ -464,8 +454,7 @@ ggsave("celltypes/umap-lineage.png", p, width = 8, height = 6)
 
 ![UMAP of the integrated cells.](celltypes/umap-lineage.png)
 
-Each lineage is one region. We next draw the same UMAP once for each study.
-Every study puts every lineage in the same region. The last three panels are
+Each lineage occupies one region of the UMAP. We next draw the same UMAP once for each study, and each lineage falls in the same region in all seventeen panels. The last three panels are
 the ArrayExpress and GEA studies. E-MTAB-12283 has no B-cell matrix, so its
 panel has no B cells:
 
@@ -477,12 +466,12 @@ p <- DimPlot(obj,
 ggsave("celltypes/umap-by-project.png", p, width = 18, height = 10)
 ```
 
-![The same UMAP drawn once for each of the seventeen studies, fourteen from GEO, two from ArrayExpress and one from GEA. In every panel the lineages are in the same places.](celltypes/umap-by-project.png)
+![The same UMAP drawn once for each of the seventeen studies.](celltypes/umap-by-project.png)
 
 
-To check the integration, we find the 30 nearest neighbours of each cell and
-count how many have the same label as the cell (`NeighborAgreement()` provides
-this cross-batch neighbour check directly):
+As a second check, we take the 30 nearest neighbours of each cell, keep those from a
+different study, and count how many have the same label as the cell
+(`NeighborAgreement()` with `batch` does the same from a neighbour matrix):
 
 ```{r check}
 agreement <- function(reduction, k = 30) {
@@ -508,8 +497,8 @@ round(rbind(before = agreement("pca"), after = agreement("harmony")), 3)
 
 The `after` row gives the result:
 
-* `other_project`: 66% of the neighbours of a cell come from a different study
-* `deposited`: 4% of these neighbours have the same deposited label, i.e. their original labels did not overlap
+* `other_project`: 66% of the neighbours of a cell come from a different study.
+* `deposited`: 4% of these neighbours have the same deposited label, because the studies seldom spell a label the same way.
 * `cl_id`: 33% have the same Cell Ontology term.
 * `lineage`: 94% have the same lineage.
 

@@ -47,10 +47,14 @@ caller's RNG state. \code{NULL} uses the current RNG state.}
 }
 \value{
 A \code{seqout_matrix}: a list with \code{X} (features by observations),
-\code{obs}, \code{var}, \code{kind}, \code{fmt} and \code{evidence}.
+\code{obs}, \code{var}, \code{kind}, \code{evidence}, \code{fmt}, \code{accession}, \code{sample}, \code{unit}
+and \code{source}. A spatial unit also carries \code{spatial_dirs} and
+\code{spatial_images}.
 }
 \description{
-Read one unit as a counts matrix
+Downloads the files of one unit, unless they are cached, and reads them
+into a features-by-observations matrix with observation and feature
+metadata.
 }
 \examples{
 \dontrun{

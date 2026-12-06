@@ -45,13 +45,13 @@ seqout search --organism "Homo sapiens" --db geo -d 2020:2023
 | `--multi-platform` | Filters for studies that used multiple platforms. |
 | `--long-read` | Restricts to studies with PacBio or Oxford Nanopore experiments. |
 | `--single-cell` | Keeps studies that seqout calls single-cell. |
-| `--microbes` | Keeps screened studies with (`found`) or without (`none`) microbial detections (reads the first 200 results). |
+| `--microbes` | Keeps screened studies with (`found`) or without (`none`) microbial detections. |
 | `--nl` | Parses the query as a natural-language sentence on the server. |
 | `--exact` | Reads the query as a boolean expression. |
 | `--no-expand` | Searches the words as typed, with no ontology synonyms. Same flag as `--exact`. |
 | `--exclude-ontology` | Keeps one ontology out of the expansion. Repeatable. |
 | `--case-sensitive` | Keeps only studies whose title or summary has the query words in the exact case. |
-| `-d`, `--date` | Filters by update date. Accepts year (`2020`), exact date (`15-08-2020`), or range (`2018:2022`). |
+| `-d`, `--date` | Filters by the release date of the study (`published_at`). Accepts year (`2020`), exact date (`15-08-2020`), or range (`2018:2022`). |
 | `--sort` | Sorts search results by `citations`, `journal`, or `year`. |
 | `-m`, `--max` | Sets the maximum number of results. |
 | `-p`, `--page-size` | Sets the number of results on each page of the screen. |
@@ -100,12 +100,12 @@ seqout search LINE --case-sensitive
 
 ### Natural-language search
 
-The `--nl` option allows natural language query.
+With `--nl`, the server parses the query as an English sentence.
 
 ```bash
 seqout search "human PBMC 10x from 2023" --nl
 ```
-<!-- TODO: implement this -->
+
 The flags `--single-cell` and `--microbes` cannot be combined with `--nl`.
 
 ## Ontology
@@ -176,7 +176,7 @@ The `bams` command lists the alignment files submitted by the authors, mapped ag
 ```bash
 seqout bams ERP117016
 ```
-The command lists alignment files and their access requirements:
+Each row shows what access the file needs:
 
 ```
                         ERP117016 (1.6 GB): page 1/103 · 412 files
@@ -242,7 +242,7 @@ seqout --enriched GSE168652   # harmonised sample labels
 
 ## Similar studies
 
-Use `similar` to list precomputed nearest-neighbor studies in embedding space:
+Use `similar` to list precomputed nearest-neighbour studies in embedding space:
 
 ```bash
 seqout similar GSE168652 -n 10
@@ -350,8 +350,6 @@ Use the `parquet` command to manage local Parquet files and run SQL queries offl
 -   `show`: Shows study records offline.
 -   `set-source`: Saves a default Parquet source.
 
-See [Parquet Backend](parquet.md).
-
 ## Tables of one study
 
 Four commands print one table of a study. `--save-to FILE` writes every row and
@@ -372,8 +370,7 @@ name starts with `submitted.`, `enriched.` or
 `pentimento.`, which names its source.
 
 `fastqs` takes the flags of `bams`: `-o DIR` downloads and `--save-to FILE`
-writes the list. Output to a pipe is TSV. An `.xlsx` file needs the `excel`
-extra: `pip install "seqout[excel]"`.
+writes the list. Output to a pipe is TSV.
 
 ## Counts as AnnData or Seurat
 

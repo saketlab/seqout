@@ -10,19 +10,22 @@ paper(id = NULL, pmid = NULL, doi = NULL, con = .con())
 Paper(id = NULL, pmid = NULL, doi = NULL, con = .con())
 }
 \arguments{
-\item{id}{Bare PubMed ID (digits) or DOI that starts \code{10.}. URLs error.}
+\item{id}{Bare PubMed ID (digits) or DOI that starts \code{10.}. URLs error.
+Give \code{id}, or \code{pmid}/\code{doi}, not both.}
 
 \item{pmid}{PubMed ID.}
 
 \item{doi}{DOI.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+The REST API is read on either backend.}
 }
 \value{
 A tibble of linked projects, empty when the publication is unknown.
 }
 \description{
-Find projects linked to a publication
+Looks up one publication by PubMed ID or DOI and returns the projects
+linked to it.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

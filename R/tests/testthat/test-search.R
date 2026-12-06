@@ -18,8 +18,7 @@ test_that("filters must be named", {
 })
 
 test_that("the filter set is the API's, less the names that meant two things", {
-  # Date filters use updated_at consistently across endpoints. Each row
-  # returns center_name for local filtering.
+  # date filters bound the release date; center_name is filtered locally
   expect_setequal(seqout:::.search_filters, c(
     "db", "source", "organism", "library_strategy", "library_source",
     "platform", "country", "journal", "instrument_model", "multi_platform",

@@ -16,7 +16,9 @@ SeqoutSexPlot(x)
 A ggplot object.
 }
 \description{
-Plot dual sex-chromosome evidence
+Draws one point per unit: the percentage of expression from Y (or W)
+markers on the x axis against the percentage from X-inactivation markers on
+the y axis, coloured by the inferred sex. Needs the ggplot2 package.
 }
 \examples{
 \dontshow{if (rlang::is_installed(c("SexSeek", "ggplot2"))) withAutoprint(\{ # examplesIf}

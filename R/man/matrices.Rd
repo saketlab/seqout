@@ -49,7 +49,9 @@ caller's RNG state. \code{NULL} uses the current RNG state.}
 A named list of \code{seqout_matrix} objects, keyed by unit label.
 }
 \description{
-Broken units are skipped with a warning.
+Downloads and reads the preferred unit of every sample, or the units that
+\code{sample} names, into a list. A unit that cannot be read is skipped with a
+warning.
 }
 \examples{
 \dontrun{

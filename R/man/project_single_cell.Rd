@@ -31,15 +31,15 @@ ProjectSingleCell(
 \item{all_rows}{Logical. When \code{TRUE}, attach every microbial detection row
 (including background and low-breadth rows) under \code{detections}.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
-A sample tibble, empty when the study is unprocessed. The \code{study}
-and \code{n_samples_total} attributes carry the study row and its total. The
+A sample tibble. A study that Pentimento has not processed returns
+an empty tibble with no attributes. Otherwise the \code{study} and
+\code{n_samples_total} attributes carry the study row and its total, and the
 \code{longread_chemistry} attribute carries every PacBio/Oxford Nanopore run
-in the study (empty, not \code{NULL}, when there are none). The server only
-computes it when \code{offset = 0}.
+in the study. The server computes that run list only for \code{offset = 0}. It
+has zero rows for any other offset and when the study has no such run.
 }
 \description{
 One row per sample with matrix dimensions and read-derived calls.

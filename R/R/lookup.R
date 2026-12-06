@@ -1,7 +1,12 @@
 #' Find projects linked to a publication
 #'
+#' Looks up one publication by PubMed ID or DOI and returns the projects
+#' linked to it.
+#'
 #' @param id Bare PubMed ID (digits) or DOI that starts `10.`. URLs error.
+#'   Give `id`, or `pmid`/`doi`, not both.
 #' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#'   The REST API is read on either backend.
 #' @param pmid PubMed ID.
 #' @param doi DOI.
 #'
@@ -22,7 +27,7 @@ paper <- function(id = NULL, pmid = NULL, doi = NULL, con = .con()) {
     if (length(id) != 1L || is.na(id) || !(is.character(id) || is.numeric(id))) {
       cli::cli_abort("{.arg id} must be one PubMed ID or DOI.")
     }
-    id <- as.character(id)
+    id <- trimws(as.character(id))
     # bare PubMed IDs are digits. Bare DOIs start 10.
     if (grepl("^10\\.", id)) {
       doi <- id
@@ -49,6 +54,7 @@ paper <- function(id = NULL, pmid = NULL, doi = NULL, con = .con()) {
 #' Datasets named by an author's publications.
 #'
 #' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#'   The REST API is read on either backend.
 #' @param name The author name as it appears in the publication record.
 #' @param limit Maximum datasets to return.
 #'
@@ -76,12 +82,13 @@ author <- function(name, limit = 200, con = .con()) {
 #'
 #' Reads REST. The dump lacks reanalysis papers and often publication dates.
 #'
-#' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @param accession A project accession, or several. Several return one
 #'   bibliography, each entry named for the dataset it came from.
 #' @param type `"original"`, the default, or `"all"`.
 #'
-#' @return A character string of BibTeX entries, or `character(0)`.
+#' @return A character string of BibTeX entries, or `character(0)`. Several
+#'   accessions return a character vector named by dataset.
 #'
 #' @seealso `seqout_get(x)$pubs` for the same papers as a tibble, and [paper()]
 #'   to go the other way, from a paper to the datasets.
@@ -119,6 +126,8 @@ citations <- function(accession, type = "original", con = .con()) {
 #' Batches project lookup.
 #'
 #' @param con A `seqout_connection`. Defaults to the shared REST connection.
+#'   A Parquet connection reads the dump and returns only `accession`, `title`
+#'   and `description`.
 #' @param accessions A character vector of project accessions.
 #'
 #' @return A tibble, one row per project.
@@ -138,19 +147,23 @@ summaries <- function(accessions, con = .con()) {
   out <- if (identical(con$backend, "parquet")) {
     .summaries_from_db(con, unname(resolved))
   } else {
-    .records_to_tibble(.as_record_list(
-      .api_post(
-        con, "/bulk/project-metadata",
-        list(accessions = as.list(unname(resolved)))
-      )
-    ))
+    res <- .api_post(
+      con, "/bulk/project-metadata",
+      list(accessions = as.list(unname(resolved)))
+    )
+    # NULL means no answer, not no records
+    if (is.null(res)) {
+      return(.records_to_tibble(list()))
+    }
+    .records_to_tibble(.as_record_list(res))
   }
 
   # a row can go missing with no error, which misaligns a bind beside the input
   missing <- names(resolved)[!resolved %in% out$accession]
   if (length(missing) > 0) {
     cli::cli_warn(c(
-      "{length(missing)} of {length(resolved)} accession{?s} {?has/have} no project record.",
+      "{length(missing)} of {length(resolved)} accession{?s}
+       {cli::qty(length(missing))}{?has/have} no project record.",
       i = "Missing: {.val {missing}}",
       i = "A sample, experiment or run accession has none; ask for its study."
     ))
@@ -163,7 +176,11 @@ summaries <- function(accessions, con = .con()) {
 #' Group accessions by table. The dump lacks the organism column.
 #' @noRd
 .summaries_from_db <- function(con, accessions) {
-  groups <- split(accessions, vapply(accessions, .accession_to_table, character(1)))
+  # a run or sample has no project table; the caller reports it missing
+  tables <- vapply(accessions, function(a) {
+    .accession_row(a)$table %||% NA_character_
+  }, character(1))
+  groups <- split(accessions[!is.na(tables)], tables[!is.na(tables)])
   frames <- lapply(names(groups), function(tbl) {
     accs <- groups[[tbl]]
     m <- .table_column_map(tbl)
@@ -184,9 +201,9 @@ summaries <- function(accessions, con = .con()) {
 
 #' Studies closest to a project in embedding space
 #'
-#' Returns precomputed nearest neighbors for a GEO series (`GSE*`) or
+#' Returns precomputed nearest neighbours for a GEO series (`GSE*`) or
 #' SRA-family study (`SRP*`, `ERP*`, `DRP*`), ordered by embedding distance.
-#' Returns an empty tibble when the study has no precomputed neighbors.
+#' Returns an empty tibble when the study has no precomputed neighbours.
 #'
 #' Reads REST.
 #'
@@ -208,7 +225,7 @@ summaries <- function(accessions, con = .con()) {
 project_similar <- function(accession, limit = 10, con = .con()) {
   .need_api(
     con, "project_similar",
-    why = "Nearest-neighbor embeddings are served only by the REST API."
+    why = "Nearest-neighbour embeddings are served only by the REST API."
   )
   rlang::check_required(accession)
   acc <- toupper(trimws(accession))

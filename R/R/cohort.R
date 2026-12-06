@@ -123,8 +123,8 @@
 #' Requires REST. The harmonised sample table is absent from the Parquet dump.
 #'
 #' @param filters Filters as a named list. Names in `...` override it.
-#' @param ... The filters, by name, from the set above. At least one is
-#'   required, here or in `filters`. An unfiltered call returns the full corpus.
+#' @param ... The filters, by name, from the list in Details. At least one is
+#'   required, here or in `filters`. A call with no filter is an error.
 #' @param single_cell How to decide a sample is single-cell: `"assay"` reads
 #'   assay text, `"flag"` reads `assay_is_single_cell`, `"either"` accepts both.
 #'   `NULL`, the default, does not filter.
@@ -139,7 +139,7 @@
 #' @param order `"asc"`, the default, or `"desc"`.
 #' @param limit The maximum number of samples. The default, `NULL`, returns
 #'   every match.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A sample tibble with `total` and `filters` attributes.
 #'
@@ -340,7 +340,7 @@ sample_search <- function(filters = NULL, ..., single_cell = NULL,
 #'   [project_single_cell()] (with `detections`).
 #' @param validated_only Keep only detections that pass the stored gates.
 #' @param columns Detection fields to keep. The default set covers the organism,
-#'   its class and the two evidence measures.
+#'   its class and kingdom, and the two evidence measures.
 #'
 #' @return A tibble of `sample` plus the requested detection fields, empty when
 #'   nothing was detected.

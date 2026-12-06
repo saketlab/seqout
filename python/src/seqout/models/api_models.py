@@ -54,7 +54,7 @@ class SearchParams(BaseModel):
     long_read: bool | None = None
     sortby: Literal["citations", "journal", "year"] | None = None
     order: Literal["asc", "desc"] | None = "desc"
-    date_from: str | None = None  # ISO yyyy-mm-dd. Server filters on updated_at.
+    date_from: str | None = None  # ISO yyyy-mm-dd, a bound on published_at
     date_to: str | None = None
     # exact-term search flag for boolean syntax and expansion-off queries
     structured: bool | None = None
@@ -277,11 +277,6 @@ class SearchResult(BaseModel):
     @classmethod
     def _normalize_nullable_ints(cls, v: Any) -> int:
         return v or 0
-
-    @field_validator("countries", mode="after")
-    @classmethod
-    def _lowercase_list(cls, v: list[str]) -> list[str]:
-        return [item.lower() for item in v]
 
     @model_validator(mode="after")
     def _normalize_countries(self) -> SearchResult:
@@ -1181,7 +1176,7 @@ class OntologyTerm(BaseModel):
 
 
 class SimilarStudy(BaseModel):
-    """One precomputed nearest neighbor of a study in embedding space."""
+    """One precomputed nearest neighbour of a study in embedding space."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -1206,7 +1201,7 @@ class SimilarStudies(BaseContainer[SimilarStudy]):
 
     @property
     def accession(self) -> str | None:
-        """The seed accession whose neighbors were retrieved."""
+        """The seed accession whose neighbours were retrieved."""
         return self.__dict__["accession"]
 
 

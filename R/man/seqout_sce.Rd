@@ -81,14 +81,14 @@ package is installed. An identifier with no name is kept.}
 caller's RNG state. \code{NULL} uses the current RNG state.}
 
 \item{con}{A \code{seqout_connection}, used when \code{x} is an accession. Defaults
-to the shared connection.}
+to the shared connection. An \verb{E-*} accession needs a REST connection.}
 }
 \value{
 A \code{SingleCellExperiment} object.
 }
 \description{
 \code{X} becomes \code{counts}, \code{obs} becomes \code{colData}, \code{var} becomes \code{rowData}.
-A GSE or GSM accession is resolved through \code{\link[=seqout_counts]{seqout_counts()}}.
+An accession is resolved through \code{\link[=seqout_counts]{seqout_counts()}}.
 Requires SingleCellExperiment.
 }
 \details{

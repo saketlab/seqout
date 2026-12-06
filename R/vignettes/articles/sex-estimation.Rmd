@@ -20,17 +20,17 @@ online <- (identical(Sys.getenv("NOT_CRAN"), "true") ||
   identical(Sys.getenv("IN_PKGDOWN"), "true")) && seqout::SeqoutOnline()
 ```
 
-We use `SeqoutSex()` to infer the sex of each sample from a counts matrix. Internally, 
-this uses [genevintage](http://genevintage.saketlab.org/) to detect the species from
-row identifiers and SexSeek then calculates two (simple) scores per sample:
+In this vignette, we use `SeqoutSex()` to infer the sex of each sample from a counts matrix.
+[genevintage](https://genevintage.saketlab.org/) detects the species from the
+row identifiers, and `SexSeek` then calculates two scores per sample:
 
 * expression of the Y-chromosome (or W-chromosome) markers,
 * expression of the X-inactivation marker (`XIST`/`Xist`).
 
 Each sample gets one label:
 
-* `male` or `female`,
-* `uncertain`: if male/female proportion is not decisive,
+* `male` or `female`.
+* `uncertain`: the evidence is not decisive.
 * `possible_mixed`: both signals are present.
 
 ```{r install, eval=FALSE}
@@ -41,7 +41,7 @@ install.packages(c("seqout", "SexSeek"))
 
 We start with
 [GSE135251](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE135251), 216
-bulk liver biopsies from a NAFLD/NASH study, one htseq-count file per sample.
+bulk liver biopsies from a NAFLD/NASH study, with one htseq-count file per sample.
 Its deposited sample characteristics are fibrosis stage, NAS score and disease
 group. Donor sex is absent, so we cannot check the calls against a label.
 
@@ -58,8 +58,8 @@ calls <- SeqoutSex(mat, group = colnames(mat))
 calls[, c("unit", "verdict", "confidence", "y_percent", "x_percent")]
 ```
 
-The bundled excerpt holds eight samples from this cohort, restricted to the
-human panel's marker genes. An `OTHER` row holds each sample's remaining
+The bundled excerpt has eight samples from this cohort, restricted to the
+human panel's marker genes. An `OTHER` row has each sample's remaining
 library size, so per-million normalisation matches the full matrix.
 
 ```{r bulk-offline}
@@ -73,8 +73,7 @@ calls[, c("unit", "verdict", "confidence", "y_percent", "x_percent")]
 ```
 
 Six samples show no Y-marker signal and strong `XIST`. Two (`GSM3998201`,
-`GSM3998214`, both `NASH_F4`) show the reverse. All eight call at `"high"`
-confidence. `SeqoutSexPlot()` plots both lines of evidence:
+`GSM3998214`, both `NASH_F4`) show the reverse. All eight calls have `"high"` confidence. `SeqoutSexPlot()` plots both lines of evidence:
 
 ```{r bulk-plot, fig.width=5, fig.height=4}
 SeqoutSexPlot(calls)
@@ -85,8 +84,7 @@ SeqoutSexPlot(calls)
 We next use
 [GSE229169](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE229169), a
 10x Genomics Multiome (RNA + ATAC) comparison of primary motor cortex across
-human, macaque, marmoset and mouse. Every donor is recorded as `Sex: M`, so
-the study cannot show a positive female call. It does test species detection:
+human, macaque, marmoset and mouse. The submitters record every donor as `Sex: M`, so the study cannot show a positive female call. It does test species detection:
 two of the four species have no Ensembl IDs in their deposited features.
 
 ```{r sc-list, eval=online}
@@ -102,10 +100,7 @@ dim(human$X)
 head(rownames(human$X))
 ```
 
-`genevintage::detect_species()` picks a marker panel from the ID prefixes of
-the row identifiers. It succeeds for human and mouse. It fails for macaque and
-marmoset, whose deposited features have the gene symbol in the identifier
-column:
+`genevintage::detect_species()` reads the species from the Ensembl prefixes of the row identifiers, and `SeqoutSex()` uses the species to select the marker panel. Detection succeeds for human and mouse but fails for macaque and marmoset, whose deposited features have the gene symbol in the identifier column:
 
 ```{r sc-detect}
 genevintage::detect_species(c("ENSG00000075624", "ENSG00000229807")) # human: OK
@@ -126,9 +121,9 @@ meta <- read.delim("GSE229169_human_filtered_metadata.tsv.gz")
 SeqoutSex(human$X, group = meta$orig.ident)
 ```
 
-The bundled excerpt holds one donor per species (human `M1_donor1`, macaque
+The bundled excerpt has one donor per species (human `M1_donor1`, macaque
 `M1_mac3`, marmoset `M1_Webster`, mouse `Mop_2C_rep1`). It is restricted to the
-`SexSeek::SexPanels()` marker genes in that species' deposited feature list. An `OTHER` row keeps each sample's `Gene Expression` library
+`SexSeek::SexPanels()` marker genes in that species' deposited feature list. As in the bulk excerpt, an `OTHER` row keeps each sample's `Gene Expression` library
 size.
 
 ```{r sc-offline}
@@ -149,19 +144,17 @@ rbind(
 )
 ```
 
-* Human and mouse call `male` at `"high"` confidence. Their panels are `"validated"`, and both the Y markers and the inactivation gene are present.
-* Macaque calls `male` at `"medium"` confidence. `SexSeek::SexSpecies()` marks its panel `"experimental"` (no `XIST` orthologue annotated in Ensembl 116). This caps confidence even when the Y-marker signal is unambiguous.
-* Marmoset abstains with `uncertain`. Its deposited features have only 3 of the 7 Y markers of the panel, and only one (`KDM5D`) shows signal. `SexSeek` requires two markers before it calls `male`. Like macaque, marmoset has no inactivation marker as a fallback.
+* `SexSeek` calls the human and mouse donors `male` at `"high"` confidence. Their panels are `"validated"`, and both the Y markers and the inactivation gene are present.
+* It calls the macaque donor `male` at `"medium"` confidence. `SexSeek::SexSpecies()` marks the macaque panel `"experimental"` (no `XIST` orthologue annotated in Ensembl 116), and an experimental panel caps confidence even when the Y-marker signal is unambiguous.
+* `SexSeek` abstains on the marmoset donor with `uncertain`. Its deposited features have only 3 of the 7 Y markers of the panel, and only one (`KDM5D`) shows signal. `SexSeek` requires two markers before it calls `male`. Like macaque, marmoset has no inactivation marker as a fallback.
 
-A true female marmoset or macaque sample abstains the same way. `SexSeek`
-cannot call the homogametic sex positively for either species from expression
-alone.
+`SexSeek` would also abstain on a female marmoset or macaque sample, because neither panel has an inactivation marker.
 
 ## See also
 
 * [Gene names: old identifiers and Excel errors](gene-names.html): `SexSeek`
   matches marker rows by Ensembl ID first, gene symbol second. If your row
-  names need genevintage's ID conversion or Excel-damage repair, do that
+  names need the ID conversion of `genevintage` or Excel-damage repair, do that
   before `SeqoutSex()`.
 * [Read Counts Matrices](counts.html) for the
   `SeqoutListCounts()` / `SeqoutMatrix()` workflow.

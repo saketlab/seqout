@@ -358,7 +358,8 @@ group_key <- function(name) {
 
 #' CellRanger filtered output
 #'
-#' Filtered output ranks before raw.
+#' Tests whether a file name marks CellRanger filtered output.
+#' [seqout_counts()] ranks a filtered unit before a raw one.
 #'
 #' @param name A file name.
 #'

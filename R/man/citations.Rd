@@ -15,10 +15,11 @@ bibliography, each entry named for the dataset it came from.}
 
 \item{type}{\code{"original"}, the default, or \code{"all"}.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
-A character string of BibTeX entries, or \code{character(0)}.
+A character string of BibTeX entries, or \code{character(0)}. Several
+accessions return a character vector named by dataset.
 }
 \description{
 Assembles entries from the dataset publication record.

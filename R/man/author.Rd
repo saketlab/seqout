@@ -14,7 +14,8 @@ Author(name, limit = 200, con = .con())
 
 \item{limit}{Maximum datasets to return.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.}
+\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
+The REST API is read on either backend.}
 }
 \value{
 A tibble of projects.

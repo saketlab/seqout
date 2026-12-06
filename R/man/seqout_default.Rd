@@ -17,7 +17,7 @@ REST default.}
 The previous default, invisibly.
 }
 \description{
-Set the process-wide default connection
+A function called with no \code{con} argument uses this connection.
 }
 \examples{
 \dontrun{

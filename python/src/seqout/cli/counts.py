@@ -89,11 +89,11 @@ def add_parser(sub: Any) -> None:
 def cmd_counts(args: argparse.Namespace) -> None:
     """Run seqout counts."""
     out: Path | None = args.save_to
-    if out is not None and out.suffix not in {".h5ad", ".rds"}:
+    if out is not None and out.suffix.lower() not in {".h5ad", ".rds"}:
         msg = f"{out}: the output must end in .h5ad (AnnData) or .rds (Seurat)"
         raise SystemExit(msg)
     args.accession = _counts_accession(args.accession.strip())
-    if out is not None and out.suffix == ".rds":
+    if out is not None and out.suffix.lower() == ".rds":
         _write_seurat(args, out)
     else:
         _read_counts(args, out)

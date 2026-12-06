@@ -12,14 +12,14 @@ ProjectSingleCellSummary(accession, con = .con())
 \arguments{
 \item{accession}{A study or series accession, or one that resolves to one.}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
-A one-row tibble, empty when the study is not in the Pentimento.
+A one-row tibble, empty when the study is not in Pentimento.
 }
 \description{
-Study-level single-cell summary: cells, reads scanned, microbes
+Returns one row for the study: its cell total, the evidence behind the
+single-cell call, and the number of viral and bacterial organisms detected.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}
@@ -32,5 +32,5 @@ s$microbe_measured
 }
 \seealso{
 \code{\link[=project_single_cell_status]{project_single_cell_status()}} when you need an answer even for a
-study absent from the Pentimento.
+study absent from Pentimento.
 }

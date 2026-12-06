@@ -5,10 +5,16 @@ on:
     branches: [main, master]
     paths:
       - "python/**"
+      # the Python tests read these from the R package
+      - "R/tests/testthat/fixtures/**"
+      - "R/R/countries.R"
       - ".github/workflows/python-ci.yml"
   pull_request:
     paths:
       - "python/**"
+      # the Python tests read these from the R package
+      - "R/tests/testthat/fixtures/**"
+      - "R/R/countries.R"
       - ".github/workflows/python-ci.yml"
 
 concurrency:

@@ -2,7 +2,7 @@
 #' @noRd
 .disease_collections <- c("rare", "nord")
 
-#' The server's collection lookup is exact-case. Canonicalize before both the
+#' The server's collection lookup is exact-case. Canonicalise before both the
 #' membership check and the URL so `"RARE"` stays curated.
 #' @noRd
 .disease_canon <- function(collection) tolower(trimws(collection))
@@ -64,12 +64,13 @@
 #' plus `matched_samples` scoped to exactly the resolved MONDO ids (`samples`
 #' is every sample in a matched study, resolved or not).
 #'
-#' A free-text term with no MONDO match 404s.
+#' A free-text term with no MONDO match is an error (HTTP 404).
 #'
 #' @param collection Character. `"rare"`, `"nord"`, or a free-text disease
 #'   name/MONDO term (e.g. `"fatty liver disease"`).
-#' @inheritParams project
-#' @return A one-row tibble. Columns depend on `collection`. See Details.
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
+#' @return A one-row tibble. Columns depend on `collection`, as the
+#'   description says.
 #'
 #' @seealso [disease_facets()] for the filter values, [disease_projects()]
 #'   for the studies themselves.
@@ -136,7 +137,7 @@ disease_facets <- function(collection, con = .con()) {
 #' `has_fastq`/`has_sra` are `NA` when the study is absent from the
 #' download-links table (unknown, not unavailable). A filter on them
 #' accepts only `TRUE` for that reason. `scope` (curated only) defaults to
-#' `"human_primary"` (human material that is neither an immortalized line nor
+#' `"human_primary"` (human material that is neither an immortalised line nor
 #' a derived model). Use `"patient_derived_model"`, `"cell_line"`, or `"all"`
 #' to see what that excludes.
 #'
@@ -257,10 +258,10 @@ disease_projects <- function(collection, category = NULL, specialty = NULL,
 #'
 #' @param q Character. A disease name or part of one.
 #' @param limit Maximum matches to return.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
-#' @return A tibble with `display_name`, `alias`, `mondo_ids` and `sources`
-#'   (list columns), with a `total` attribute for all matches and `truncated`
+#' @return A tibble with `display_name`, `alias` and the list columns
+#'   `mondo_ids` and `sources`, with a `total` attribute for all matches and `truncated`
 #'   for whether `total` exceeds `limit`.
 #'
 #' @seealso [disease_projects()].

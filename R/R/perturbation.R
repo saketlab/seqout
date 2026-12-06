@@ -32,7 +32,7 @@
 #' `studies_high_medium` counts the studies whose evidence is strong enough to
 #' rely on. `studies` also counts weak single-signal calls.
 #'
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @return A one-row tibble of totals.
 #'
 #' @seealso [perturbation_facets()] for the filter values,
@@ -56,7 +56,7 @@ perturbation_summary <- function(con = .con()) {
 #' tool, perturbation method, compound, organism, tissue, readout assay and
 #' year. Each facet holds its top 100 values.
 #'
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #' @return A tibble with `facet`, `value` and `studies` columns.
 #'
 #' @seealso [perturbation_projects()].
@@ -124,13 +124,14 @@ perturbation_facets <- function(con = .con()) {
 #' @param order `"desc"`, the default, or `"asc"`.
 #' @param limit Maximum studies. `NULL` reads all, in pages of up to 200.
 #' @param offset Number of studies to skip.
-#' @inheritParams project
+#' @param con A REST `seqout_connection`. Defaults to the shared REST connection.
 #'
 #' @return A study tibble, with a `total` attribute for the filtered count
 #'   before `limit` cut it.
 #'
 #' @seealso [perturbation_summary()], [perturbation_facets()],
-#'   [seqout_counts()] to read the matrices of a study with `has_matrix`.
+#'   [seqout_counts()] to list the matrices of a study with `has_matrix`, and
+#'   [seqout_matrix()] to read one.
 #'
 #' @export
 #' @examplesIf SeqoutOnline()

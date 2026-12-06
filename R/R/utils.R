@@ -70,8 +70,8 @@
 #' @param file The path of one example, for example
 #'   `"sex/GSE135251-liver-excerpt.tsv.gz"`. The default lists the examples.
 #'
-#' @return The full path of `file`, or the paths of all the examples below the
-#'   example directory.
+#' @return The full path of `file`. With no `file`, the paths of all the
+#'   examples, relative to the example directory.
 #'
 #' @export
 #' @examples

@@ -128,7 +128,7 @@ def read_sidecar(path: Path) -> pd.DataFrame:
             # not every submitter writes UTF-8. A bad byte must not stop the sniff
             head = fh.read(_SNIFF_BYTES).decode("utf-8", errors="replace")
         raw_lines = head.splitlines()
-        # BD Rhapsody opens with "##" run lines. Blank lines count toward the banner
+        # BD Rhapsody opens with "##" run lines; blank lines count as banner
         banner = 0
         for line in raw_lines:
             if not line.strip() or line.startswith("##"):

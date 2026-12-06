@@ -11,7 +11,7 @@ project_enriched(accession, con = .con())
 \code{"SRP012345"}, \code{"E-MTAB-1234"}, \code{"PRJNA123456"}.}
 
 \item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+The REST API is read on either backend.}
 }
 \value{
 A tibble with enriched sample metadata (v3 if available, else v1).

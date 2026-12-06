@@ -14,7 +14,7 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-# sampled values catch normalized matrices without a scan of all entries
+# sampled values catch normalised matrices without a scan of all entries
 _SAMPLED_VALUES = 10_000
 
 
@@ -161,5 +161,8 @@ def neighbor_agreement(neighbors: Any, labels: Any, batch: Any = None) -> pd.Ser
         code = pd.factorize(sets[name])[0]
         near = code[neighbors]
         counted = other & (near >= 0) & (code >= 0)[:, None]
-        shares[name] = ((near == code[:, None]) & counted).sum() / counted.sum()
+        same = ((near == code[:, None]) & counted).sum()
+        # zero pairs would divide by zero
+        pairs = counted.sum()
+        shares[name] = same / pairs if pairs else np.nan
     return pd.Series(shares)

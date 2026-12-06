@@ -13,11 +13,11 @@ DiseaseSummary(collection, con = .con())
 \item{collection}{Character. \code{"rare"}, \code{"nord"}, or a free-text disease
 name/MONDO term (e.g. \code{"fatty liver disease"}).}
 
-\item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
-A Parquet connection reads the dump.}
+\item{con}{A REST \code{seqout_connection}. Defaults to the shared REST connection.}
 }
 \value{
-A one-row tibble. Columns depend on \code{collection}. See Details.
+A one-row tibble. Columns depend on \code{collection}, as the
+description says.
 }
 \description{
 \code{collection} is either a curated catalogue name (\code{"rare"} for NIH GARD,
@@ -30,7 +30,7 @@ plus \code{matched_samples} scoped to exactly the resolved MONDO ids (\code{samp
 is every sample in a matched study, resolved or not).
 }
 \details{
-A free-text term with no MONDO match 404s.
+A free-text term with no MONDO match is an error (HTTP 404).
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}
