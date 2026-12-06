@@ -4,16 +4,14 @@ description: "Python library and command-line client for seqout.org: query and d
 
 # Home
 
-`seqout` is a Python client for [seqout.org](https://seqout.org). It can search and download datasets from seven public genomic archives: GEO, SRA, ENA, DRA, GEA, GSA & ArrayExpress.
+Search and retrieve public sequencing studies from [seqout.org](https://seqout.org). Browse collections of single-cell, spatial, perturbation and long-read studies.
+Read count matrices directly into AnnData, and map free-text labels such as cell types, tissues and diseases to ontology terms.
 
-
-The package has two parts: a CLI tool and a library for your scripts.
-
-To install it, see [Installation](installation.md).
+`seqout` can be used either as a CLI tool or a Python library.
 
 ## Choose a backend
 
-The package has two backends:
+The package can use two backends:
 
 | Backend | Mechanism | Best Use Cases |
 | --- | --- | --- |

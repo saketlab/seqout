@@ -6,6 +6,7 @@ description: "Install the seqout Python library and CLI tool with uv, pipx or pi
 
 ## Install as a command-line tool
 
+`seqout` can be used as a standalone CLI command.
 
 ### Using `uv`
 
@@ -21,7 +22,7 @@ pipx install seqout
 
 ## Install as a library
 
-Add `seqout` as a dependency of your Python project:
+`seqout` can be used with any Python project with its library.
 
 ### Using `uv`
 
@@ -43,14 +44,11 @@ uv add "git+https://github.com/saketlab/seqout.git#subdirectory=python"
 
 ### Optional components
 
-To read processed counts matrices, `seqout` needs four optional dependencies: `anndata`, `h5py`, `scipy`, and `rdata`. The `counts` extra installs them:
+To read processed counts matrices, `seqout` needs four optional dependencies: `anndata`, `h5py`, `scipy`, and `rdata`. The `counts` extra installs these along with the standard install:
 
 ```bash
 uv add "seqout[counts]"
 ```
-The [`SeqoutListCounts`](reference/counts.md) class uses them to read the count matrices of an accession into AnnData.
-
-The extra needs `anndata` 0.13 or later, which can write the text columns of pandas 3 to an `.h5ad` file.
 
 To save a table as `.xlsx`, install the `excel` extra:
 
@@ -58,6 +56,7 @@ To save a table as `.xlsx`, install the `excel` extra:
 uv add "seqout[excel]"
 ```
 
+<!-- Come back to this later -->
 To index ATAC fragments files after `fragments(download=True)`, install the `atac` extra. It adds `pysam`. `pysam` has no Windows build:
 
 ```bash

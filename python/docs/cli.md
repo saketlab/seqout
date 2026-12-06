@@ -4,7 +4,7 @@ description: "Reference for the seqout CLI commands: search, metadata, downloads
 
 # Command-Line Interface
 
-The `seqout` command-line interface (CLI) searches the archives, shows metadata, downloads files, and runs SQL queries on the Parquet dump.
+The `seqout` command-line interface (CLI) can search the archives, show metadata, download files, and run SQL queries on parquet files.
 
 For the options of a command or subcommand, add `--help`:
 
@@ -14,7 +14,7 @@ seqout search --help
 ```
 
 
-## search
+## Search
 
 `search` finds studies across archives with the [seqout.org](https://seqout.org/) search engine. See [How search works](https://seqout.org/howsearchworks) for query semantics.
 
@@ -98,9 +98,19 @@ By default search ignores case. The `--case-sensitive` option matches the case o
 seqout search LINE --case-sensitive
 ```
 
+### Natural-language search
+
+The `--nl` option allows natural language query.
+
+```bash
+seqout search "human PBMC 10x from 2023" --nl
+```
+<!-- TODO: implement this -->
+The flags `--single-cell` and `--microbes` cannot be combined with `--nl`.
+
 ## Ontology
 
-Use the `onto` command to look up terms in the ontology graph. A search matches concepts, not words: `"masld"` finds studies that contain `"nonalcoholic fatty liver disease"` because the two labels map to the same concept node. The `onto` command shows these links and the source identifiers.
+Use the `onto` command to look up terms in the ontology graph.
 
 ```bash
 seqout onto liver
@@ -120,9 +130,9 @@ seqout onto liver
 ▸ marks a term that expands further · identifiers are source CURIEs
 ```
 
-Identifiers are CURIEs from source ontologies (such as UBERON, MeSH, and HGNC). A `▸` marks a child node that has children of its own.
+The identifiers are CURIEs from source ontologies (such as UBERON, MeSH, and HGNC).
 
-You can look up several terms in one call. The command reports the terms that are not in the ontology graph as missing:
+One `onto` command can look up several terms at once.
 
 ```bash
 seqout onto liver hpv16 "breast cancer"
@@ -139,21 +149,14 @@ seqout onto liver hpv16 "breast cancer"
 
 ## Collections
 
-The `collection` command lists the studies of a collection page on seqout.org:
-`single-cell`, `spatial`, `perturbation`, `longread`, `disease`, `tissue` or
-`country`. The last three take the collection, the tissue term or the country
-code as a second argument.
+The collection command lists studies from a collection page on Seqout. It supports the following collections: `single-cell`, `spatial`, `perturbation`, `longread`, `disease`, `tissue`, and `country`. 
+
+The `disease`, `tissue`, and `country` collections require a second argument specifying the collection name, tissue term, or country code, respectively.
 
 ```bash
 seqout collection single-cell -f tissue=kidney -f has_matrix=true
 seqout collection spatial -f platform=Xenium -n 0 -o xenium.csv
 seqout collection country IN -f is_single_cell=true
-```
-
-`--facets` prints every filter of a view with its values and study counts:
-
-```bash
-seqout collection spatial --facets
 ```
 
 ### Collection command options
@@ -168,14 +171,12 @@ seqout collection spatial --facets
 JSON and Parquet keep list values as lists. The other formats join them with `; `. `.rds` needs the `counts` extra and `.xlsx` needs the `excel` extra (`pip install "seqout[excel]"`).
 
 ## BAM files
-
-The `bams` command lists the alignments that the authors submitted, against the reference genome that they chose. A BAM file keeps the barcode tags, methylation marks, and structural annotations of the deposit.
+The `bams` command lists the alignment files submitted by the authors, mapped against their chosen reference genome. These BAM files retain the barcode tags, methylation marks, and structural annotations associated with the original submission.
 
 ```bash
 seqout bams ERP117016
 ```
-
-The command lists alignment files and their access requirements before the download:
+The command lists alignment files and their access requirements:
 
 ```
                         ERP117016 (1.6 GB): page 1/103 · 412 files
@@ -404,6 +405,6 @@ seqout search "HPV cervical" --microbes found  # screened, with a detection
 seqout search "PBMC Rhapsody" --microbes none  # screened, with no detection
 ```
 
-`--microbes` drops a study whose reads were not screened. It makes one lookup
+The `--microbes` flag drops studies whose reads were not screened. It makes one lookup
 for each result and stops after the first 200 results.
 
