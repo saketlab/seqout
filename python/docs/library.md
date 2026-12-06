@@ -234,21 +234,21 @@ Filters match exact values. The `list_*` methods return the accepted values, eac
 
 ## Explore ontology mappings
 
-The `ontology()` method returns the synonyms and identifiers that Seqout's ontology graph holds for a term.
+To see the synonyms and identifiers Seqout's ontology graph holds for a term, call `ontology()`:
 
 ```python
 term = sq.ontology("liver")
 
-print(term.xrefs)          # Mapped ontology CURIEs (e.g., UBERON:0002107)
+print(term.xrefs)          # Ontology CURIEs (e.g., UBERON:0002107)
 print(term.sources)        # Source ontologies (e.g., UBERON, MeSH)
-print(term.synonyms)       # Synonym terms matched by the search
+print(term.synonyms)       # Synonyms the search matched
 print(term.children)       # Child terms in the ontology hierarchy
 
-# The identifiers of a term and of the terms below it
+# Identifiers of a term and of the terms below it
 sq.ontology_descendants("plasma cell", depth=1, ontology="CL")
 ```
 
-The `max_hops` option (1 to 4, default 2) sets how many edges the synonym search follows. The `children=False` flag skips any child term lookups.
+`max_hops` (1 to 4, default 2) sets how many edges the synonym search follows. To skip the child-term lookup, pass `children=False`:
 
 ```python
 sq.ontology("breast cancer", children=False)
@@ -256,7 +256,7 @@ sq.ontology("breast cancer", children=False)
 
 ### Map a metadata column to ontology identifiers
 
-Metadata tables hold free text such as `"T cell"`, `"hepatocyte"`, or `"HeLa"`. `map_to_ontology()` looks up each label in the ontology graph and writes the CURIEs to a new `<column>_ontology_id` column:
+To add ontology identifiers to a column of free-text labels such as `"T cell"`, `"hepatocyte"`, or `"HeLa"`, call `map_to_ontology()`. It writes the CURIEs of each label to a new `<column>_ontology_id` column:
 
 ```python
 meta = pd.DataFrame({"celltype": ["T cell", "hepatocyte", "HeLa"]})
@@ -267,26 +267,26 @@ sq.map_to_ontology(meta, "celltype")
 # 1  hepatocyte      CL:0000182,MeSH:D022781
 # 2        HeLa        CVCL_0030,EFO:0001185
 
-# Cell Ontology identifiers alone, and several columns at once
+# Cell Ontology identifiers only, for several columns
 sq.map_to_ontology(meta, ["celltype", "tissue"], ontology="CL")
 
-# Let a label with no identifier of its own borrow from a synonym
+# Borrow identifiers from a synonym when a label has none
 sq.map_to_ontology(meta, "celltype", use_synonyms=True)
 ```
 
-Unknown labels and empty cells become NA. By default a label gets only its own identifiers. With `use_synonyms=True`, a label without identifiers borrows them from a synonym within `max_hops` edges (default 1). Synonym links can reach a narrower concept: `"t cell"` links to `"immature t cell"`.
+Unknown labels and empty cells become NA. By default, a label gets only its own identifiers. With `use_synonyms=True`, a label without identifiers borrows them from a synonym within `max_hops` edges (default 1). A synonym can be narrower than the label: `"t cell"` links to `"immature t cell"`.
 
 Each distinct label costs one request.
 
 ### Match deposited labels to an ontology
 
-`map_to_ontology()` needs labels the graph already contains, and deposited cell-type labels such as `"CD14 Mono"`, `"CD4 TCM"`, or `"12_B cells"` rarely are. `match_ontology()` tries three steps for each label:
+To map cell-type labels the graph does not contain, such as `"CD14 Mono"`, `"CD4 TCM"`, or `"12_B cells"`, call `match_ontology()`. It tries three steps for each label:
 
 1. Look up the label as written.
 2. Rewrite the label toward the ontology's wording and look it up again.
 3. Search for the label by name.
 
-The `match` column records which step succeeded:
+The `match` column records the step that succeeded:
 
 ```python
 sq.match_ontology(
@@ -304,42 +304,42 @@ sq.match_ontology(
 |---|---|
 | `"exact"` | The graph contains the label as written. |
 | `"normalised"` | The graph contains the rewritten label. |
-| `"fuzzy"` | The name search returned this term as the closest name. |
-| `"partial"` | The match ignores words that have no ontology term, such as `GZMB` above. |
+| `"fuzzy"` | The name search ranked this term closest. |
+| `"partial"` | The match ignores words with no ontology term, such as `GZMB` above. |
 
-`score` is the fraction of words the label and the term share. A close name is not always the right cell type. Review the `"fuzzy"` and `"partial"` rows before relying on them.
+`score` is the fraction of words the label and the term share. A close name can still be the wrong cell type, so review the `"fuzzy"` and `"partial"` rows.
 
 Always set `ontology`. Without it, a gene symbol can claim a label: HGNC maps `"HSPC"` to a heat shock protein.
 
-Expect a few hundred labels to take several minutes. Each label costs at least three requests, and the API allows 100 per minute.
+A few hundred labels take several minutes. Each label costs at least three requests, and the API allows 100 per minute.
 
-`search_ontology("plasmacytoid dendritc", ontology="CL")` runs only the name search.
+To run only the name search, call `search_ontology("plasmacytoid dendritc", ontology="CL")`.
 
 ## Find studies by publications and authors
 
-`paper()` and `author()` find studies from a publication or a person. `classify()`, `summaries()`, and `citations()` work on known accessions:
+To find studies from a publication or a person, call `paper()` or `author()`. To look up known accessions, call `classify()`, `summaries()`, or `citations()`:
 
 ```python
 with connect() as sq:
-    # Resolve datasets linked to a PMID
+    # Datasets linked to a PMID
     pub_datasets = sq.paper(pmid="34764296")
 
-    # Resolve datasets linked to an author
+    # Datasets linked to an author
     author_datasets = sq.author("Aviv Regev")
 
-    # Check accession classification
+    # Accession type
     classification = sq.classify("GSE168652")
 
-    # Retrieve short summaries for multiple projects
+    # Short summaries of several projects
     summaries = sq.summaries(["GSE168652", "GSE100379"])
 
-    # Export BibTeX citations ("original" or "all" including reanalyses)
+    # BibTeX citations: "original", or "all" to include reanalyses
     bibtex = sq.citations("GSE151530", type="original")
 ```
 
 ## Browse corpus-wide collections
 
-A collection is a curated set of studies, such as all spatial studies. Each one has a `*_summary` method for corpus totals, `*_facets` for the values its filters accept, and `*_projects` for the studies themselves (`limit=None` reads every page):
+A collection is a curated set of studies, such as all spatial studies. Each collection has three methods: `*_summary` for corpus totals, `*_facets` for the values its filters accept, and `*_projects` for the studies. Pass `limit=None` to read every page:
 
 ```python
 with connect() as sq:
@@ -347,16 +347,16 @@ with connect() as sq:
     sq.perturbation_summary()
     sq.perturbation_projects(min_confidence="medium", data_availability="both")
 
-    # Spatial transcriptomics studies, by named platform
+    # Spatial transcriptomics studies on a named platform
     sq.spatial_projects(platform="Xenium", organism="Homo sapiens")
 
-    # Single-cell corpus, any archive
+    # Single-cell studies from any archive
     sq.singlecell_projects(chemistry="10x 3' v3", organism="Homo sapiens")
 
-    # PacBio / Oxford Nanopore studies
+    # PacBio and Oxford Nanopore studies
     sq.longread_projects(technology="Oxford Nanopore")
 
-    # Studies submitted from one country (alpha-2, alpha-3, or country name)
+    # Studies submitted from one country (alpha-2, alpha-3, or name)
     sq.country_projects("IN", organism="Homo sapiens")
     sq.country_projects("India", organism="Homo sapiens")
 
@@ -367,7 +367,7 @@ with connect() as sq:
 
 ## Build sample cohorts
 
-`sample_search()` collects samples across all studies and requires at least one filter:
+To collect samples across all studies, call `sample_search()` with at least one filter:
 
 ```python
 with connect() as sq:
@@ -377,20 +377,20 @@ with connect() as sq:
     print(f"Matches found: {cohort.total}")
 ```
 
-Filters accept ontology CURIEs. Samples annotated with a descendant term match too, unless `include_descendants=False`:
+Filters accept ontology CURIEs. A filter also matches samples annotated with a descendant term. To match the term alone, pass `include_descendants=False`:
 
 ```python
 sq.sample_search(disease_ontology_id="MONDO:0005061", include_descendants=False)
 ```
 
-`microbe` keeps the samples whose reads contain that microbe:
+To find samples whose reads contain a microbe, pass `microbe`:
 
 ```python
-# Find liver samples containing hepatitis B virus sequences
+# Liver samples with hepatitis B virus reads
 hbv_samples = sq.sample_search(tissue="liver", microbe="HBV")
 ```
 
-`microbe_detections()` expands a cohort to one row per sample, organism, and run. `validated_only=True` keeps only detections that pass the viral gate:
+To list the detections in a cohort, call `microbe_detections()`. It returns one row per sample, organism, and run. `validated_only=True` keeps only detections that passed viral or bacterial validation:
 
 ```python
 from seqout import microbe_detections
@@ -398,13 +398,13 @@ from seqout import microbe_detections
 microbe_detections(hbv_samples, validated_only=True)
 ```
 
-`microbe_tier` (`"any"`, `"low_breadth"`, or `"high_breadth"`) narrows which detections count, and `microbe_exclude_background=True` drops reagent and skin background organisms.
+`microbe_tier` (`"any"`, `"low_breadth"`, or `"high_breadth"`) narrows the detections that count. `microbe_exclude_background=True` drops reagent and skin background organisms.
 
 `single_cell` sets how a sample qualifies as single-cell:
 
 | Value | Rule |
 |---|---|
-| `"flag"` | Reads `assay_is_single_cell`. Most samples have no value for this field, and those samples are dropped. Same as `single_cell_only=True`. |
+| `"flag"` | Reads `assay_is_single_cell`. Most samples leave this field empty and are dropped. Same as `single_cell_only=True`. |
 | `"assay"` | Reads the assay text. |
 | `"either"` | Accepts a sample that passes either rule. |
 
@@ -412,11 +412,11 @@ microbe_detections(hbv_samples, validated_only=True)
 sq.sample_search(tissue="lung", single_cell="either", limit=100)
 ```
 
-`"assay"` and `"either"` filter in the client, page by page. `total` therefore reflects the count before this filter. Passing both `single_cell` and `single_cell_only` is an error.
+The client applies `"assay"` and `"either"` page by page, so `total` counts samples before this filter. Passing both `single_cell` and `single_cell_only` raises an error.
 
 ### Example: CAR-T in acute lymphoblastic leukaemia
 
-Submitters spell the therapy as "CAR T" or "CAR-T". `treatment` matches a substring, and each spelling finds different samples. The code below searches both spellings and keeps each sample once:
+`treatment` matches a substring, and submitters spell the therapy "CAR T" or "CAR-T". Each spelling finds different samples, so search both and keep each sample once:
 
 ```python
 from collections import Counter
@@ -433,7 +433,7 @@ with connect() as sq:
             cohort.setdefault(row.sample, row)
 ```
 
-`MONDO:0004967` is acute lymphoblastic leukaemia, and the search includes its subtypes. `sample_type` separates cell lines from patient samples:
+`MONDO:0004967` is acute lymphoblastic leukaemia, and the search includes its subtypes. To separate cell lines from patient samples, use `sample_type`:
 
 ```python
 Counter(r.sample_type for r in cohort.values()).most_common()
@@ -450,7 +450,7 @@ def target(text):
 Counter(target(r.treatment) for r in patients).most_common()
 ```
 
-`single_cell_only` keeps the samples whose `assay_is_single_cell` flag is set. Few of these samples record a disease. This query drops the disease filter:
+To find single-cell samples, pass `single_cell_only`. Few flagged samples record a disease, so this query drops the disease filter:
 
 ```python
 with connect() as sq:
@@ -463,25 +463,25 @@ for r in sorted(sc.values(), key=lambda r: r.cells or 0, reverse=True)[:5]:
     print(r.sample, r.study_accession, r.treatment, r.cells, r.unfiltered)
 ```
 
-Here `total` counts flagged samples only, because Seqout applies `single_cell_only` itself. The client logs a warning about the unflagged samples it leaves out.
+Seqout applies `single_cell_only` itself, so `total` counts flagged samples only. The client logs a warning about the unflagged samples it leaves out.
 
-`cells` is the number of matrix columns. Treat it with care when `unfiltered` is `True`: those columns include every barcode, with or without a cell.
+`cells` is the number of matrix columns. When `unfiltered` is `True`, the columns include every barcode, cell or not.
 
-`sq.get(row.study_accession)` opens the study behind any row, and `SeqoutListCounts` reads its matrices.
+To open the study behind a row, call `sq.get(row.study_accession)`. To read its matrices, use `SeqoutListCounts`.
 
 ## Query read-derived quality metrics
 
-`single_cell()` and `microbes()` return what the screen of the raw reads measured:
+To see what the screen of the raw reads measured, call `single_cell()` or `microbes()`:
 
 ```python
 with connect() as sq:
-    # Query single-cell metrics for a study
+    # Single-cell metrics for a study
     sc_metrics = sq.single_cell("GSE168652")
     for sample in sc_metrics:
         print(sample.sample_accession, sample.cells, sample.sex_verdict)
 ```
 
-`microbes()` lists every microbial detection, including detections below the report thresholds:
+`microbes()` lists every microbial detection, including those below the report thresholds:
 
 ```python
 with connect() as sq:
@@ -490,9 +490,9 @@ with connect() as sq:
         print(d.organism, d.n_unitigs, d.max_breadth_frac)
 ```
 
-Three methods work at the study level. `single_cell_status()` says whether a study is single-cell, and on what evidence. `single_cell_summary()` gives its totals: cells, runs scanned, and microbes measured. Both return a single row, or none if Pentimento has no record.
+Three methods work on whole studies. `single_cell_status()` tells whether a study is single-cell, and on what evidence. `single_cell_summary()` gives the study's totals: cells, runs scanned, and microbes measured. Both return one row, or none if the read screen has no record of the study.
 
-`single_cell_studies()` lists every study with single-cell evidence. Its `data` argument sets what a study must provide:
+To list every study with single-cell evidence, call `single_cell_studies()`. `data` sets what a study must provide:
 
 | Value | Requirement |
 |---|---|
@@ -510,7 +510,7 @@ with connect() as sq:
 
 ## Read counts matrices
 
-`SeqoutListCounts` finds the processed supplementary files of a study, downloads them, and reads them into matrices. It requires the `counts` extra. `manifest()` lists the files without downloading anything:
+To read a study's processed supplementary files into matrices, use `SeqoutListCounts`. It requires the `counts` extra. To list the files without downloading them, call `manifest()`:
 
 ```python
 from seqout import SeqoutListCounts
@@ -519,26 +519,25 @@ counts = SeqoutListCounts("GSE297547")
 manifest = counts.manifest()
 ```
 
-`matrix()` downloads one unit into a `CountMatrix` with `X`, `obs`, and `var`. `anndata()` returns an `AnnData` instead. To take the first preferred unit, pass `sample="first"`:
+To load one unit, call `matrix()` for a `CountMatrix` with `X`, `obs`, and `var`, or `anndata()` for an `AnnData`. Pass `sample="first"` to take the first preferred unit:
 
 ```python
-# Parse a specific sample unit into a CountMatrix (cells by genes)
+# One sample unit as a CountMatrix (cells by genes)
 mat_sample = counts.matrix(sample="GSM8994520")
 
-# Or read directly as an AnnData object (pass sample="first" for the first preferred unit)
+# The same unit as an AnnData
 adata_sample = counts.anndata(sample="GSM8994520")
 
-# Download and concatenate all preferred matrices in the study
+# Every preferred matrix in the study, concatenated
 adata_cohort = counts.anndata()
 
-# Features are named by gene name by default; raw IDs stay in .var["gene_id"].
-# Pass gene_names=False to keep the raw feature identifiers as var_names.
+# Raw feature identifiers as var_names
 adata_ids = counts.anndata(sample="GSM8994520", gene_names=False)
 ```
 
-With `gene_names=True` (the default), features are named from the `gene_name`, `symbol`, or `gene_names` column of the files, and the original identifier moves to `.var["gene_id"]`. A feature with no name keeps its identifier. `modalities()` and `pool_counts()` take the same argument.
+With `gene_names=True` (the default), features take their names from the `gene_name`, `symbol`, or `gene_names` column of the files, and the original identifier moves to `.var["gene_id"]`. A feature without a name keeps its identifier. `modalities()` and `pool_counts()` accept the same argument.
 
-Multimodal studies arrive in three forms: paired RNA, ADT, and HTO GSM units, 10x Multiome feature classes, or a MuData `.h5mu` file. `modalities()` handles all three. It returns a `{modality: AnnData}` dictionary on the shared cells. For containers with a native object, `native()` returns it:
+Multimodal studies arrive in three forms: paired RNA, ADT, and HTO GSM units; 10x Multiome feature classes; or a MuData `.h5mu` file. To read any of them, call `modalities()`. It returns a `{modality: AnnData}` dictionary over the shared cells. To get a container's native object, call `native()`:
 
 ```python
 mods = counts.modalities(sample="GSM8994520")   # {"rna": AnnData, "adt": AnnData}
@@ -547,14 +546,14 @@ raw_obj = counts.native(sample="GSM8994520:rna_C001")
 
 ### ATAC fragments
 
-ATAC and multiome studies deposit fragments files. `fragments()` lists them, and with `download=True` it also fetches the files and any deposited `.tbi` or `.tbi.gz` index. `anndata(fragments=True)` attaches them to the `AnnData`:
+To list the fragments files of an ATAC or multiome study, call `fragments()`. Pass `download=True` to also fetch the files and any deposited `.tbi` or `.tbi.gz` index. To attach them to the `AnnData`, call `anndata(fragments=True)`:
 
 ```python
 frags = SeqoutListCounts("GSE156478").fragments(sample="GSM5065524", download=True)
 frags.loc[0, "path"]
 ```
 
-A download also adds a `cells` column. If the study deposits a per-cell table, each entry holds that table's rows, indexed by the barcode used in the fragments file:
+A download also adds a `cells` column. When the study deposits a per-cell table, each entry holds its rows, indexed by the barcode the fragments file uses:
 
 ```python
 frags = SeqoutListCounts("GSE184462").fragments(sample="GSM5589382", download=True)
@@ -563,7 +562,7 @@ frags.loc[0, "cells"]["cell type"].value_counts()
 
 ### Spatial samples
 
-When a Visium or SpaceRanger sample deposits `tissue_positions*`, `scalefactors_json.json`, and `tissue_lowres_image.png`, `anndata()` fills both `adata.obsm["spatial"]` and `adata.uns["spatial"][library_id]`:
+When a Visium or SpaceRanger sample deposits `tissue_positions*`, `scalefactors_json.json`, and `tissue_lowres_image.png`, `anndata()` fills `adata.obsm["spatial"]` and `adata.uns["spatial"][library_id]`:
 
 ```python
 vis = SeqoutListCounts("GSM8881930").anndata()
@@ -572,7 +571,7 @@ vis.obsm["spatial"].shape, list(vis.uns["spatial"])
 
 ### Sample covariates
 
-`design` holds the study's sample-level covariates, indexed by accession. It costs no extra request, and `anndata()` copies the same values into `obs`:
+To get the study's sample-level covariates, indexed by accession, read `design`. It costs no extra request, and `anndata()` copies the same values into `obs`:
 
 ```python
 counts.design
@@ -580,23 +579,23 @@ counts.design
 
 ### File-name rules
 
-`SeqoutListCounts` groups supplementary files by name using `file_role()`, `group_key()`, and `is_filtered()`. These are exported and need no download: `file_role("GSM1_barcodes.tsv.gz")` returns `"barcodes"`.
+`SeqoutListCounts` groups supplementary files by name with `file_role()`, `group_key()`, and `is_filtered()`. To classify a file name without downloading anything, call them directly: `file_role("GSM1_barcodes.tsv.gz")` returns `"barcodes"`.
 
 ### Filter samples within a study
 
-`samples()` picks samples by harmonised metadata before any matrix is loaded:
+To pick samples by harmonised metadata before loading any matrix, call `samples()`:
 
 ```python
-# Identify liver samples with at least 1000 cells
+# Liver samples with at least 1000 cells
 liver_samples = counts.samples(tissue="liver", min_cell_count=1000)
 
-# Load the first matching sample matrix
+# The first match as a matrix
 adata_liver = counts.matrix(sample=liver_samples["unit"].iloc[0])
 ```
 
 ### Concatenate sample matrices
 
-`bind_counts()` joins matrices on their shared genes. `max_cells` caps the cells taken from each matrix, and `seed` makes that subsample reproducible:
+To join matrices on their shared genes, call `bind_counts()`. `max_cells` caps the cells taken from each matrix, and `seed` makes the subsample reproducible:
 
 ```python
 from seqout import bind_counts
@@ -606,7 +605,7 @@ merged_adata = bind_counts(counts.matrices(), max_cells=1200, seed=0)
 
 ### Bulk studies
 
-Bulk series use the same methods. Each per-sample count file becomes one observation. The result is a samples-by-genes `AnnData`, with the study's sample characteristics in `obs`:
+Bulk series use the same methods. Each per-sample count file becomes one observation, so the result is a samples-by-genes `AnnData` with the study's sample characteristics in `obs`:
 
 ```python
 counts = SeqoutListCounts("GSE135251")   # 216 bulk liver samples, htseq-count output
@@ -614,7 +613,7 @@ adata = counts.anndata()                 # (216, 64253)
 adata.obs[["group in paper", "fibrosis stage", "nas score"]].head()
 ```
 
-`counts.design` (see [Sample covariates](#sample-covariates)) is the design table a differential expression model needs:
+For a differential expression model, use `counts.design` (see [Sample covariates](#sample-covariates)) as the design table:
 
 ```python
 from pydeseq2.dds import DeseqDataSet
@@ -630,24 +629,24 @@ res = DeseqStats(dds, contrast=["condition", "NASH_F4", "control"])
 res.summary()
 ```
 
-Summary rows from htseq and STAR (`__no_feature`, `N_unmapped`, and the like) are dropped on read. They never reach the library-size estimate.
+Reading drops the htseq and STAR summary rows (`__no_feature`, `N_unmapped`, and the like), so they never reach the library-size estimate.
 
 ### Annotate cell clusters
 
-`quick_annotation()` labels clusters from a dictionary that maps each cell type to its marker genes:
+To label clusters, call `quick_annotation()` with a dictionary that maps each cell type to its marker genes:
 
 ```python
 from seqout import quick_annotation
 
 markers = {
-    "neuron": ["NEUROD2", "TBR1"], 
+    "neuron": ["NEUROD2", "TBR1"],
     "microglia": ["CX3CR1", "C1QA"]
 }
 
-# Generate cluster predictions
+# One label per cluster
 labels = quick_annotation(adata, adata.obs["leiden"], markers)
 
-# Apply predictions to the AnnData object
+# One label per cell
 adata.obs["celltype"] = labels[adata.obs["leiden"].astype(str)].to_numpy()
 ```
 
@@ -655,7 +654,7 @@ adata.obs["celltype"] = labels[adata.obs["leiden"].astype(str)].to_numpy()
 
 ## Download supplementary and alignment files
 
-`dataset.supplementary` lists the processed files of a study, and `download_project_supplementary_data()` downloads them:
+To list a study's processed files, read `dataset.supplementary`. To download them, call `download_project_supplementary_data()`:
 
 ```python
 from pathlib import Path
@@ -664,11 +663,10 @@ with connect() as sq:
     dataset = sq.get("GSE168652")
     files_list = dataset.supplementary
 
-    # Download supplementary files to disk
     sq.download_project_supplementary_data(dataset.meta, Path("downloads/"))
 ```
 
-`bams` lists the submitted BAM files. `download_bams()` downloads the openly readable ones. For the requester-pays ones, it logs a warning with their count and one example `aws s3 cp` command:
+To list a study's submitted BAM files, read `bams`. To download the openly readable ones, call `download_bams()`. It skips requester-pays files and logs a warning with their count and one example `aws s3 cp` command:
 
 ```python
 from pathlib import Path
@@ -677,13 +675,12 @@ with connect() as sq:
     bams = sq.get("ERP117016").bams
     print(f"Openly readable files: {len(bams.openly_readable)}")
 
-    # Download the openly readable BAMs; requester-pays files are reported, not fetched
     sq.download_bams("ERP117016", Path("bams/"))
 ```
 
 ## Call API endpoints directly
 
-`Dataset` is built on lower-level methods that each call one API endpoint. Call them directly to fetch a single record type:
+To fetch a single record type, call the lower-level methods `Dataset` is built on. Each calls one API endpoint:
 
 ```python
 with connect() as sq:
@@ -697,7 +694,7 @@ with connect() as sq:
 
 ## Work with the Parquet backend
 
-The Parquet backend has the same method names as the REST API backend. A method with no table in the dump, such as `search()` or `sample_search()`, raises `SeqoutError`. `fetch_samples()` returns archive-specific sample models instead of the API's sample list. `get()` and the study, experiment and run lookups work on both:
+The Parquet backend shares its method names with the REST API backend. `get()` and the study, experiment, and run lookups work on both. A method with no table in the dump, such as `search()` or `sample_search()`, raises `SeqoutError`. `fetch_samples()` returns archive-specific sample models instead of the API's sample list:
 
 ```python
 from seqout import connect
@@ -708,30 +705,25 @@ with connect(backend="parquet") as pq:
     runs = dataset.runs
 ```
 
-`pq.tables()` lists the tables in the dump. Its `registered` column is `True` only for tables created in the current DuckDB session.
+To list the tables in the dump, call `pq.tables()`. Its `registered` column is `True` only for tables created in the current DuckDB session.
 
 For the setup and limits of the Parquet backend, see [Parquet Backend](parquet.md).
 
 ## Output formats and containers
 
-API methods return Pydantic models. Multiple records arrive in a `BaseContainer`. It converts to dictionaries, DataFrames, and CSV:
+API methods return Pydantic models, and a list of records arrives in a `BaseContainer`. To convert a container, call `to_dict()`, `to_df()`, or `to_csv()`:
 
 ```python
 runs = sq.fetch_study_runs("SRP123456", full=True)
 
-# Convert to a list of Python dictionaries
-runs_dict = runs.to_dict()
-
-# Convert to a pandas DataFrame
-runs_df = runs.to_df()
-
-# Export directly to a CSV file
-runs.to_csv("runs.csv")
+runs_dict = runs.to_dict()   # list of dictionaries
+runs_df = runs.to_df()       # pandas DataFrame
+runs.to_csv("runs.csv")      # CSV file
 ```
 
 ## Direct imports
 
-The client classes can be imported directly, for example for type hints:
+To use the client classes in type hints, import them directly:
 
 ```python
 from seqout.clients.api import SeqoutAPIClient
