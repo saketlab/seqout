@@ -4,87 +4,83 @@ description: "Reference for the seqout CLI commands: search, metadata, downloads
 
 # Command-Line Interface
 
-The `seqout` command-line interface (CLI) can search the archives, show metadata, download files, and run SQL queries on parquet files.
+The `seqout` command-line interface (CLI) searches the archives, shows metadata, downloads files, and runs SQL queries on Parquet files.
 
-For the options of a command or subcommand, add `--help`:
+To see the options of a command or subcommand, add `--help`:
 
 ```bash
 seqout --help
 seqout search --help
 ```
 
-
 ## Search
 
-`search` finds studies across archives with the [seqout.org](https://seqout.org/) search engine. See [How search works](https://seqout.org/howsearchworks) for query semantics.
+To find studies across archives, run `search`. It uses the [seqout.org](https://seqout.org/) search engine; [How search works](https://seqout.org/howsearchworks) describes the query semantics.
 
 ```bash
 seqout search "lung cancer single cell"
 ```
 
-A search with metadata filters needs no query string:
+A search with metadata filters needs no query:
 
 ```bash
 seqout search --organism "Homo sapiens" --db geo -d 2020:2023
 ```
 
-### Search command options
-
-| Option | Description |
-| --- | --- |
-| `--db` | Limits search to one source: `geo`, `sra`, `arrayexpress`, `ena`, `gsa`, `dra`, or `gea`. |
-| `-O`, `--organism` | Filters by exact scientific name (e.g., `"Homo sapiens"`). |
-| `-S`, `--strategy` | Filters by library strategy (e.g., `RNA-Seq`). |
-| `-P`, `--platform` | Filters by sequencing platform (e.g., `ILLUMINA`). |
-| `-C`, `--source` | Filters by library source (e.g., `TRANSCRIPTOMIC`). |
-| `--country` | Filters by geographic origin country (e.g., `Japan`). |
-| `--journal` | Filters by publishing journal (e.g., `Nature`). |
-| `--instrument` | Filters by sequencer instrument model (e.g., `"Illumina NovaSeq 6000"`). |
-| `--assay` | Filters by assay method (e.g., `RNA-seq`, `ATAC-seq`, `ChIP-seq`). |
-| `--assay-class` | Filters by high-level assay class (e.g., `Transcriptomic`). |
-| `--multi-platform` | Filters for studies that used multiple platforms. |
-| `--long-read` | Restricts to studies with PacBio or Oxford Nanopore experiments. |
-| `--single-cell` | Keeps studies that seqout calls single-cell. |
-| `--microbes` | Keeps screened studies with (`found`) or without (`none`) microbial detections. |
-| `--nl` | Parses the query as a natural-language sentence on the server. |
-| `--exact` | Reads the query as a boolean expression. |
-| `--no-expand` | Searches the words as typed, with no ontology synonyms. Same flag as `--exact`. |
-| `--exclude-ontology` | Keeps one ontology out of the expansion. Repeatable. |
-| `--case-sensitive` | Keeps only studies whose title or summary has the query words in the exact case. |
-| `-d`, `--date` | Filters by the release date of the study (`published_at`). Accepts year (`2020`), exact date (`15-08-2020`), or range (`2018:2022`). |
-| `--sort` | Sorts search results by `citations`, `journal`, or `year`. |
-| `-m`, `--max` | Sets the maximum number of results. |
-| `-p`, `--page-size` | Sets the number of results on each page of the screen. |
-| `-o`, `--saveto` | Writes search results to a file. The extension selects the format: `.csv`, `.tsv`, `.json`, `.xlsx`, `.parquet` or `.rds`. |
-
-You can combine filters in one search:
+Filters combine:
 
 ```bash
 seqout search "liver" --assay ATAC-seq --sort citations --max 10
 seqout search "liver" --country Japan --instrument "Illumina NovaSeq 6000"
 ```
 
-### Structured search queries
+### Search command options
 
-A structured search is a boolean query. It uses parentheses `()`, quotes `""` for an exact phrase, and a `*` wildcard at the end of a word. The operators `AND`, `OR`, and `NOT` are uppercase. Put the full query in quotes so that your shell does not read the operators:
+| Option | Description |
+| --- | --- |
+| `--db` | Searches one source: `geo`, `sra`, `arrayexpress`, `ena`, `gsa`, `dra`, or `gea`. |
+| `-O`, `--organism` | Filters by exact scientific name (e.g., `"Homo sapiens"`). |
+| `-S`, `--strategy` | Filters by library strategy (e.g., `RNA-Seq`). |
+| `-P`, `--platform` | Filters by sequencing platform (e.g., `ILLUMINA`). |
+| `-C`, `--source` | Filters by library source (e.g., `TRANSCRIPTOMIC`). |
+| `--country` | Filters by country of origin (e.g., `Japan`). |
+| `--journal` | Filters by journal (e.g., `Nature`). |
+| `--instrument` | Filters by instrument model (e.g., `"Illumina NovaSeq 6000"`). |
+| `--assay` | Filters by assay (e.g., `RNA-seq`, `ATAC-seq`, `ChIP-seq`). |
+| `--assay-class` | Filters by assay class (e.g., `Transcriptomic`). |
+| `--multi-platform` | Keeps studies that used several platforms. |
+| `--long-read` | Keeps studies with PacBio or Oxford Nanopore experiments. |
+| `--single-cell` | Keeps studies that Seqout calls single-cell. |
+| `--microbes` | Keeps screened studies with (`found`) or without (`none`) microbial detections. |
+| `--nl` | Reads the query as an English sentence. |
+| `--exact`, `--no-expand` | Reads the query as a boolean expression and matches the terms as typed, with no ontology synonyms. |
+| `--exclude-ontology` | Leaves one ontology out of the synonym expansion. Repeatable. |
+| `--case-sensitive` | Keeps studies whose title or summary has the query words in the same case. |
+| `-d`, `--date` | Filters by release date (`published_at`): a year (`2020`), a date (`15-08-2020`), or a range (`2018:2022`). |
+| `--sort` | Sorts by `citations`, `journal`, or `year`. |
+| `-m`, `--max` | Sets the maximum number of results. |
+| `-p`, `--page-size` | Sets the results shown on each screen page. |
+| `-o`, `--saveto` | Writes the results to a file. The extension sets the format: `.csv`, `.tsv`, `.json`, `.xlsx`, `.parquet`, or `.rds`. |
+
+### Boolean queries
+
+To combine terms, write a boolean query. It takes parentheses `()`, quotes `""` for an exact phrase, a `*` wildcard at the end of a word, and the uppercase operators `AND`, `OR`, and `NOT`. Quote the whole query so the shell leaves the operators alone:
 
 ```bash
 seqout search '("aging" OR "aged") (gut OR colon) immun*'
 ```
 
-A structured search matches the terms as typed. It adds no synonyms and corrects no spelling.
-
 ### Term expansion
 
-By default the server expands a search query with synonyms from eight ontologies (`MONDO`, `MeSH`, `HGNC`, `CHEBI`, `UBERON`, `CL`, `EFO`, `CVCL`). Thus a search for `masld` also finds `nafld`.
+Seqout expands a query with synonyms from eight ontologies: `MONDO`, `MeSH`, `HGNC`, `CHEBI`, `UBERON`, `CL`, `EFO`, and `CVCL`. A search for `masld` therefore also finds `nafld`.
 
-Use the `--exact` option to search for the query terms only, without synonyms.
+To search the terms as typed, with no synonyms and no spelling correction, add `--exact`:
 
 ```bash
 seqout search "spinal muscular atrophy" --exact
 ```
 
-To remove the synonyms of one ontology and keep the others, use the `--exclude-ontology` option.
+To drop the synonyms of one ontology and keep the rest, add `--exclude-ontology`:
 
 ```bash
 seqout search "spinal muscular atrophy" --exclude-ontology MeSH --exclude-ontology CVCL
@@ -92,7 +88,7 @@ seqout search "spinal muscular atrophy" --exclude-ontology MeSH --exclude-ontolo
 
 ### Case-sensitive search
 
-By default search ignores case. The `--case-sensitive` option matches the case of your query.
+Search ignores case. To match the case of the query, add `--case-sensitive`:
 
 ```bash
 seqout search LINE --case-sensitive
@@ -100,17 +96,30 @@ seqout search LINE --case-sensitive
 
 ### Natural-language search
 
-With `--nl`, the server parses the query as an English sentence.
+To search with an English sentence, add `--nl`:
 
 ```bash
 seqout search "human PBMC 10x from 2023" --nl
 ```
 
-The flags `--single-cell` and `--microbes` cannot be combined with `--nl`.
+`--nl` does not combine with `--single-cell` or `--microbes`.
+
+### Filters from the reads
+
+`--single-cell`, `--long-read`, and `--microbes` filter on what the screen of the raw reads found:
+
+```bash
+seqout search pbmc --single-cell               # studies that Seqout calls single-cell
+seqout search pbmc --single-cell --long-read   # ... with a PacBio or Nanopore run
+seqout search "HPV cervical" --microbes found  # screened, with a detection
+seqout search "PBMC Rhapsody" --microbes none  # screened, with no detection
+```
+
+`--microbes` drops studies whose reads were not screened. It costs one lookup per result and stops after the first 200 results.
 
 ## Ontology
 
-Use the `onto` command to look up terms in the ontology graph.
+To see how a search expands a term, run `onto`:
 
 ```bash
 seqout onto liver
@@ -130,9 +139,9 @@ seqout onto liver
 ▸ marks a term that expands further · identifiers are source CURIEs
 ```
 
-The identifiers are CURIEs from source ontologies (such as UBERON, MeSH, and HGNC).
+The identifiers are CURIEs from the source ontologies, such as UBERON, MeSH, and HGNC.
 
-One `onto` command can look up several terms at once.
+To look up several terms, list them all:
 
 ```bash
 seqout onto liver hpv16 "breast cancer"
@@ -142,41 +151,95 @@ seqout onto liver hpv16 "breast cancer"
 
 | Option | Description |
 | --- | --- |
-| `--hops` | Maximum search depth for synonym links (values 1 to 4, default is 2). |
-| `--no-children` | Skips the child node queries when the lookup is by identifier. |
-| `-m`, `--max` | Sets the maximum number of synonyms and children for each term (default is 25). |
-
+| `--hops` | Sets how many synonym links to follow, 1 to 4 (default 2). |
+| `--no-children` | Skips the child terms. Much faster. |
+| `-m`, `--max` | Sets the synonyms and child terms listed for each term (default 25). |
 
 ## Collections
 
-The collection command lists studies from a collection page on Seqout. It supports the following collections: `single-cell`, `spatial`, `perturbation`, `longread`, `disease`, `tissue`, and `country`. 
-
-The `disease`, `tissue`, and `country` collections require a second argument specifying the collection name, tissue term, or country code, respectively.
+To list the studies of a seqout.org collection, run `collection` with its name: `single-cell`, `spatial`, `perturbation`, `longread`, `disease`, `tissue`, or `country`. `disease`, `tissue`, and `country` also take a disease term, tissue term, or country code:
 
 ```bash
 seqout collection single-cell -f tissue=kidney -f has_matrix=true
 seqout collection spatial -f platform=Xenium -n 0 -o xenium.csv
 seqout collection country IN -f is_single_cell=true
+seqout collection disease cancer
 ```
 
 ### Collection command options
 
 | Option | Description |
 | --- | --- |
-| `-f`, `--filter NAME=VALUE` | Keep studies where NAME is VALUE. Repeatable. The names are the keyword arguments of the `fetch_*_projects` method of the view. |
-| `--facets` | Print the filters and their values, then exit. |
-| `-n`, `--limit N` | Studies to return. `0` returns every match. Default: 100. |
-| `-o`, `--saveto FILE` | Write to FILE in the format its extension names: `.csv`, `.tsv`, `.json`, `.xlsx`, `.parquet` or `.rds`. Without it, TSV goes to standard output. |
+| `-f`, `--filter NAME=VALUE` | Keeps studies where NAME is VALUE. Repeatable. |
+| `--facets` | Lists the filter names, their values, and the study count of each value, then exits. |
+| `-n`, `--limit N` | Sets the studies to return. `0` returns every match. Default: 100. |
+| `-o`, `--saveto FILE` | Writes to FILE in the format its extension names: `.csv`, `.tsv`, `.json`, `.xlsx`, `.parquet`, or `.rds`. Without it, TSV goes to standard output. |
 
-JSON and Parquet keep list values as lists. The other formats join them with `; `. `.rds` needs the `counts` extra and `.xlsx` needs the `excel` extra (`pip install "seqout[excel]"`).
+JSON and Parquet keep list values as lists. The other formats join them with `; `. `.rds` needs the `counts` extra, and `.xlsx` needs the `excel` extra.
+
+## View dataset and sample metadata
+
+To see the tables of a study or the attributes of a sample, run `show`. It detects the accession type and shows the matching view:
+
+```bash
+seqout show GSE12345
+seqout show GSM5155196
+seqout --enriched GSE168652   # harmonised sample labels
+```
+
+`show` prints a summary. To get every field of every sample, or to save the table, use [`seqout metadata`](#tables-of-one-study).
+
+## Tables of one study
+
+Four commands print one table of a study. `-o FILE` (or `--save-to FILE`) writes every row and column, in the format the extension names: `.csv`, `.tsv`, `.json`, and the others that `search -o` takes.
+
+```bash
+seqout metadata GSE153596                       # submitted sample metadata
+seqout enrichment GSE153596 -o enriched.csv     # tissue, disease, cell type, ...
+seqout pentimento GSE297547 -o calls.json       # read-derived calls for each sample
+seqout metadata GSE297547 --enriched --pentimento -o samples.csv   # all three, joined on the sample
+seqout fastqs GSE153596 --save-to fastqs.tsv    # one row per FASTQ file
+seqout fastqs GSE153596 -o fastq/               # download the files
+```
+
+`--enriched` and `--pentimento` add columns to the submitted metadata. Each column name starts with its source: `submitted.`, `enriched.`, or `pentimento.`.
+
+`fastqs` takes the flags of `bams`: `-o DIR` downloads the files, and `--save-to FILE` writes the list. Output to a pipe is TSV.
+
+## Similar studies
+
+To list the nearest studies in embedding space, run `similar`:
+
+```bash
+seqout similar GSE168652 -n 10
+seqout similar GSE168652 -n 20 -o neighbors.tsv
+```
+
+## Counts as AnnData or Seurat
+
+To read the counts files of a GEO, ArrayExpress, or GEA accession into one object, run `counts`. The object includes the sample metadata and the per-cell annotation.
+
+```bash
+seqout counts GSE297547                                  # list the units; no download
+seqout counts GSE297547 -s GSM8994520 -o pbmc.h5ad       # AnnData
+seqout counts GSM8994520 -o pbmc.rds                     # Seurat object
+seqout counts SRP557129                                  # SRA study: reads its GEO series
+seqout counts GSM8994520 --no-gene-names -o pbmc.h5ad    # raw feature identifiers
+```
+
+`.h5ad` needs the `counts` extra. `.rds` needs R with the `seqout` and `SeuratObject` packages, because the R package builds the object.
+
+Features take their gene names from the deposited files, and the original identifier stays in the `gene_id` feature column. To keep the raw identifiers as feature names, pass `--no-gene-names`. For `.rds` output from files with no symbol column, the R package `genevintage` supplies the names when it is installed.
 
 ## BAM files
-The `bams` command lists the alignment files submitted by the authors, mapped against their chosen reference genome. These BAM files retain the barcode tags, methylation marks, and structural annotations associated with the original submission.
+
+To list the alignment files the authors submitted, run `bams`. These BAM files keep the barcode tags, methylation marks, and structural annotations of the original submission.
 
 ```bash
 seqout bams ERP117016
 ```
-Each row shows what access the file needs:
+
+The `readable` column shows the access each file needs:
 
 ```
                         ERP117016 (1.6 GB): page 1/103 · 412 files
@@ -189,22 +252,30 @@ Each row shows what access the file needs:
 ← prev · → next · q quit: -o DIR to download
 ```
 
+`bams` accepts a study, experiment, or run accession:
+
+```bash
+seqout bams ERP117016    # study
+seqout bams ERX3529074   # experiment
+seqout bams ERR3507860   # run
+```
+
 ### BAM command options
 
 | Option | Description |
 | --- | --- |
-| `-o`, `--out` | Downloads the BAM files that are open to all into the given directory. |
-| `--save-to` | Writes the full file manifest, with URLs and checksums, to a file. The extension selects the format: `.csv`, `.tsv`, `.json`, `.xlsx`, `.parquet` or `.rds`. |
-| `-m`, `--max` | Sets the number of rows on each page of the screen (default is 20). |
+| `-o`, `--out` | Downloads the openly readable BAM files into the given directory. |
+| `--save-to` | Writes the full manifest, with URLs and checksums, to a file. The extension sets the format: `.csv`, `.tsv`, `.json`, `.xlsx`, `.parquet`, or `.rds`. |
+| `-m`, `--max` | Sets the rows on each screen page (default 20). |
 
-To use the manifest in your own download script, write it with `--save-to`. It also has the links to requester-pays files:
+To feed your own download script, write the manifest with `--save-to`. It includes the links to requester-pays files:
 
 ```bash
 seqout bams SRP071083 --save-to bams.csv
 # Wrote 276 row(s) to bams.csv (276 requester-pays)
 ```
 
-For files in requester-pays cloud buckets, the command shows the filenames and the AWS CLI commands that download them with your credentials:
+For files in requester-pays buckets, `bams` prints the AWS CLI commands that download them on your account:
 
 ```bash
 seqout bams SRP071083
@@ -213,74 +284,34 @@ seqout bams SRP071083
 #   aws s3 cp --request-payer requester s3://sra-pub-src-5/SRR3202509/PG29.bam .
 ```
 
-The CLI compares each downloaded file with its MD5 checksum when the archive publishes one. It deletes a file that does not match.
-
-The command accepts any accession type:
-```bash
-# Query study alignments
-seqout bams ERP117016
-
-# Query single experiment alignments
-seqout bams ERX3529074
-
-# Query single run alignments
-seqout bams ERR3507860
-```
-
-
-## View dataset and sample metadata
-
-Use the `show` command to see the tables of a study or the attributes of a sample. The command finds the accession type and shows the view for that type.
-
-```bash
-seqout show GSE12345
-seqout show GSM5155196
-seqout --enriched GSE168652   # harmonised sample labels
-```
-
-`show` gives a summary. To get every field of every sample, or to save the table, use [`seqout metadata`](#tables-of-one-study).
-
-## Similar studies
-
-Use `similar` to list precomputed nearest-neighbour studies in embedding space:
-
-```bash
-seqout similar GSE168652 -n 10
-seqout similar GSE168652 -n 20 -o neighbors.tsv
-```
-
+When the archive publishes an MD5 checksum, the CLI checks each downloaded file against it and deletes a file that does not match.
 
 ## Download metadata or data files
 
-Use the `download` command to save metadata or data files. Without options, the command writes the metadata of a study as a JSON file and a CSV file. The CSV file has one row for each sample:
+To save the metadata or data files of an accession, run `download`. Without options, it writes the study metadata as a JSON file and a CSV file with one row per sample:
 
 ```bash
 seqout download GSE12345
 ```
 
+Given a run accession such as `SRR13711483`, `download` finds its study and downloads that run only.
+
+In a terminal, `download` without options opens a menu of the files available for the accession, to pick the ones to download.
+
 ### Download options
 
 | Option | Description |
 | --- | --- |
-| `--fastq` | Downloads raw sequencing reads in FASTQ format. |
-| `--sra` | Downloads NCBI's full-quality SRA copy, from the anonymous AWS mirror when there is one. |
-| `--sra-lite` | Downloads raw sequencing reads in SRA Lite format (binned quality scores). |
-| `--supplementary` | Downloads study-level processed supplementary files. |
-| `--sample-supplementary` | Downloads per-sample processed supplementary files. |
+| `--fastq` | Downloads raw reads as FASTQ. |
+| `--sra` | Downloads NCBI's full-quality SRA copy, from the anonymous AWS mirror when one exists. |
+| `--sra-lite` | Downloads raw reads as SRA Lite (binned quality scores). |
+| `--supplementary` | Downloads the study's processed supplementary files. |
+| `--sample-supplementary` | Downloads each sample's processed supplementary files. |
 | `-o`, `--out` | Sets the output directory or file path. |
-
-If you pass a run accession (e.g., `SRR13711483`), the command finds its study and downloads that run only.
-
-When you run `download` in a terminal without options, the CLI shows a menu. The menu lists the files available for the accession, and you select the files to download.
-
 
 ## Accession format conversions
 
-Use the `convert` command to convert accessions to related accessions of a different type.
-
-### Generic conversion
-
-Give one or more accessions and set the target type with `--to`:
+To find related accessions of another type, run `convert` with one or more accessions and the target type in `--to`:
 
 ```bash
 seqout convert GSE12345 --to srp
@@ -289,9 +320,7 @@ seqout convert SRP123456 SRP123457 --to gsm
 
 The target types are `study`, `experiment`, `sample`, `run`, and the aliases `srp`, `srx`, `srs`, `srr`, `gsm`, `gse`, `pmid`, and `doi`.
 
-### Shorthand conversion commands
-
-The most common conversions have short commands:
+The most common conversions have their own commands:
 
 ```bash
 seqout gse-to-srp GSE12345
@@ -299,109 +328,47 @@ seqout srr-to-srp SRR13711483
 seqout srp-to-gse SRP123456
 ```
 
-To save the result to a file, use the `-o` or `--saveto` option.
+To save the result, add `-o` or `--saveto`.
 
+## Search datasets by publication
 
-## Search datasets via publication
-
-Use the `pmid` command to list the datasets linked to a publication. It accepts a PubMed ID or a DOI:
+To list the datasets linked to a publication, run `pmid` with a PubMed ID or a DOI:
 
 ```bash
 seqout pmid 34764296
 seqout pmid 10.1038/ng.2214
 ```
 
+## Search datasets by author
 
-## Search datasets via authors
-
-Use the `author` command to list the datasets linked to an author:
+To list the datasets linked to an author, run `author`. The table also lists the author's institutions.
 
 ```bash
 seqout author "Aviv Regev"
 ```
 
-The table also lists the institutions of the author.
-
-
 ## Enable Parquet mode in standard commands
 
-The `show`, `download`, `pmid`, `author`, and `convert` commands accept the `--parquet` flag. With the flag, the command reads your Parquet source and sends no request to the REST API:
+To read a Parquet source instead of the REST API, add `--parquet` to `show`, `download`, `pmid`, `author`, or `convert`:
 
 ```bash
-# Query the configured Parquet source
+# The configured Parquet source
 seqout gse-to-srp GSE12345 --parquet
 
-# Query using a specific local Parquet directory
+# A local Parquet directory
 seqout show SRP123456 --parquet /data/seqout
 
-# Query using a specific remote Parquet URL
+# A remote Parquet URL
 seqout pmid 34764296 --parquet https://seqout.org/data
 ```
 
 To set a Parquet source, see [Parquet Backend](parquet.md).
 
-
 ## Parquet backend
 
-Use the `parquet` command to manage local Parquet files and run SQL queries offline. It has four subcommands:
+To manage local Parquet files and run SQL queries offline, run `parquet` with one of four subcommands:
 
--   `download`: Downloads the published Parquet files.
--   `query`: Runs SQL queries with DuckDB.
--   `show`: Shows study records offline.
--   `set-source`: Saves a default Parquet source.
-
-## Tables of one study
-
-Four commands print one table of a study. `--save-to FILE` writes every row and
-column; the extension gives the format (`.csv`, `.tsv`, `.json`, and the others
-that `search -o` takes).
-
-```bash
-seqout metadata GSE153596                       # the submitted sample metadata
-seqout enrichment GSE153596 -o enriched.csv     # tissue, disease, cell type, ...
-seqout pentimento GSE297547 -o calls.json       # read-derived calls for each sample
-seqout metadata GSE297547 --enriched --pentimento -o samples.csv   # the three tables, joined on the sample
-seqout fastqs GSE153596 --save-to fastqs.tsv    # one row for each FASTQ file
-seqout fastqs GSE153596 -o fastq/               # download the files
-```
-
-`--enriched` and `--pentimento` add columns to the submitted metadata. A column
-name starts with `submitted.`, `enriched.` or
-`pentimento.`, which names its source.
-
-`fastqs` takes the flags of `bams`: `-o DIR` downloads and `--save-to FILE`
-writes the list. Output to a pipe is TSV.
-
-## Counts as AnnData or Seurat
-
-`seqout counts` reads the counts files of a GEO, ArrayExpress or GEA accession
-into one object. The sample metadata and the per-cell annotation are joined in.
-
-```bash
-seqout counts GSE297547                                  # list the units; no download
-seqout counts GSE297547 -s GSM8994520 -o pbmc.h5ad       # AnnData (features named by gene name)
-seqout counts GSM8994520 -o pbmc.rds                     # Seurat object
-seqout counts SRP557129                                  # an SRA study: its GEO series is used
-seqout counts GSM8994520 --no-gene-names -o pbmc.h5ad    # keep raw feature identifiers
-```
-
-`.h5ad` needs the `counts` extra. `.rds` needs R with the `seqout` and
-`SeuratObject` packages, because the R package builds the object.
-
-Features are named by gene name by default (`--gene-names`), keeping the original
-identifier as a feature column (`gene_id`). Pass `--no-gene-names` to keep the raw
-identifiers. The names come from the deposited files; for `.rds` output, if the
-files give no symbol column, the R package `genevintage` is used when installed.
-
-## Search filters from the reads
-
-```bash
-seqout search pbmc --single-cell               # studies that seqout calls single-cell
-seqout search pbmc --single-cell --long-read   # ... with a PacBio or Nanopore run
-seqout search "HPV cervical" --microbes found  # screened, with a detection
-seqout search "PBMC Rhapsody" --microbes none  # screened, with no detection
-```
-
-The `--microbes` flag drops studies whose reads were not screened. It makes one lookup
-for each result and stops after the first 200 results.
-
+-   `download`: downloads the published Parquet files.
+-   `query`: runs SQL queries with DuckDB.
+-   `show`: shows study records offline.
+-   `set-source`: saves a default Parquet source.
