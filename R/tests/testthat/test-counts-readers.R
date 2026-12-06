@@ -955,11 +955,18 @@ test_that("a spot-by-gene data frame in an RDS keeps its spots as observations",
 })
 
 test_that("a loom byte attribute keeps one value per row", {
+  attrs <- list(
+    CellID = list(read = function() c("c1", "c2", "c3")),
+    flag = list(read = function() as.raw(c(1, 0, 1)))
+  )
+  # once hdf5r is loaded, names() and [[ dispatch to its H5Group methods, which call these
   grp <- structure(
-    list(
-      CellID = list(read = function() c("c1", "c2", "c3")),
-      flag = list(read = function() as.raw(c(1, 0, 1)))
-    ),
+    c(attrs, list(
+      group_info = function() list(nlinks = length(attrs)),
+      link_name_by_idx = function(i, ...) names(attrs)[i + 1],
+      exists = function(name, ...) name %in% names(attrs),
+      open = function(name, ...) attrs[[name]]
+    )),
     class = "H5Group"
   )
   out <- seqout:::.loom_attrs(grp, 3L, seqout:::.loom_cell_keys, "cell")
