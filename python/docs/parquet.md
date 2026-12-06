@@ -95,7 +95,7 @@ Query options:
 *   `--csv`: Prints the result as CSV.
 *   `-n`, `--limit`: Sets the maximum number of rows to show (default is 50).
 
-> [!CAUTION]
+
 > Do not use a table name as a column alias. The query parser finds tables by their names in the text, so `SELECT COUNT(*) AS geo_series FROM geo_series` raises a parser error. Use an alias such as `AS n`.
 
 ## Query study details offline
