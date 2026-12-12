@@ -1080,8 +1080,8 @@ def test_ftp_mid_transfer_drop_reconnects_and_resumes(tmp_path, monkeypatch):
     assert not _part(dest).exists()
 
 
-def test_aria2c_retries_ftp_urls_over_https_when_ftp_fails(tmp_path, monkeypatch):
-    """When aria2c fails on ftp:// (e.g. blocked port 21), it retries over https://."""
+def test_aria2c_is_given_the_https_path_of_an_ftp_url(tmp_path, monkeypatch):
+    """aria2c corrupts two files taken from one FTP host, so it never sees ftp://."""
     monkeypatch.setenv("SEQOUT_DOWNLOADER", "aria2c")
     monkeypatch.setattr(helpers.shutil, "which", lambda t: f"/bin/{t}")
     seen_inputs = []
@@ -1109,10 +1109,7 @@ def test_aria2c_retries_ftp_urls_over_https_when_ftp_fails(tmp_path, monkeypatch
         num_workers=1,
         with_pbar=False,
     )
-    assert seen_inputs == [
-        ["ftp://ftp.ncbi.nlm.nih.gov/geo/x/a.gz"],
-        ["https://ftp.ncbi.nlm.nih.gov/geo/x/a.gz"],
-    ]
+    assert seen_inputs == [["https://ftp.ncbi.nlm.nih.gov/geo/x/a.gz"]]
     assert dest.read_bytes() == BODY
 
 

@@ -559,14 +559,14 @@ test_that("an accelerator takes the files and curl takes what it leaves", {
   }
 })
 
-test_that("where ftp is blocked the accelerator is given the https path", {
+test_that("the accelerator is given the https path of an ftp url", {
   dir <- withr::local_tempdir()
   ftp <- "ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM1/suppl/GSM1_matrix.mtx.gz"
-  fast <- fake_accelerator("aria2c", fail = ftp)
+  fast <- fake_accelerator("aria2c")
   slow <- mock_curl()
   path <- seqout:::.download_files(ftp, dir, quiet = TRUE)
   expect_equal(readLines(path), "whole")
-  expect_equal(vapply(fast$runs, function(r) r$urls, ""), c(ftp, sub("^ftp", "https", ftp)))
+  expect_equal(vapply(fast$runs, function(r) r$urls, ""), sub("^ftp", "https", ftp))
   expect_length(slow$calls, 0)
 })
 

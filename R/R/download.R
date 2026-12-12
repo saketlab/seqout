@@ -230,19 +230,16 @@
   unlink(scratch[file.exists(scratch) & !file.exists(paste0(scratch, state))])
   workers <- min(length(urls), .download_batch, .max_connections)
   per_file <- max(1L, .max_connections %/% workers)
-  # the tools take ftp:// too. Where it is blocked, the same path over HTTPS
-  for (scheme in c("as given", "https")) {
-    todo <- which(!done & (scheme == "as given" | startsWith(urls, "ftp://")))
-    if (length(todo) == 0L) next
-    from <- if (scheme == "https") sub("^ftp://", "https://", urls[todo]) else urls[todo]
-    ok <- .run_accelerator(tool, from, scratch[todo], workers, per_file, quiet)
-    ok <- ok & file.exists(scratch[todo]) & !file.exists(paste0(scratch[todo], state))
-    if (any(ok)) {
-      unlink(parts[todo][ok])
-      file.rename(scratch[todo][ok], parts[todo][ok])
-    }
-    done[todo[ok]] <- TRUE
+  # never ftp://: aria2c exits clean with wrong bytes when one run takes two
+  # files from an FTP host. NCBI and ENA serve the same paths over HTTPS
+  from <- sub("^ftp://", "https://", urls)
+  ok <- .run_accelerator(tool, from, scratch, workers, per_file, quiet)
+  ok <- ok & file.exists(scratch) & !file.exists(paste0(scratch, state))
+  if (any(ok)) {
+    unlink(parts[ok])
+    file.rename(scratch[ok], parts[ok])
   }
+  done[ok] <- TRUE
   if (!quiet && any(!done)) {
     cli::cli_alert_info("{tool} left {sum(!done)} of {length(urls)} file{?s}; curl takes {?it/them}")
   }

@@ -353,22 +353,12 @@ def _accelerate(tool: str, jobs: dict[str, Path], workers: int) -> list[str]:
             path.unlink()
 
     if tool == "aria2c":
-        ok_set: set[str] = set()
-        for scheme in ("as given", "https"):
-            todo = {
-                (_as_https(u) if scheme == "https" else u): (u, scratch[u])
-                for u in scratch
-                if u not in ok_set and (scheme == "as given" or u.startswith("ftp://"))
-            }
-            if not todo:
-                continue
-            batch = {fetch_u: p for fetch_u, (_, p) in todo.items()}
-            finished = _run_aria2_batch(program, batch, workers, per_file)
-            for fetch_u in finished:
-                orig_u, path = todo[fetch_u]
-                if stateless(path):
-                    ok_set.add(orig_u)
-        ok = [u for u in scratch if u in ok_set]
+        # never ftp://: aria2c exits clean with wrong bytes when one run takes
+        # two files from an FTP host. NCBI and ENA serve the same paths over HTTPS
+        todo = {_as_https(u): u for u in scratch}
+        batch = {fetch_u: scratch[u] for fetch_u, u in todo.items()}
+        finished = _run_aria2_batch(program, batch, workers, per_file)
+        ok = [todo[f] for f in finished if stateless(batch[f])]
     else:
 
         def one(item: tuple[str, Path]) -> bool:
