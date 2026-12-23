@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: If you use seqout, please cite it as below.
+message: If you use seqout, please cite our paper.
 title: "seqout: Python and R clients for the Seqout genomics metadata index"
 type: software
 authors:
@@ -22,3 +22,21 @@ keywords:
   - GEO
   - SRA
   - ENA
+preferred-citation:
+  type: article
+  title: "Assembling harmonised and read-verified cohorts across public sequencing archives"
+  authors:
+    - given-names: Aniruddha
+      family-names: Mukherjee
+      orcid: "https://orcid.org/0009-0008-1350-6787"
+    - given-names: Mukesh
+      family-names: Reddy
+    - given-names: Saket
+      family-names: Choudhary
+      orcid: "https://orcid.org/0000-0001-5202-7633"
+  journal: bioRxiv
+  year: 2026
+  doi: 10.64898/2026.12.18.775314
+  url: "https://www.biorxiv.org/content/early/2026/12/22/2026.12.18.775314"
+  publisher:
+    name: Cold Spring Harbor Laboratory

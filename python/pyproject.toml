@@ -59,6 +59,7 @@ socks = ["pysocks>=1.7"]
 Homepage = "https://seqout.org"
 Documentation = "https://seqout.org/cli/python/"
 Repository = "https://github.com/saketlab/seqout"
+Paper = "https://www.biorxiv.org/content/early/2026/12/22/2026.12.18.775314"
 Issues = "https://github.com/saketlab/seqout/issues"
 Changelog = "https://github.com/saketlab/seqout/blob/main/python/CHANGELOG.md"
 

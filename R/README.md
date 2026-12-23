@@ -85,3 +85,21 @@ DownloadBAMs("ERP117016", "ERP117016")          # the submitted alignments
 - [Downloads](articles/downloads.html)
 - [Function reference](reference/index.html)
 - [Python client](https://seqout.org/cli/python/) for the same data
+
+## Citation
+
+If you have found Seqout helpful for your research, please cite our paper [Assembling harmonised and read-verified cohorts across public sequencing archives](https://www.biorxiv.org/content/early/2026/12/22/2026.12.18.775314) with the following:
+
+```bib
+@article{MukherjeeSeqout2026,
+    author = {Mukherjee, Aniruddha and Reddy, Mukesh and Choudhary, Saket},
+    title = {Assembling harmonised and read-verified cohorts across public sequencing archives},
+    elocation-id = {2026.12.18.775314},
+    year = {2026},
+    doi = {10.64898/2026.12.18.775314},
+    publisher = {Cold Spring Harbor Laboratory},
+    URL = {https://www.biorxiv.org/content/early/2026/12/22/2026.12.18.775314},
+    eprint = {https://www.biorxiv.org/content/early/2026/12/22/2026.12.18.775314.full.pdf},
+    journal = {bioRxiv}
+}
+```
