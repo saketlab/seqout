@@ -110,20 +110,34 @@
 
   # Rename completed downloads to prevent partial-file cache hits.
   ok <- is.na(reason)
-  # a 200 body can be short and say nothing. The published checksum decides
-  if (!is.null(md5) && any(ok)) {
-    at <- which(ok)
-    want <- tolower(md5[at])
-    got <- unname(tools::md5sum(parts[at]))
-    bad <- !is.na(want) & nzchar(want) & !is.na(got) & got != want
-    reason[at[bad]] <- "checksum mismatch"
-    ok <- is.na(reason)
+  # a truncated body can still return 200
+  reason[ok] <- .body_faults(parts[ok], paths[ok], md5[ok])
+  corrupt <- ok & !is.na(reason)
+  bad <- which(corrupt & reason != "checksum mismatch")
+  if (length(bad) > 0L) {
+    if (!quiet) {
+      cli::cli_alert_warning(
+        "Integrity check failed for {length(bad)} downloaded file{?s}; removing partial{?s} and retrying."
+      )
+    }
+    # never resume into a corrupt stream
+    unlink(c(parts[bad], .partial_paths(paths[bad])))
+    .retry_pause(1L)
+    reason[bad] <- .fetch_batched(
+      sub("^ftp://", "https://", urls[bad]), parts[bad],
+      resume = FALSE, quiet = quiet
+    )
+    got <- bad[is.na(reason[bad])]
+    reason[got] <- .body_faults(parts[got], paths[got], md5[got])
+    corrupt[bad] <- bad %in% got & !is.na(reason[bad])
   }
+  ok <- is.na(reason)
   moved <- suppressWarnings(file.rename(parts[ok], paths[ok]))
   reason[which(ok)[!moved]] <- "could not be moved into place"
   ok <- is.na(reason)
+  for (p in paths[ok]) .mark_intact(p)
   # never resume into an error page or a corrupt body
-  unlink(parts[!ok][grepl("^(HTTP |checksum)", reason[!ok])])
+  unlink(parts[!ok & (corrupt | startsWith(reason, "HTTP "))])
 
   if (any(!ok)) {
     cli::cli_abort(c(
@@ -137,6 +151,219 @@
     ))
   }
   invisible(paths)
+}
+
+#' Why each downloaded body cannot be trusted, `NA` when it can
+#'
+#' The published checksum decides first.
+#' @noRd
+.body_faults <- function(parts, paths, md5 = NULL) {
+  faults <- rep(NA_character_, length(parts))
+  if (length(md5) > 0L) {
+    got <- unname(tools::md5sum(parts))
+    faults[which(nzchar(md5) & got != tolower(md5))] <- "checksum mismatch"
+  }
+  for (i in which(is.na(faults))) {
+    faults[i] <- .check_file_integrity(parts[i], paths[i])
+  }
+  faults
+}
+
+#' Files found intact this session: path -> c(size, mtime)
+#' @noRd
+.integrity_ok_cache <- new.env(parent = emptyenv())
+
+.integrity_id <- function(path, final_path = path) {
+  info <- file.info(path)
+  list(
+    key = paste0(normalizePath(path, winslash = "/", mustWork = FALSE), "\r", final_path),
+    stamp = c(info$size, as.numeric(info$mtime))
+  )
+}
+
+#' Record a file as intact for this session
+#' @noRd
+.mark_intact <- function(path, final_path = path) {
+  id <- .integrity_id(path, final_path)
+  assign(id$key, id$stamp, envir = .integrity_ok_cache)
+}
+
+#' Check that an archive or compressed file is complete
+#'
+#' Returns `NA_character_` for an intact file or an unrecognised format, else
+#' the reason.
+#' @noRd
+.check_file_integrity <- function(path, final_path = path) {
+  if (!file.exists(path)) {
+    return("file missing")
+  }
+  sz <- file.size(path)
+  is_data_ext <- grepl(
+    "\\.(gz|bgz|bz2|xz|tar|tgz|zip|rds|rda|rdata|h5|hdf5|h5ad|h5mu|loom|mtx|parquet)$",
+    final_path,
+    ignore.case = TRUE
+  )
+  if (is.na(sz) || sz == 0) {
+    return(if (is_data_ext) "empty file (0 bytes)" else NA_character_)
+  }
+  id <- .integrity_id(path, final_path)
+  if (identical(.integrity_ok_cache[[id$key]], id$stamp)) {
+    return(NA_character_)
+  }
+  head_raw <- tryCatch(
+    {
+      con <- file(path, "rb")
+      on.exit(close(con), add = TRUE)
+      readBin(con, "raw", 32L)
+    },
+    error = function(e) raw(0)
+  )
+  if (length(head_raw) == 0L) {
+    return(if (is_data_ext) "unreadable file" else NA_character_)
+  }
+  err <- NA_character_
+  if (length(head_raw) >= 2L && identical(head_raw[1:2], as.raw(c(0x1f, 0x8b)))) {
+    err <- .check_gzip_file(path, head_raw)
+  } else if (length(head_raw) >= 3L && identical(head_raw[1:3], charToRaw("BZh"))) {
+    err <- .check_stream_file(path, "bz2")
+  } else if (length(head_raw) >= 6L && identical(head_raw[1:6], as.raw(c(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00)))) {
+    err <- .check_stream_file(path, "xz")
+  } else if (length(head_raw) >= 8L && identical(head_raw[1:8], as.raw(c(0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a)))) {
+    err <- .check_hdf5_file(path)
+  } else if (length(head_raw) >= 4L &&
+    identical(head_raw[1:4], as.raw(c(0x50, 0x4b, 0x03, 0x04))) &&
+    grepl("\\.zip$", final_path, ignore.case = TRUE)) {
+    err <- .check_zip_file(path)
+  } else if (is_data_ext) {
+    ascii_bytes <- head_raw[head_raw >= as.raw(0x09) & head_raw <= as.raw(0x7e)]
+    if (length(ascii_bytes) >= 5L) {
+      ascii <- rawToChar(ascii_bytes)
+      if (grepl("^\\s*<(?:!doctype\\s+html|html\\b)", ascii, ignore.case = TRUE, perl = TRUE, useBytes = TRUE)) {
+        err <- "HTML error page received instead of data file"
+      }
+    }
+    if (is.na(err) && grepl("\\.(gz|bgz)$", final_path, ignore.case = TRUE) && any(head_raw == as.raw(0x00))) {
+      err <- "corrupted gzip archive (invalid header)"
+    }
+  }
+  if (is.na(err)) {
+    .mark_intact(path, final_path)
+  }
+  err
+}
+
+#' Verify a whole gzip stream, multi-member bgzip included
+#' @noRd
+.check_gzip_file <- function(path, head_raw = NULL) {
+  sz <- file.size(path)
+  if (is.na(sz) || sz < 18) {
+    return("truncated gzip archive")
+  }
+  if (.Platform$OS.type == "unix" && nzchar(Sys.which("gzip"))) {
+    status <- suppressWarnings(system2("gzip", c("-t", shQuote(path)), stdout = FALSE, stderr = FALSE))
+    return(if (identical(as.integer(status), 0L)) NA_character_ else "corrupted or truncated gzip archive")
+  }
+  # no gzip binary (Windows): compare the length with the ISIZE trailer
+  res <- tryCatch(
+    {
+      con <- gzfile(path, "rb")
+      on.exit(close(con), add = TRUE)
+      total <- 0
+      repeat {
+        buf <- readBin(con, "raw", 4L * 1024L^2)
+        n <- length(buf)
+        if (n == 0L) break
+        total <- total + n
+      }
+      # bgzip: ISIZE covers only the last block
+      is_bgzip <- length(head_raw) >= 14L &&
+        bitwAnd(as.integer(head_raw[4]), 4L) != 0L &&
+        identical(head_raw[13:14], as.raw(c(0x42, 0x43)))
+      if (!is_bgzip && (total %% 2^32) != .gzip_isize(path)) {
+        return("truncated gzip archive (size mismatch)")
+      }
+      NA_character_
+    },
+    error = function(e) "corrupted or truncated gzip archive",
+    warning = function(w) "corrupted or truncated gzip archive"
+  )
+  res
+}
+
+#' Verify bzip2 or xz streams by reading to EOF
+#' @noRd
+.check_stream_file <- function(path, kind = c("bz2", "xz")) {
+  kind <- match.arg(kind)
+  opener <- if (identical(kind, "bz2")) bzfile else xzfile
+  tryCatch(
+    {
+      con <- opener(path, "rb")
+      on.exit(close(con), add = TRUE)
+      while (length(readBin(con, "raw", 4L * 1024L^2)) > 0L) {}
+      NA_character_
+    },
+    error = function(e) paste0("corrupted or truncated ", kind, " archive"),
+    warning = function(w) paste0("corrupted or truncated ", kind, " archive")
+  )
+}
+
+#' Compare an HDF5 file's length with its superblock EOF address
+#' @noRd
+.check_hdf5_file <- function(path) {
+  sz <- file.size(path)
+  head <- tryCatch(
+    {
+      con <- file(path, "rb")
+      on.exit(close(con), add = TRUE)
+      raw_bytes <- readBin(con, "raw", 72L)
+      if (length(raw_bytes) < 72L) {
+        return(NULL)
+      }
+      raw_bytes[9:72]
+    },
+    error = function(e) NULL
+  )
+  if (is.null(head)) {
+    return("truncated HDF5 file")
+  }
+  ver <- as.integer(head[1])
+  if (ver %in% c(0L, 1L)) {
+    offsets <- as.integer(head[6])
+    prelude <- if (ver == 0L) 16L else 20L
+  } else if (ver %in% c(2L, 3L)) {
+    offsets <- as.integer(head[2])
+    prelude <- 4L
+  } else {
+    return(NA_character_)
+  }
+  if (!offsets %in% c(2L, 4L, 8L)) {
+    return(NA_character_)
+  }
+  start <- prelude + 2L * offsets + 1L
+  end <- prelude + 3L * offsets
+  if (end > length(head)) {
+    return(NA_character_)
+  }
+  eof_bytes <- as.numeric(head[start:end])
+  stored_eof <- sum(eof_bytes * 256^(seq_along(eof_bytes) - 1L))
+  if (stored_eof > 0 && !is.na(sz) && sz < stored_eof) {
+    return(sprintf("truncated HDF5 file (%.0f bytes on disk, %.0f expected)", as.numeric(sz), as.numeric(stored_eof)))
+  }
+  NA_character_
+}
+
+#' Verify a zip archive's central directory is readable
+#' @noRd
+.check_zip_file <- function(path) {
+  ok <- tryCatch(
+    {
+      utils::unzip(path, list = TRUE)
+      TRUE
+    },
+    error = function(e) FALSE,
+    warning = function(w) FALSE
+  )
+  if (ok) NA_character_ else "corrupted or truncated zip archive"
 }
 
 #' Programs that open several connections to one file, best first, and their state files

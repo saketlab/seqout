@@ -15,6 +15,8 @@ pool_counts(
   gene_names = TRUE,
   seed = NULL,
   sample_metadata = TRUE,
+  skip_failed = FALSE,
+  annotated_only = FALSE,
   con = .con()
 )
 
@@ -28,6 +30,8 @@ PoolCounts(
   gene_names = TRUE,
   seed = NULL,
   sample_metadata = TRUE,
+  skip_failed = FALSE,
+  annotated_only = FALSE,
   con = .con()
 )
 }
@@ -53,13 +57,19 @@ caller's RNG state. \code{NULL} uses the current RNG state.}
 
 \item{sample_metadata}{Join each study's sample record onto its cells.}
 
+\item{skip_failed}{Skip a unit or study that fails to read, with a warning.
+By default the read stops.}
+
+\item{annotated_only}{Keep only the cells that a deposited cell-level table
+names.}
+
 \item{con}{A \code{seqout_connection}. Defaults to the shared REST connection.
 An ArrayExpress or GEA accession (\verb{E-*}) needs a REST connection, because
 its file list is absent from the dump.}
 }
 \value{
-A \code{seqout_matrix}, as \code{\link[=seqout_matrix]{seqout_matrix()}} returns. A warning says how
-many features the shared set drops.
+A \code{seqout_matrix}, as \code{\link[=seqout_matrix]{seqout_matrix()}} returns, with the
+\code{\link[=seqout_combine_audit]{seqout_combine_audit()}} report in \verb{$combine_report}.
 }
 \description{
 Each accession is read as \code{\link[=seqout_counts]{seqout_counts()}} reads it, and the results are

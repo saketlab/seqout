@@ -12,7 +12,8 @@ seqout_matrix(
   genes = NULL,
   max_cells = NULL,
   seed = NULL,
-  sample_metadata = TRUE
+  sample_metadata = TRUE,
+  annotated_only = FALSE
 )
 
 SeqoutMatrix(
@@ -22,21 +23,22 @@ SeqoutMatrix(
   genes = NULL,
   max_cells = NULL,
   seed = NULL,
-  sample_metadata = TRUE
+  sample_metadata = TRUE,
+  annotated_only = FALSE
 )
 }
 \arguments{
 \item{counts}{A \code{seqout_counts} tibble from \code{\link[=seqout_counts]{seqout_counts()}}.}
 
-\item{sample}{A unit label, sample accession, or \code{"first"} to pick the first
-preferred unit. Required when the accession holds more than one unit.}
+\item{sample}{A unit label, sample accession, tarball member ID, or \code{"first"}
+for the first preferred unit. Required when the accession (or tarball)
+holds more than one unit.}
 
 \item{progress}{Show download progress. \code{NULL} inherits from \code{counts}.}
 
 \item{genes}{Keep only these features, named by row name or by any text
 column of \code{var} (a symbol where the row names are Ensembl ids). The whole
-file is still downloaded and read. \code{\link[=matrices]{matrices()}} and \code{\link[=pool_counts]{pool_counts()}} skip a
-unit that has none of them, with a warning.}
+file is still downloaded and read.}
 
 \item{max_cells}{Cap on cells kept, sampled at random. \code{NULL} keeps all.}
 
@@ -44,6 +46,9 @@ unit that has none of them, with a warning.}
 caller's RNG state. \code{NULL} uses the current RNG state.}
 
 \item{sample_metadata}{Join the study's sample record onto every observation.}
+
+\item{annotated_only}{Keep only the cells that a deposited cell-level table
+names. Use it on unfiltered droplet matrices.}
 }
 \value{
 A \code{seqout_matrix}: a list with \code{X} (features by observations),

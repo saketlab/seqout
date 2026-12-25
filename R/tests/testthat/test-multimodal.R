@@ -157,7 +157,7 @@ test_that("a converter resolves sample = \"first\" once and passes the units dow
   seen <- new.env()
   seen$selects <- 0L
   local_mocked_bindings(
-    .select_units = function(counts, sample = NULL) {
+    .select_units = function(counts, sample = NULL, ...) {
       seen$selects <- seen$selects + 1L
       list(list(label = "GSM7_rna", sample = "GSM7"))
     },
@@ -186,7 +186,7 @@ test_that("a converter resolves sample = \"first\" once and passes the units dow
 test_that("a converter stops on a selection that names no unit", {
   counts <- mock_counts("GSE1")
   local_mocked_bindings(
-    .select_units = function(counts, sample = NULL) stop("No unit for GSM404"),
+    .select_units = function(counts, sample = NULL, ...) stop("No unit for GSM404"),
     .modal_groups = function(...) stop("looked for modalities of an unresolved selection")
   )
   expect_error(seqout:::.converter_input(counts, "GSM404", NULL, TRUE, FALSE), "No unit for GSM404")

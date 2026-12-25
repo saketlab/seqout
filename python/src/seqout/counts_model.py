@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from seqout.counts_names import (
+    _COMPRESSION_SUFFIX,
     _EMBEDDED_METADATA_FORMATS,
     Role,
     _has_triplet_tails,
@@ -34,8 +35,10 @@ from seqout.counts_names import (
     spatial_bin_rank,
     spatial_bin_tag,
 )
+from seqout.helpers import hdf5_stored_eof
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -64,6 +67,10 @@ Kind = Literal["single_cell", "bulk", "unknown"]
 
 _DIGITS = re.compile(r"[0-9]+")
 _BRACKETED = r"\[([^\]]+)\]\s*$"
+_ENTITY_PREFIX_RE = re.compile(
+    r"^(?:patient|subject|donor|sample|specimen|individual|case)[\s_:-]+",
+    re.IGNORECASE,
+)
 
 
 def _gsm_key(value: object) -> str | None:
@@ -91,6 +98,12 @@ def match_gsm(columns: list[str], fields: pd.DataFrame) -> list[str] | None:
         if name == "title":
             # a title can end in the submitter's own id in brackets (GSE178341)
             forms.append(fields[name].astype("string").str.extract(_BRACKETED)[0])
+        # GEO writes "patient HN1", "donor P1"
+        stripped = (
+            fields[name].astype("string").str.replace(_ENTITY_PREFIX_RE, "", regex=True)
+        )
+        if not stripped.equals(fields[name].astype("string")):
+            forms.append(stripped)
         for values in forms:
             seen: dict[str, list[str]] = {}
             for gsm, value in zip(fields.index, values, strict=True):
@@ -144,6 +157,8 @@ class Unit:
     metadata_files: list[SuppFile] = field(default_factory=list)
     # SpaceRanger positions, scale factors and image. Fetched on read, not by raw()
     spatial_files: list[SuppFile] = field(default_factory=list)
+    member_id: str | None = None
+    tar_archive: str | None = None
 
     @property
     def urls(self) -> list[str]:
@@ -183,6 +198,11 @@ class CountMatrix:
     spatial_dir: Path | None = None
     spatial_coords: np.ndarray | None = None
     spatial_uns: dict[str, Any] | None = None
+    member_id: str | None = None
+    sidecar_joins: list[dict[str, Any]] = field(default_factory=list)
+    gene_name_failed: bool = False
+    combine_report: dict[str, Any] | None = None
+    gene_provenance: dict[str, Any] | None = None
 
     @property
     def has_metadata(self) -> bool:
@@ -259,11 +279,77 @@ class CountMatrix:
                 lib_id: {"images": {}, "scalefactors": {}, "metadata": meta}
             }
         a.uns["seqout"] = self.provenance()
+        if self.combine_report is not None:
+            a.uns["seqout_combine_report"] = self.combine_report
+        if self.gene_provenance is not None:
+            a.uns["seqout_gene_provenance"] = self.gene_provenance
+        else:
+            from seqout.counts_audit import init_gene_provenance  # noqa: PLC0415
+
+            lbl = self.member_id or self.accession or "unit1"
+            a.uns["seqout_gene_provenance"] = init_gene_provenance([self], [lbl])
         return a
+
+    def to_count_data(
+        self,
+        *,
+        min_counts: int | None = None,
+        integer: bool = False,
+        round_counts: bool = False,
+        genes_by_samples: bool = False,
+    ) -> CountData:
+        """Convert this CountMatrix to aligned counts and metadata DataFrames."""
+        from seqout.counts import to_count_data  # noqa: PLC0415
+
+        return to_count_data(
+            self,
+            min_counts=min_counts,
+            integer=integer,
+            round_counts=round_counts,
+            genes_by_samples=genes_by_samples,
+        )
+
+    def to_deseq2(
+        self,
+        *,
+        design: str = "~1",
+        min_counts: int | None = None,
+        round_counts: bool = False,
+        **kwargs: Any,
+    ) -> Any:
+        """Convert this CountMatrix to a PyDESeq2 ``DeseqDataSet``."""
+        from seqout.counts import to_deseq2  # noqa: PLC0415
+
+        return to_deseq2(
+            self,
+            design=design,
+            min_counts=min_counts,
+            round_counts=round_counts,
+            **kwargs,
+        )
+
+    def to_edger(
+        self,
+        *,
+        group: str | Sequence[Any] | None = None,
+        min_counts: int | None = None,
+        round_counts: bool = False,
+        **kwargs: Any,
+    ) -> Any:
+        """Convert this CountMatrix to an edgePython ``DGEList``."""
+        from seqout.counts import to_edger  # noqa: PLC0415
+
+        return to_edger(
+            self,
+            group=group,
+            min_counts=min_counts,
+            round_counts=round_counts,
+            **kwargs,
+        )
 
     def provenance(self) -> dict[str, Any]:
         """Return what `uns["seqout"]` records about where the matrix came from."""
-        return {
+        out: dict[str, Any] = {
             "accession": self.accession,
             "kind": self.kind,
             "format": self.fmt,
@@ -272,6 +358,9 @@ class CountMatrix:
             "has_metadata": self.has_metadata,
             "metadata_fields": self.metadata_fields,
         }
+        if self.sidecar_joins:
+            out["sidecar_joins"] = list(self.sidecar_joins)
+        return out
 
     def to_dataframe(
         self, orientation: Literal["genes_by_obs", "obs_by_genes"] = "genes_by_obs"
@@ -280,6 +369,69 @@ class CountMatrix:
         x = self.X.toarray() if hasattr(self.X, "toarray") else self.X
         df = pd.DataFrame(x, index=self.obs.index, columns=self.var.index)
         return df.T if orientation == "genes_by_obs" else df
+
+
+@dataclass
+class CountData:
+    """
+    Aligned counts matrix and sample/feature metadata DataFrames.
+
+    Returned by `SeqoutCounts.count_data()`, `CountMatrix.to_count_data()`,
+    and `to_count_data()`.
+    """
+
+    counts: pd.DataFrame
+    metadata: pd.DataFrame
+    features: pd.DataFrame
+    kind: Kind = "unknown"
+    gene_provenance: dict[str, Any] | None = None
+    combine_report: dict[str, Any] | None = None
+
+    def __repr__(self) -> str:
+        n_r, n_c = self.counts.shape
+        return (
+            f"CountData({self.kind}, counts={n_r}x{n_c}, "
+            f"metadata={self.metadata.shape[1]} cols, "
+            f"features={self.features.shape[1]} cols)"
+        )
+
+    def to_deseq2(
+        self,
+        *,
+        design: str = "~1",
+        min_counts: int | None = None,
+        round_counts: bool = False,
+        **kwargs: Any,
+    ) -> Any:
+        """Convert this CountData to a PyDESeq2 ``DeseqDataSet``."""
+        from seqout.counts import to_deseq2  # noqa: PLC0415
+
+        return to_deseq2(
+            self,
+            design=design,
+            min_counts=min_counts,
+            round_counts=round_counts,
+            **kwargs,
+        )
+
+    def to_edger(
+        self,
+        *,
+        group: str | Sequence[Any] | None = None,
+        min_counts: int | None = None,
+        round_counts: bool = False,
+        **kwargs: Any,
+    ) -> Any:
+        """Convert this CountData to an edgePython ``DGEList``."""
+        from seqout.counts import to_edger  # noqa: PLC0415
+
+        return to_edger(
+            self,
+            group=group,
+            min_counts=min_counts,
+            round_counts=round_counts,
+            **kwargs,
+        )
 
 
 _SPATIAL_COORD_PAIRS = (
@@ -473,23 +625,9 @@ def check_hdf5_complete(path: Path, url: str) -> None:
     if len(head) < _SUPERBLOCK_BYTES:
         return
 
-    version = head[0]
-    if version in (0, 1):
-        # v0/v1: size-of-offsets at file byte 13, EOF triple after a versioned prelude
-        offsets, prelude = head[5], (16 if version == 0 else 20)
-    elif version in (2, 3):
-        # v2/v3: size-of-offsets at file byte 9, EOF triple at file byte 12
-        offsets, prelude = head[1], 4
-    else:
-        return
-
-    if offsets not in (2, 4, 8):
-        return
-    eof_field = head[prelude + 2 * offsets : prelude + 3 * offsets]
-    stored_eof = int.from_bytes(eof_field, "little")
-
+    stored_eof = hdf5_stored_eof(head)
     actual = path.stat().st_size
-    if stored_eof > 0 and actual < stored_eof:
+    if stored_eof and actual < stored_eof:
         msg = (
             f"{path.name} is truncated: {actual} bytes on disk, "
             f"{stored_eof} expected. The server served a short body for {url}. "
@@ -890,3 +1028,71 @@ def infer_kind(  # noqa: PLR0911
         return "single_cell", ev
     ev.append(f"between {_BULK_MAX_OBS} and {_SC_MIN_OBS}, could be a Smart-seq plate")
     return "unknown", ev
+
+
+_MEMBER_SUFFIX_RE = re.compile(
+    r"[._-]+("
+    r"raw|filtered|unfiltered|norm|normalized|normalised|scaled|"
+    r"gex|rna|adt|hto|atac|totalseq|citeseq|scrna|scrnaseq|"
+    r"counts?|umi|matrix|mat|expr|expression|dge|data|processed|"
+    r"seurat|sce|obj|object|feature|features|bc|barcodes?|gene|genes|peak|peaks"
+    r")$",
+    re.IGNORECASE,
+)
+_MEMBER_EXT_RE = re.compile(
+    r"\.(rds|rdata|rda|h5ad|h5mu|h5|hdf5|loom|mtx|csv|tsv|txt|tab|rcc|dcc|tar|tgz|zip)$",
+    re.IGNORECASE,
+)
+_GENERIC_MEMBER_SEGS = frozenset(
+    {
+        "filtered_feature_bc_matrix",
+        "raw_feature_bc_matrix",
+        "filtered_gene_bc_matrices",
+        "raw_gene_bc_matrices",
+        "filtered_peak_bc_matrix",
+        "raw_peak_bc_matrix",
+        "outs",
+        "hg19",
+        "hg38",
+        "grch38",
+        "mm10",
+        "grcm38",
+        "matrix",
+        "barcodes",
+        "features",
+        "genes",
+        "peaks",
+    }
+)
+
+
+def member_sample_id(unit: Unit) -> str | None:
+    """
+    Return the sample or member ID in a unit's label or filename.
+
+    ``"HN1_gex_raw_counts.rds"`` -> ``"HN1"``,
+    ``"HN40-3-05_gex_raw_counts.rds"`` -> ``"HN40-3-05"``,
+    ``"S1/filtered_feature_bc_matrix"`` -> ``"S1"``.
+    """
+    if unit.member_id:
+        return unit.member_id
+    # group_key() lowercases the label
+    raw = (unit.files[0].name if unit.files else None) or unit.label
+    if not raw:
+        return None
+    parts = [p for p in str(raw).split("/") if p and p != "."]
+    if not parts:
+        return None
+    seg = parts[-1]
+    for p in reversed(parts):
+        cand = _MEMBER_EXT_RE.sub("", _COMPRESSION_SUFFIX.sub("", p.lower()))
+        if cand not in _GENERIC_MEMBER_SEGS:
+            seg = p
+            break
+    stem = _MEMBER_EXT_RE.sub("", _COMPRESSION_SUFFIX.sub("", seg))
+    while True:
+        next_stem = _MEMBER_SUFFIX_RE.sub("", stem)
+        if next_stem == stem or not next_stem:
+            break
+        stem = next_stem
+    return stem or None

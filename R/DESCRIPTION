@@ -46,6 +46,7 @@ Suggests:
     DESeq2,
     DT,
     duckdb,
+    edgeR,
     GenomicRanges,
     genevintage (>= 0.1.2),
     ggplot2,

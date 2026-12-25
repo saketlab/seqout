@@ -3,14 +3,18 @@ import functools
 import hashlib
 import http.client
 import logging
+import lzma
 import os
 import random
+import re
 import shutil
 import ssl
 import subprocess
 import tempfile
 import threading
 import time
+import zipfile
+import zlib
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
@@ -517,6 +521,146 @@ def _on_ncbi(url: str) -> bool:
     return urlsplit(url).hostname == "ftp.ncbi.nlm.nih.gov"
 
 
+_DATA_ARCHIVE_EXT_RE = re.compile(
+    r"\.(gz|bgz|bz2|xz|tar|tgz|zip|rds|rda|rdata|h5|hdf5|h5ad|h5mu|loom|mtx|parquet)$",
+    re.IGNORECASE,
+)
+_HTML_HEAD_RE = re.compile(rb"^\s*<(?:!doctype\s+html|html\b)", re.IGNORECASE)
+_HDF5_SIG = b"\x89HDF\r\n\x1a\n"
+_GZIP_MIN_BYTES = 18
+_INTEGRITY_CHUNK = 1 << 22
+_INTEGRITY_CACHE: dict[tuple[str, str], tuple[int, int]] = {}
+_INTEGRITY_LOCK = threading.Lock()
+
+
+def hdf5_stored_eof(head: bytes) -> int | None:
+    """End-of-file address in the 64 bytes after an HDF5 signature."""
+    ver = head[0]
+    if ver in (0, 1):
+        # size-of-offsets at file byte 13, EOF triple after a versioned prelude
+        offsets, prelude = head[5], (16 if ver == 0 else 20)
+    elif ver in (2, 3):
+        # size-of-offsets at file byte 9, EOF triple at file byte 12
+        offsets, prelude = head[1], 4
+    else:
+        return None
+    if offsets not in (2, 4, 8):
+        return None
+    return int.from_bytes(head[prelude + 2 * offsets : prelude + 3 * offsets], "little")
+
+
+def _check_hdf5_bytes(path: Path, size: int) -> str | None:
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(72)[8:]
+    except OSError:
+        return "unreadable HDF5 file"
+    if len(head) < 64:  # noqa: PLR2004
+        return "truncated HDF5 file"
+    stored_eof = hdf5_stored_eof(head)
+    if stored_eof and size < stored_eof:
+        return f"truncated HDF5 file ({size} bytes on disk, {stored_eof} expected)"
+    return None
+
+
+def _stream_verify(path: Path, kind: str) -> str | None:
+    from seqout.counts_io import InflateError, _open  # noqa: PLC0415
+
+    try:
+        with _open(path, "rb") as fh:
+            while fh.read(_INTEGRITY_CHUNK):
+                pass
+    except (OSError, EOFError, zlib.error, InflateError, lzma.LZMAError):
+        return f"corrupted or truncated {kind} archive"
+    return None
+
+
+def check_file_integrity(path: Path, final_path: Path | None = None) -> str | None:
+    """
+    Check that an archive or compressed file is complete.
+
+    Returns None for an intact file or an unrecognised format, else the reason.
+    """
+    target = final_path or path
+    if not path.exists():
+        return "file missing"
+    try:
+        st = path.stat()
+    except OSError:
+        return "unreadable file"
+    sz = st.st_size
+    is_data = bool(_DATA_ARCHIVE_EXT_RE.search(target.name))
+    if sz == 0:
+        return "empty file (0 bytes)" if is_data else None
+
+    cache_key = (str(path.resolve()), str(target))
+    stamp = (sz, st.st_mtime_ns)
+    with _INTEGRITY_LOCK:
+        if _INTEGRITY_CACHE.get(cache_key) == stamp:
+            return None
+
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(32)
+    except OSError:
+        return "unreadable file"
+
+    err: str | None = None
+    if head.startswith(b"\x1f\x8b"):
+        if sz < _GZIP_MIN_BYTES:
+            err = "truncated gzip archive"
+        else:
+            err = _stream_verify(path, "gzip")
+    elif head.startswith(b"BZh"):
+        err = _stream_verify(path, "bz2")
+    elif head.startswith(b"\xfd7zXZ\x00"):
+        err = _stream_verify(path, "xz")
+    elif head.startswith(_HDF5_SIG):
+        err = _check_hdf5_bytes(path, sz)
+    elif head.startswith(b"PK\x03\x04") and target.name.lower().endswith(".zip"):
+        try:
+            with zipfile.ZipFile(path) as zf:
+                zf.infolist()
+        except (zipfile.BadZipFile, OSError):
+            err = "corrupted or truncated zip archive"
+    elif is_data and _HTML_HEAD_RE.match(head):
+        err = "HTML error page received instead of data file"
+
+    if err is None:
+        with _INTEGRITY_LOCK:
+            _INTEGRITY_CACHE[cache_key] = stamp
+    return err
+
+
+def _check_integrity_or_retry(
+    url: str,
+    dest: Path,
+    fetch: Callable[[str, Path], None],
+    md5: str | None,
+) -> None:
+    """Delete a corrupt download and fetch it once more."""
+    err = check_file_integrity(dest)
+    if err is None:
+        return
+    logger.warning(
+        "%s failed integrity check (%s); deleting partial copy and retrying fresh",
+        dest.name,
+        err,
+    )
+    dest.unlink(missing_ok=True)
+    for leftover in partial_paths(dest):
+        leftover.unlink(missing_ok=True)
+    fetch(_as_https(url), dest)
+    for leftover in partial_paths(dest):
+        leftover.unlink(missing_ok=True)
+    _check_md5(dest, md5)
+    err2 = check_file_integrity(dest)
+    if err2 is not None:
+        dest.unlink(missing_ok=True)
+        msg = f"{dest.name} failed integrity check after retry ({err2}); deleted"
+        raise SeqoutError(msg)
+
+
 def _download_all(
     jobs: dict[str, Path],
     fetch: Callable[[str, Path], None],
@@ -547,6 +691,8 @@ def _download_all(
             )
 
     def one(url: str, dest: Path) -> None:
+        want_md5 = (md5s or {}).get(url)
+        was_fresh = url in fresh
         if url not in arrived:
             # FTP first: the HTTPS gateway throttles and can truncate
             by_ftp = not dest.exists() and _on_ncbi(url) and counts_ftp.fetch(url, dest)
@@ -555,7 +701,9 @@ def _download_all(
             # what an accelerator left of this file is of no more use
             for path in partial_paths(dest):
                 path.unlink(missing_ok=True)
-        _check_md5(dest, (md5s or {}).get(url))
+        _check_md5(dest, want_md5)
+        if was_fresh or url in arrived:
+            _check_integrity_or_retry(url, dest, fetch, want_md5)
 
     with ThreadPoolExecutor(workers) as pool:
         # worker threads start with an empty context. The copy carries the bar's flag

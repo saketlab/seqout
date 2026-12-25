@@ -14,6 +14,7 @@ import shutil
 import tarfile
 import tempfile
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Self
 
@@ -21,9 +22,10 @@ import numpy as np
 import pandas as pd
 import requests
 
-from seqout import counts_meta
+from seqout import counts_audit, counts_meta
 from seqout.counts_io import _compression, _gunzip_beside, _open, describe_metadata
 from seqout.counts_model import (
+    CountData,
     CountMatrix,
     SuppFile,
     Unit,
@@ -34,6 +36,7 @@ from seqout.counts_model import (
     gsm_in,
     infer_kind,
     match_gsm,
+    member_sample_id,
     modality_of,
     spatial_for,
 )
@@ -63,11 +66,11 @@ from seqout.counts_readers import (
 )
 from seqout.counts_tabix import fragment_barcodes, index_fragments
 from seqout.exception import SeqoutError
-from seqout.helpers import partial_paths
+from seqout.helpers import check_file_integrity, partial_paths
 from seqout.utils import sample_frame
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +88,10 @@ _FEATURE_TYPE_MODALITY = {
 }
 _MODAL_ORDER = ("rna", "adt", "hto", "atac")
 _FROM_ASSAY = object()
+
+type SampleSelector = (
+    str | list[str] | pd.DataFrame | Callable[[pd.DataFrame], Any] | None
+)
 
 
 def _unwrap_single_tar(path: Path) -> Path:
@@ -349,11 +356,15 @@ class SeqoutCounts:
             )
             raise SeqoutError(msg)
 
-    def units(self, *, preferred_only: bool = True) -> list[Unit]:
+    def units(
+        self, *, preferred_only: bool = True, expand_tar: bool = False
+    ) -> list[Unit]:
         """
         Readable matrix units, preferred per sample by default.
 
         preferred_only=False returns alternates such as 10x h5 plus mtx triplet.
+        expand_tar=True returns one Unit per member of a tar or zip archive. It
+        downloads the archive and reads no matrix.
         """
         if self._units is None:
             self._units = group(
@@ -365,22 +376,46 @@ class SeqoutCounts:
                 self.accession,
                 self.assay,
             )
-        if preferred_only:
-            return [u for u in self._units if u.preferred]
-        return self._units
+        selected = (
+            [u for u in self._units if u.preferred] if preferred_only else self._units
+        )
+        if not expand_tar:
+            return selected
+        expanded: list[Unit] = []
+        for u in selected:
+            if u.fmt == "tar":
+                expanded.extend(self._expand_tar_units(u, extract=False))
+            else:
+                expanded.append(u)
+        return expanded
 
-    def manifest(self, *, preferred_only: bool = False) -> pd.DataFrame:
-        """DataFrame of readable units and backing files, before download."""
+    def manifest(
+        self, *, preferred_only: bool = False, expand_tar: bool = False
+    ) -> pd.DataFrame:
+        """
+        DataFrame of readable units and backing files, before download.
+
+        expand_tar=True lists each unit inside a tarball on its own row, with the
+        columns of a deposited sample table. It downloads the archive and reads
+        no matrix.
+        """
         # one list of the cache serves every unit
         on_disk = (
             {p.name for p in self._cache.iterdir()} if self._cache.is_dir() else set()
         )
-        return pd.DataFrame(
-            [
+        units = self.units(preferred_only=preferred_only, expand_tar=expand_tar)
+        expanded_any = expand_tar and any(u.tar_archive is not None for u in units)
+        rows = []
+        for u in units:
+            row: dict[str, Any] = {
+                "unit": u.label,
+                "sample": u.sample or ((member_sample_id(u)) if expanded_any else None),
+                "platform": u.platform,
+            }
+            if expanded_any:
+                row["tar_archive"] = u.tar_archive
+            row.update(
                 {
-                    "unit": u.label,
-                    "sample": u.sample,
-                    "platform": u.platform,
                     "assay": modality_of(u),
                     "format": u.fmt,
                     "preferred": u.preferred,
@@ -390,9 +425,65 @@ class SeqoutCounts:
                     "files": ", ".join(f.name for f in u.files),
                     "metadata_files": ", ".join(f.name for f in u.metadata_files),
                 }
-                for u in self.units(preferred_only=preferred_only)
-            ]
+            )
+            rows.append(row)
+        df = pd.DataFrame(rows)
+        if expanded_any and not df.empty:
+            df = self._attach_manifest_sample_sidecar(df, units)
+        return df
+
+    def _unit_candidate_ids(self, unit: Unit) -> list[str]:
+        mid = member_sample_id(unit)
+        stripped = None
+        if mid and re.match(r"^GSE\d+[_-]", mid, re.IGNORECASE):
+            stripped = re.sub(r"^GSE\d+[_-]", "", mid, flags=re.IGNORECASE) or None
+        return counts_meta._clean_unit_ids([unit.sample, mid, stripped])  # noqa: SLF001
+
+    def _attach_manifest_sample_sidecar(
+        self, df: pd.DataFrame, units: list[Unit]
+    ) -> pd.DataFrame:
+        """Join study-level sample tables onto the manifest rows."""
+        meta_urls = list(dict.fromkeys(f.url for u in units for f in u.metadata_files))
+        if not meta_urls:
+            return df
+        try:
+            self._fetch(meta_urls, progress=False)
+        except Exception as e:
+            logger.debug("could not prefetch sample sidecar for manifest: %s", e)
+        paths = [self._path_for(u) for u in meta_urls]
+        # sample-named files first
+        sample_re = re.compile(
+            r"sample|clinical|patient|donor|pheno|pdata|coldata|design", re.IGNORECASE
         )
+        paths.sort(key=lambda p: (sample_re.search(p.name) is None, p.name))
+        row_ids = [self._unit_candidate_ids(u) for u in units]
+        out = df.copy()
+        for path in paths:
+            if not path.exists():
+                continue
+            try:
+                if path not in self._meta_cache:
+                    self._meta_cache[path] = (counts_meta.read_sidecar(path), {})
+                side = self._meta_cache[path][0]
+            except Exception as e:
+                logger.debug("skipping unreadable sidecar %s: %s", path.name, e)
+                continue
+            if side.empty or side.shape[1] < 2 or len(side) > max(5000, 20 * len(out)):  # noqa: PLR2004
+                continue
+            key, matched = counts_meta.match_units_to_sample_table(row_ids, side)
+            if key is None:
+                continue
+            for col in side.columns:
+                scol = str(col)
+                if (
+                    scol == key
+                    or scol in out.columns
+                    or scol.startswith(("Unnamed: ", ".seqout_"))
+                ):
+                    continue
+                vals = [side[col].iloc[pos] if pos >= 0 else None for pos in matched]
+                out[scol] = vals
+        return out
 
     def _cache_state(self, unit: Unit, on_disk: set[str]) -> str:
         """How much of a unit is on disk: "cached", "partial" or "missing"."""
@@ -407,40 +498,231 @@ class SeqoutCounts:
         started = any(have(q) for p in paths for q in (p, *partial_paths(p)))
         return "partial" if started else "missing"
 
-    def _select(self, sample: str | list[str] | None) -> list[Unit]:
+    def _resolve_sample_arg(  # noqa: PLR0911
+        self,
+        sample: SampleSelector,
+    ) -> list[str] | None:
+        """Return unit or sample IDs from a str, list, DataFrame or function."""
         if sample is None:
-            return self.units()
-        if not isinstance(sample, str):
-            picked = {u.label: u for s in sample for u in self._select(s)}
-            return list(picked.values())
-        key = sample.strip()
-        # exact unit labels have selection priority within a sample
-        want = key.upper()
-        exact = next(
-            (u for u in self.units(preferred_only=False) if u.label.upper() == want),
-            None,
-        )
-        if exact is not None:
-            return [exact]
-        if key.lower() == "first":
-            preferred = self.units()
+            return None
+        if callable(sample):
+            tbl = self.manifest(preferred_only=True, expand_tar=True)
+            res = sample(tbl)
+            if isinstance(res, pd.DataFrame):
+                return self._resolve_sample_arg(res)
+            if isinstance(res, (pd.Series, np.ndarray, list, tuple)):
+                arr = list(res)
+                if arr and all(isinstance(v, (bool, np.bool_)) for v in arr):
+                    if len(arr) != len(tbl):
+                        msg = (
+                            f"sample predicate returned {len(arr)} booleans for "
+                            f"{len(tbl)} units"
+                        )
+                        raise ValueError(msg)
+                    picked = [
+                        str(u)
+                        for u, keep in zip(tbl["unit"], arr, strict=True)
+                        if bool(keep)
+                    ]
+                    if not picked:
+                        msg = "sample filter matched 0 units"
+                        raise ValueError(msg)
+                    return picked
+                picked = [str(v) for v in arr if v is not None]
+                if not picked:
+                    msg = "sample filter matched 0 units"
+                    raise ValueError(msg)
+                return picked
+            msg = (
+                "sample predicate must return a boolean mask, DataFrame, or "
+                "list of unit names"
+            )
+            raise TypeError(msg)
+        if isinstance(sample, pd.DataFrame):
+            if sample.empty:
+                msg = "sample DataFrame has 0 rows; nothing to read"
+                raise ValueError(msg)
+            for col in ("unit", "sample", "Sample"):
+                if col in sample.columns:
+                    vals = [str(v) for v in sample[col].dropna() if str(v).strip()]
+                    if vals:
+                        return vals
+            vals = [str(v) for v in sample.iloc[:, 0].dropna() if str(v).strip()]
+            if not vals:
+                msg = "sample DataFrame contains no valid unit or sample identifiers"
+                raise ValueError(msg)
+            return vals
+        if isinstance(sample, str):
+            return [sample]
+        return [str(s) for s in sample]
+
+    def _match_tar_members(
+        self, inner_units: list[Unit], wanted: list[str]
+    ) -> tuple[list[Unit], list[str]]:
+        """Match requested sample names against expanded inner units of a tarball."""
+        if not inner_units or not wanted:
+            return [], list(wanted)
+        labels_up = [(u.label or "").upper() for u in inner_units]
+        samples_up = [(u.sample or "").upper() for u in inner_units]
+        mids_up = [(member_sample_id(u) or "").upper() for u in inner_units]
+        bases_up = [(u.label or "").rsplit("/", 1)[-1].upper() for u in inner_units]
+
+        # callers may pass a GSM for a member
+        gsm_to_idx: dict[str, int] = {}
+        if any(re.fullmatch(r"GSM\d+", w.strip().upper()) for w in wanted):
+            raw_mids = [member_sample_id(u) for u in inner_units]
+            valid = [(i, m) for i, m in enumerate(raw_mids) if m]
+            if valid and len({m for _, m in valid}) == len(valid):
+                try:
+                    if not self.design.empty:
+                        gsms = match_gsm([m for _, m in valid], self._gsm_fields())
+                        if gsms:
+                            gsm_to_idx = {
+                                g.upper(): i
+                                for (i, _), g in zip(valid, gsms, strict=True)
+                            }
+                except Exception:
+                    gsm_to_idx = {}
+
+        picked_idx: list[int] = []
+        unmatched: list[str] = []
+        for s in wanted:
+            w = s.strip().upper()
+            if w == "FIRST":
+                picked_idx.append(0)
+                continue
+            hit: int | None = None
+            if w in labels_up:
+                hit = labels_up.index(w)
+            elif w in samples_up:
+                hit = samples_up.index(w)
+            elif w in mids_up:
+                hit = mids_up.index(w)
+            elif w in gsm_to_idx:
+                hit = gsm_to_idx[w]
+            else:
+                pref_hits = [
+                    i
+                    for i, b in enumerate(bases_up)
+                    if b.startswith((f"{w}_", f"{w}."))
+                ]
+                if len(pref_hits) == 1:
+                    hit = pref_hits[0]
+            if hit is None:
+                unmatched.append(s)
+            elif hit not in picked_idx:
+                picked_idx.append(hit)
+        return [inner_units[i] for i in picked_idx], unmatched
+
+    def _members(self, unit: Unit, *, skip_failed: bool = False) -> list[Unit]:
+        """
+        Return a unit, or every member when it is an archive.
+
+        With `skip_failed`, an unreadable archive stays one unit.
+        """
+        if unit.fmt != "tar":
+            return [unit]
+        try:
+            inner = self._expand_tar_units(unit, extract=True)
+        except Exception:
+            if not skip_failed:
+                raise
+            # the read step fails on the archive itself and records it
+            return [unit]
+        if len(inner) > 1:
+            logger.info(
+                "%s holds %d units; reading all %d",
+                unit.files[0].name,
+                len(inner),
+                len(inner),
+            )
+        return inner
+
+    def _select(
+        self,
+        sample: SampleSelector,
+        *,
+        expand_tars: bool = True,
+        skip_failed: bool = False,
+    ) -> list[Unit]:
+        wanted = self._resolve_sample_arg(sample)
+        all_units = self.units(preferred_only=False)
+        preferred = [u for u in all_units if u.preferred]
+
+        if wanted is None:
+            if not expand_tars:
+                return preferred
+            return [
+                m for u in preferred for m in self._members(u, skip_failed=skip_failed)
+            ]
+
+        if len(wanted) == 1 and wanted[0].strip().lower() == "first":
             if not preferred:
                 msg = f"no readable units in {self.accession}; see .manifest()"
                 raise KeyError(msg)
-            return [preferred[0]]
-        hits = [u for u in self.units() if (u.sample or "").upper() == want]
-        if not hits:
-            msg = f"no unit for {sample!r}; see .manifest()"
+            first_u = preferred[0]
+            if expand_tars and first_u.fmt == "tar":
+                return self._expand_tar_units(first_u, sample=["first"], extract=True)
+            return [first_u]
+
+        resolved: list[Unit] = []
+        unmatched: list[str] = []
+        for s in wanted:
+            want = s.strip().upper()
+            exact = next((u for u in all_units if u.label.upper() == want), None)
+            if exact is None:
+                exact = next(
+                    (u for u in preferred if (u.sample or "").upper() == want), None
+                )
+            if exact is not None:
+                resolved.extend(
+                    self._members(exact, skip_failed=skip_failed)
+                    if expand_tars
+                    else [exact]
+                )
+            else:
+                unmatched.append(s)
+
+        if unmatched and expand_tars:
+            tars = [u for u in all_units if u.fmt == "tar" and u.preferred] + [
+                u for u in all_units if u.fmt == "tar" and not u.preferred
+            ]
+            remaining = unmatched
+            for tu in tars:
+                if not remaining:
+                    break
+                try:
+                    inner_all = self._expand_tar_units(tu, extract=False)
+                except Exception as e:
+                    if not skip_failed:
+                        raise
+                    logger.warning("skipping an unreadable archive: %s", e)
+                    continue
+                matched, remaining = self._match_tar_members(inner_all, remaining)
+                if matched:
+                    extracted = self._expand_tar_units(
+                        tu, sample=[u.label for u in matched], extract=True
+                    )
+                    resolved.extend(extracted)
+            unmatched = remaining
+
+        if unmatched:
+            msg = (
+                f"no unit for {unmatched[0] if len(unmatched) == 1 else unmatched!r}; "
+                "see .manifest() (or .manifest(expand_tar=True))"
+            )
             raise KeyError(msg)
-        return hits
+        deduped = {u.label: u for u in resolved}
+        return list(deduped.values())
 
     def _one(self, sample: str | None) -> Unit:
         """Return the single selected unit, or raise and say how to disambiguate."""
         units = self._select(sample)
         if len(units) > 1:
             msg = (
-                f"{self.accession} has {len(units)} units; pass sample= or use "
-                f".matrices(). See .manifest()."
+                f"{self.accession} has {len(units)} units; pass sample= "
+                f'(or sample="first") or use .matrices() / .anndata(). '
+                f"See .manifest(expand_tar=True)."
             )
             raise ValueError(msg)
         if not units:
@@ -457,7 +739,9 @@ class SeqoutCounts:
     ) -> list[Path]:
         """Download the files that back the selected units and return their paths."""
         return self._fetch(
-            self._urls(self._select(sample)), refresh=refresh, progress=progress
+            self._urls(self._select(sample, expand_tars=False)),
+            refresh=refresh,
+            progress=progress,
         )
 
     def _find_fragments(
@@ -634,6 +918,22 @@ class SeqoutCounts:
                 # or the download resumes from the bytes of the old copy
                 for path in (p, *partial_paths(p)):
                     path.unlink(missing_ok=True)
+        # an interrupted run can leave a truncated file in the cache
+        cached = [
+            p for u, p in want.items() if not u.startswith("file:") and p.exists()
+        ]
+        with ThreadPoolExecutor(8) as pool:
+            faults = list(pool.map(check_file_integrity, cached))
+        for p, err in zip(cached, faults, strict=True):
+            if err is None:
+                continue
+            logger.warning(
+                "cached %s failed integrity check (%s); removing and re-downloading",
+                p.name,
+                err,
+            )
+            p.unlink(missing_ok=True)
+            shutil.rmtree(self._cache / f"{p.name}.extracted", ignore_errors=True)
         self._unzip_gea(want)
         missing = [u for u, p in want.items() if not p.exists()]
         show = self.progress if progress is None else progress
@@ -670,50 +970,101 @@ class SeqoutCounts:
 
     def matrices(
         self,
-        sample: str | list[str] | None = None,
+        sample: SampleSelector = None,
         *,
         max_cells: int | None = None,
         seed: int | None = None,
         progress: bool | None = None,
         genes: Iterable[str] | None = None,
+        skip_failed: bool = False,
+        annotated_only: bool = False,
     ) -> dict[str, CountMatrix]:
         """
         Every selected unit read into a CountMatrix, keyed by unit label.
 
         `genes` keeps only the named features, by name or by any text column
-        of `var`. A unit with none of them is skipped with a warning.
+        of `var`. A unit that fails to read raises `SeqoutError` with its
+        cache path. `skip_failed=True` skips it with a warning.
 
         When `max_cells` is set, each unit is subsampled right after the read
         so unchosen cells are freed before the next unit is loaded.
         """
-        return self._matrices(
-            sample, max_cells=max_cells, seed=seed, progress=progress, genes=genes
+        mats, _ = self._matrices_with_failures(
+            sample,
+            max_cells=max_cells,
+            seed=seed,
+            progress=progress,
+            genes=genes,
+            skip_failed=skip_failed,
+            annotated_only=annotated_only,
         )
+        return mats
 
-    def _matrices(
+    def _matrices_with_failures(
         self,
-        sample: str | list[str] | None,
+        sample: SampleSelector,
         *,
         max_cells: int | None,
         seed: int | None,
         progress: bool | None,
         genes: Iterable[str] | None = None,
         feature_type: Any = _FROM_ASSAY,
-    ) -> dict[str, CountMatrix]:
-        """Read the selected units. feature_type overrides the object's for one call."""
-        units = self._select(sample)
+        skip_failed: bool = False,
+        annotated_only: bool = False,
+    ) -> tuple[dict[str, CountMatrix], list[dict[str, Any]]]:
+        """Read selected units, and return the failures beside them."""
+        units = self._select(sample, skip_failed=skip_failed)
         show = self.progress if progress is None else progress
         # download_files parallelises only within a single call.
         if len(units) > 1:
-            spatial_urls = [f.url for u in units for f in u.spatial_files]
-            self._fetch(sorted({*self._urls(units), *spatial_urls}), progress=show)
+            self._prefetch(units, show=show, skip_failed=skip_failed)
+        rng = np.random.default_rng(seed) if max_cells is not None else None
 
+        def cap(cm: CountMatrix) -> CountMatrix:
+            return cm if rng is None else self._subsample_cm(cm, max_cells, rng)
+
+        return self._read_units(
+            units,
+            show=show,
+            wanted=_wanted_genes(genes),
+            feature_type=feature_type,
+            skip_failed=skip_failed,
+            annotated_only=annotated_only,
+            finish=cap,
+        )
+
+    def _prefetch(self, units: list[Unit], *, show: bool, skip_failed: bool) -> None:
+        """Download the files of several units in one call."""
+        spatial_urls = [f.url for u in units for f in u.spatial_files]
+        urls = sorted({*self._urls(units), *spatial_urls})
+        try:
+            self._fetch(urls, progress=show)
+        except Exception as e:
+            if not skip_failed:
+                raise
+            logger.warning(
+                "batch download encountered an error (%s); checking individual units",
+                e,
+            )
+
+    def _read_units(
+        self,
+        units: list[Unit],
+        *,
+        show: bool,
+        wanted: set[str] | None,
+        skip_failed: bool,
+        annotated_only: bool,
+        feature_type: Any = _FROM_ASSAY,
+        key: Callable[[Unit], str] = lambda u: u.label,
+        finish: Callable[[CountMatrix], CountMatrix] = lambda cm: cm,
+    ) -> tuple[dict[str, CountMatrix], list[dict[str, Any]]]:
+        """Read units by key, and return the failures beside them."""
         # tqdm.auto probes ipywidgets at import time and warns in notebooks.
         from tqdm.auto import tqdm  # noqa: PLC0415
 
-        rng = np.random.default_rng(seed) if max_cells is not None else None
-        wanted = _wanted_genes(genes)
         out: dict[str, CountMatrix] = {}
+        failed: list[dict[str, Any]] = []
         for unit in tqdm(
             units,
             desc="reading",
@@ -722,14 +1073,44 @@ class SeqoutCounts:
         ):
             try:
                 # subset here, so that no more than one whole unit is in memory
-                cm = self._read(unit, progress=show, feature_type=feature_type)
-                cm = _keep_genes(cm, wanted)
-                if rng is not None:
-                    cm = self._subsample_cm(cm, max_cells, rng)
-                out[unit.label] = cm
+                cm = self._read(
+                    unit,
+                    progress=show,
+                    feature_type=feature_type,
+                    annotated_only=annotated_only,
+                )
+                out[key(unit)] = finish(_keep_genes(cm, wanted))
             except Exception as e:
-                logger.warning("could not read %s: %s", unit.label, e)
-        return out
+                cache_paths = [str(self._path_for(f.url)) for f in unit.files]
+                failed.append(
+                    {
+                        "unit": unit.label,
+                        "sample": unit.sample or unit.member_id,
+                        "reason": str(e),
+                        "paths": cache_paths,
+                    }
+                )
+        if failed:
+            lines = [
+                f"  - {f['unit']}: {f['reason']} (cache: {', '.join(f['paths'])})"
+                for f in failed
+            ]
+            if not skip_failed:
+                msg = (
+                    f"Refusing partial cohort assembly: {len(failed)} of {len(units)} "
+                    f"unit(s) failed to read:\n"
+                    + "\n".join(lines)
+                    + "\nDelete corrupted file(s) from cache and retry, or pass "
+                    "skip_failed=True to skip unreadable units."
+                )
+                raise SeqoutError(msg)
+            logger.warning(
+                "Skipping %d of %d unreadable unit(s) (skip_failed=True):\n%s",
+                len(failed),
+                len(units),
+                "\n".join(lines),
+            )
+        return out, failed
 
     def matrix(
         self,
@@ -739,6 +1120,7 @@ class SeqoutCounts:
         seed: int | None = None,
         progress: bool | None = None,
         genes: Iterable[str] | None = None,
+        annotated_only: bool = False,
     ) -> CountMatrix:
         """
         Read the single selected unit. Raises when the selection is ambiguous.
@@ -750,14 +1132,16 @@ class SeqoutCounts:
         show = self.progress if progress is None else progress
         self._fetch(unit.urls, progress=show)
         wanted = _wanted_genes(genes)
-        cm = _keep_genes(self._read(unit, progress=show), wanted)
+        cm = _keep_genes(
+            self._read(unit, progress=show, annotated_only=annotated_only), wanted
+        )
         if max_cells is not None:
             cm = self._subsample_cm(cm, max_cells, np.random.default_rng(seed))
         return cm
 
     def anndata(
         self,
-        sample: str | list[str] | None = None,
+        sample: SampleSelector = None,
         *,
         concat: bool = True,
         max_cells: int | None = None,
@@ -767,6 +1151,8 @@ class SeqoutCounts:
         progress: bool | None = None,
         genes: Iterable[str] | None = None,
         gene_names: bool = True,
+        skip_failed: bool = False,
+        annotated_only: bool = False,
     ) -> Any:
         """
         Read selected units as AnnData.
@@ -780,8 +1166,9 @@ class SeqoutCounts:
         share is made unique.
 
         Multiple units concatenate on shared features (or union with join="outer")
-        with a sample column. Pass fragments=True on ATAC or multiome studies to
-        download fragments files and attach their paths under
+        with a sample column. `adata.uns["seqout_combine_report"]` holds the
+        `combine_audit()` report. Pass fragments=True on ATAC or
+        multiome studies to download fragments files and attach their paths under
         `adata.uns["files"]["fragments"]` and `adata.uns["seqout"]["fragments"]`.
         """
         adata = self._bound(
@@ -792,34 +1179,180 @@ class SeqoutCounts:
             join=join,
             progress=progress,
             genes=genes,
+            skip_failed=skip_failed,
+            annotated_only=annotated_only,
         )
+        frag_sample = sample if isinstance(sample, (str, list)) else None
         self._attach_anndata_fragments(
-            adata, sample, download=fragments, progress=progress
+            adata, frag_sample, download=fragments, progress=progress
         )
         if gene_names:
             _use_gene_names(adata)
+        else:
+            _keep_gene_id_provenance(adata)
         return adata
+
+    def count_data(
+        self,
+        sample: SampleSelector = None,
+        *,
+        max_cells: int | None = None,
+        seed: int | None = None,
+        join: Literal["inner", "outer"] = "inner",
+        min_counts: int | None = None,
+        integer: bool = False,
+        round_counts: bool = False,
+        genes_by_samples: bool = False,
+        genes: Iterable[str] | None = None,
+        gene_names: bool = True,
+        progress: bool | None = None,
+        skip_failed: bool = False,
+        annotated_only: bool = False,
+    ) -> CountData:
+        """
+        Read selected units as aligned counts and metadata DataFrames.
+
+        `integer=True` raises on negative or fractional counts.
+        `round_counts=True` rounds the fractional counts of RSEM and Salmon.
+        `genes_by_samples=True` transposes to genes by samples.
+        """
+        adata = self.anndata(
+            sample,
+            concat=True,
+            max_cells=max_cells,
+            seed=seed,
+            join=join,
+            progress=progress,
+            genes=genes,
+            gene_names=gene_names,
+            skip_failed=skip_failed,
+            annotated_only=annotated_only,
+        )
+        return to_count_data(
+            adata,
+            min_counts=min_counts,
+            integer=integer,
+            round_counts=round_counts,
+            genes_by_samples=genes_by_samples,
+        )
+
+    def deseq2(
+        self,
+        sample: SampleSelector = None,
+        *,
+        design: str = "~1",
+        join: Literal["inner", "outer"] = "inner",
+        min_counts: int | None = None,
+        round_counts: bool = False,
+        genes: Iterable[str] | None = None,
+        gene_names: bool = True,
+        progress: bool | None = None,
+        skip_failed: bool = False,
+        annotated_only: bool = False,
+        **kwargs: Any,
+    ) -> Any:
+        """
+        Read selected units into a PyDESeq2 ``DeseqDataSet``.
+
+        Wraps `.count_data(..., integer=True)`. Requires `pydeseq2`.
+        """
+        dat = self.count_data(
+            sample,
+            join=join,
+            min_counts=min_counts,
+            integer=True,
+            round_counts=round_counts,
+            genes_by_samples=False,
+            genes=genes,
+            gene_names=gene_names,
+            progress=progress,
+            skip_failed=skip_failed,
+            annotated_only=annotated_only,
+        )
+        return to_deseq2(dat, design=design, **kwargs)
+
+    def edger(
+        self,
+        sample: SampleSelector = None,
+        *,
+        group: str | Sequence[Any] | None = None,
+        join: Literal["inner", "outer"] = "inner",
+        min_counts: int | None = None,
+        round_counts: bool = False,
+        genes: Iterable[str] | None = None,
+        gene_names: bool = True,
+        progress: bool | None = None,
+        skip_failed: bool = False,
+        annotated_only: bool = False,
+        **kwargs: Any,
+    ) -> Any:
+        """
+        Read selected units into an edgePython ``DGEList``.
+
+        Wraps `.count_data(..., genes_by_samples=True)`. Requires
+        `edgepython` (https://github.com/pachterlab/edgePython).
+        """
+        dat = self.count_data(
+            sample,
+            join=join,
+            min_counts=min_counts,
+            integer=False,
+            round_counts=round_counts,
+            genes_by_samples=True,
+            genes=genes,
+            gene_names=gene_names,
+            progress=progress,
+            skip_failed=skip_failed,
+            annotated_only=annotated_only,
+        )
+        return to_edger(dat, group=group, **kwargs)
 
     def _bound(
         self,
-        sample: str | list[str] | None,
+        sample: SampleSelector,
         *,
         concat: bool = True,
         join: Literal["inner", "outer"] = "inner",
         **read: Any,
     ) -> Any:
         """Read the selected units into one AnnData, before fragments are attached."""
-        mats = self._matrices(sample, **read)
+        mats, failed = self._matrices_with_failures(sample, **read)
         if not mats:
             msg = f"nothing readable in {self.accession}; see .manifest()"
             raise ValueError(msg)
         if len(mats) == 1:
-            return next(iter(mats.values())).to_anndata()
+            return self._lone_anndata(mats, failed, join)
         if not concat:
             msg = f"{len(mats)} units; pass sample= or concat=True"
             raise ValueError(msg)
-        adata = bind_counts(mats, join=join)
+        labels = [
+            cm.member_id
+            or (
+                k
+                if not cm.accession or cm.accession == self.accession
+                else cm.accession
+            )
+            for k, cm in mats.items()
+        ]
+        # member ids can collide
+        if len(set(labels)) != len(labels):
+            labels = list(mats.keys())
+        adata = bind_counts(mats, labels=labels, join=join, failed_units=failed)
         adata.uns.setdefault("seqout", {"accession": self.accession})
+        return adata
+
+    @staticmethod
+    def _lone_anndata(
+        mats: dict[str, CountMatrix], failed: list[dict[str, Any]], join: str = "inner"
+    ) -> Any:
+        """Convert the only readable unit, and report the ones beside it that failed."""
+        adata = next(iter(mats.values())).to_anndata()
+        if failed:
+            report = counts_audit.build_combine_report(
+                list(mats.values()), list(mats), join=join, failed_units=failed
+            )
+            counts_audit.emit_combine_report(report)
+            adata.uns["seqout_combine_report"] = report
         return adata
 
     def _attach_anndata_fragments(
@@ -860,7 +1393,7 @@ class SeqoutCounts:
 
     def modalities(
         self,
-        sample: str | list[str] | None = None,
+        sample: SampleSelector = None,
         *,
         max_cells: int | None = None,
         seed: int | None = None,
@@ -868,6 +1401,8 @@ class SeqoutCounts:
         progress: bool | None = None,
         genes: Iterable[str] | None = None,
         gene_names: bool = True,
+        skip_failed: bool = False,
+        annotated_only: bool = False,
     ) -> dict[str, Any]:
         """
         Read all modalities of a multimodal study into `{modality: AnnData}`.
@@ -879,27 +1414,43 @@ class SeqoutCounts:
         """
         _require("anndata")
         show = self.progress if progress is None else progress
-        selected = self._select(sample)
+        selected = self._select(sample, skip_failed=skip_failed)
         wanted = _wanted_genes(genes)
+        frag_sample = sample if isinstance(sample, (str, list)) else None
 
-        mods = self._modal_h5mu(selected, wanted, show=show)
+        mods = self._modal_h5mu(
+            selected, wanted, show=show, annotated_only=annotated_only
+        )
         capped = False
         if mods is None:
             mods = self._modal_per_sample(
-                sample, selected, wanted, max_cells=max_cells, seed=seed, show=show
+                sample,
+                selected,
+                wanted,
+                max_cells=max_cells,
+                seed=seed,
+                show=show,
+                skip_failed=skip_failed,
+                annotated_only=annotated_only,
             )
             capped = mods is not None
         lead = None
         if mods is None:
             lead = self._bound(
-                sample, max_cells=max_cells, seed=seed, progress=show, feature_type=None
+                sample,
+                max_cells=max_cells,
+                seed=seed,
+                progress=show,
+                feature_type=None,
+                skip_failed=skip_failed,
+                annotated_only=annotated_only,
             )
             capped = True
             mods = self._modal_feature_classes(lead, wanted)
         if mods is not None:
             mods = self._align_modal_anndatas(
                 mods,
-                sample=sample,
+                sample=frag_sample,
                 max_cells=None if capped else max_cells,
                 seed=seed,
                 fragments=fragments,
@@ -910,15 +1461,23 @@ class SeqoutCounts:
             if wanted is not None:
                 lead = _keep_genes_adata(lead, wanted)
             self._attach_anndata_fragments(
-                lead, sample, download=fragments, progress=progress
+                lead, frag_sample, download=fragments, progress=progress
             )
             mods = {self.assay or "rna": lead}
-        if gene_names and "rna" in mods:
-            _use_gene_names(mods["rna"])
+        if "rna" in mods:
+            if gene_names:
+                _use_gene_names(mods["rna"])
+            else:
+                _keep_gene_id_provenance(mods["rna"])
         return mods
 
     def _modal_h5mu(
-        self, selected: list[Unit], wanted: set[str] | None, *, show: bool
+        self,
+        selected: list[Unit],
+        wanted: set[str] | None,
+        *,
+        show: bool,
+        annotated_only: bool = False,
     ) -> dict[str, Any] | None:
         """One .h5mu with several /mod groups."""
         if len(selected) != 1 or selected[0].fmt != "h5mu":
@@ -929,7 +1488,9 @@ class SeqoutCounts:
         raw_mods = read_h5mu_modalities(self._path_for(unit.files[0].url))
         for mod_name, a in raw_mods.items():
             # the modality keeps its own slots and takes the unit's obs and kind
-            cm = self._finish(unit, a.X, a.obs, a.var)
+            cm = self._finish(unit, a.X, a.obs, a.var, annotated_only=annotated_only)
+            if len(cm.obs) != a.n_obs:
+                a = a[a.obs_names.isin(cm.obs.index)].copy()  # noqa: PLW2901
             a.obs = cm.obs
             a.uns["seqout"] = cm.provenance()
             out[mod_name] = (
@@ -941,13 +1502,15 @@ class SeqoutCounts:
 
     def _modal_per_sample(
         self,
-        sample: str | list[str] | None,
+        sample: SampleSelector,
         selected: list[Unit],
         wanted: set[str] | None,
         *,
         max_cells: int | None = None,
         seed: int | None = None,
         show: bool,
+        skip_failed: bool = False,
+        annotated_only: bool = False,
     ) -> dict[str, Any] | None:
         """One unit per modality in a sample (RNA + ADT per GSM)."""
         all_units = self.units(preferred_only=False)
@@ -983,15 +1546,33 @@ class SeqoutCounts:
                 min(us, key=lambda u: _unit_rank(u, m)) for us in per_s.values()
             ]
         every_unit = [u for us in chosen_by_mod.values() for u in us]
-        self._fetch(self._urls(every_unit), progress=show)
+        self._prefetch(every_unit, show=show, skip_failed=skip_failed)
         per_mod: dict[str, dict[str, CountMatrix]] = {}
+        failed: list[dict[str, Any]] = []
         for m, us in chosen_by_mod.items():
-            per_mod[m] = {
-                u.sample or u.label: _keep_genes(
-                    self._read(u, progress=show), wanted if m == "rna" else None
-                )
-                for u in us
-            }
+            cms, bad = self._read_units(
+                us,
+                show=show,
+                wanted=wanted if m == "rna" else None,
+                skip_failed=skip_failed,
+                annotated_only=annotated_only,
+                key=lambda u: u.sample or u.label,
+            )
+            failed += bad
+            if cms:
+                per_mod[m] = cms
+        if len(per_mod) < 2:  # noqa: PLR2004
+            return None
+        # a sample that lost one modality would misalign the others
+        shared = [
+            s
+            for s in next(iter(per_mod.values()))
+            if all(s in cms for cms in per_mod.values())
+        ]
+        if not shared:
+            return None
+        per_mod = {m: {s: cms[s] for s in shared} for m, cms in per_mod.items()}
+        ordered_mods = list(per_mod)
         if max_cells is not None:
             rng = np.random.default_rng(seed)
             for s in list(per_mod[ordered_mods[0]]):
@@ -1016,10 +1597,11 @@ class SeqoutCounts:
                         )
         built: dict[str, Any] = {}
         for m, cms in per_mod.items():
+            lead_failed = failed if m == ordered_mods[0] else []
             built[m] = (
-                next(iter(cms.values())).to_anndata()
+                self._lone_anndata(cms, lead_failed)
                 if len(cms) == 1
-                else bind_counts(cms)
+                else bind_counts(cms, failed_units=lead_failed)
             )
         return built
 
@@ -1100,12 +1682,21 @@ class SeqoutCounts:
         *,
         progress: bool | None = None,
         feature_type: Any = _FROM_ASSAY,
+        annotated_only: bool = False,
     ) -> CountMatrix:
         if unit.fmt == "tar":
+            inner = self._expand_tar_units(unit, progress=progress, extract=True)
+            if len(inner) > 1:
+                msg = (
+                    f"{unit.files[0].name} holds {len(inner)} units; pass sample= "
+                    "to select member(s) or use .matrices() / .anndata()."
+                )
+                raise ValueError(msg)
             return self._read(
-                self._expand_tar(unit, progress=progress),
+                inner[0],
                 progress=progress,
                 feature_type=feature_type,
+                annotated_only=annotated_only,
             )
         if feature_type is _FROM_ASSAY:
             feature_type = self.feature_type
@@ -1116,7 +1707,12 @@ class SeqoutCounts:
         # Preserve fetch order when paths are assigned to URLs.
         by_role: dict[Role, Path] = {}
         for f in unit.files:
-            by_role.setdefault(f.role, _unwrap_single_tar(self._path_for(f.url)))
+            p = self._path_for(f.url)
+            err = check_file_integrity(p)
+            if err is not None:
+                msg = f"corrupted or truncated file {p.name} ({err}) at {p}"
+                raise SeqoutError(msg)
+            by_role.setdefault(f.role, _unwrap_single_tar(p))
 
         h5ad_spatial_coords: np.ndarray | None = None
         h5ad_spatial_uns: dict[str, Any] | None = None
@@ -1168,7 +1764,15 @@ class SeqoutCounts:
             msg = f"{unit.label}: no reader for format {unit.fmt!r}"
             raise ValueError(msg)
 
-        return self._finish(unit, x, obs, var, h5ad_spatial_coords, h5ad_spatial_uns)
+        return self._finish(
+            unit,
+            x,
+            obs,
+            var,
+            h5ad_spatial_coords,
+            h5ad_spatial_uns,
+            annotated_only=annotated_only,
+        )
 
     def _finish(
         self,
@@ -1178,9 +1782,11 @@ class SeqoutCounts:
         var: pd.DataFrame,
         spatial_coords: np.ndarray | None = None,
         spatial_uns: dict[str, Any] | None = None,
+        *,
+        annotated_only: bool = False,
     ) -> CountMatrix:
         """Everything a parsed matrix gains from its unit: annotation, names, kind."""
-        obs = self._merge_metadata(unit, obs)
+        obs, sidecar_joins, cell_annotated = self._merge_metadata_with_stats(unit, obs)
         spatial_paths = [self._path_for(f.url) for f in unit.spatial_files]
         obs = self._merge_spatial(unit, spatial_paths, obs)
         spatial_dir = self._stage_spatial_dir(unit, spatial_paths)
@@ -1195,7 +1801,67 @@ class SeqoutCounts:
                 obs = obs.assign(label=[str(obs.index[0])])
             obs.index = pd.Index([unit.sample])
         if self.sample_metadata:
-            obs = self._attach_sample_metadata(unit, obs)
+            has_sample_sidecar = any(j.get("level") == "sample" for j in sidecar_joins)
+            obs = self._attach_sample_metadata(
+                unit, obs, has_sample_sidecar=has_sample_sidecar
+            )
+
+        if cell_annotated is not None and len(cell_annotated) == len(obs):
+            n_total = len(obs)
+            n_ann = int(cell_annotated.sum())
+            if annotated_only:
+                if n_ann > 0:
+                    idx = np.flatnonzero(cell_annotated)
+                    x = x[idx]
+                    obs = obs.iloc[idx].copy()
+                    if spatial_coords is not None:
+                        spatial_coords = spatial_coords[idx]
+                    logger.info(
+                        "%s: kept %d of %d annotated cell(s) (annotated_only=True)",
+                        unit.label,
+                        n_ann,
+                        n_total,
+                    )
+            elif 0 < n_ann < n_total:
+                frac_ann = n_ann / n_total
+                if frac_ann < 0.5:  # noqa: PLR2004
+                    unmatched_idx = np.flatnonzero(~cell_annotated)
+                    if len(unmatched_idx) > 5000:  # noqa: PLR2004
+                        probe = unmatched_idx[
+                            np.linspace(0, len(unmatched_idx) - 1, 5000, dtype=int)
+                        ]
+                    else:
+                        probe = unmatched_idx
+                    sub_x = x[probe]
+                    u_tot = (
+                        np.asarray(sub_x.sum(axis=1)).ravel().astype(float)
+                        if hasattr(sub_x, "nnz")
+                        else np.nansum(np.asarray(sub_x), axis=1).astype(float)
+                    )
+                    med_u = float(np.nanmedian(u_tot)) if u_tot.size else float("nan")
+                    if (np.isfinite(med_u) and med_u < 50.0) or (  # noqa: PLR2004
+                        n_total >= 5000 and frac_ann < 0.1  # noqa: PLR2004
+                    ):
+                        logger.info(
+                            "%s appears unfiltered (%d droplets; unmatched median UMI "
+                            "%.1f): cell-level sidecar matched %d/%d (%.1f%%) cells, "
+                            "leaving %d droplets with NA cell annotations. Pass "
+                            "annotated_only=True to keep only annotated cells.",
+                            unit.label,
+                            n_total,
+                            med_u,
+                            n_ann,
+                            n_total,
+                            100.0 * frac_ann,
+                            n_total - n_ann,
+                        )
+        elif annotated_only and unit.metadata_files:
+            logger.info(
+                "%s: no cell-level sidecar annotation matched; keeping all %d cells",
+                unit.label,
+                len(obs),
+            )
+
         if unit.fmt in self._SC_FMTS:
             kind, ev = "single_cell", [f"{unit.fmt} file"]
         elif unit.fmt in self._BULK_FMTS:
@@ -1215,6 +1881,8 @@ class SeqoutCounts:
             spatial_dir=spatial_dir,
             spatial_coords=spatial_coords,
             spatial_uns=spatial_uns,
+            member_id=member_sample_id(unit),
+            sidecar_joins=sidecar_joins,
         )
 
     def samples(
@@ -1284,7 +1952,13 @@ class SeqoutCounts:
             self._design = sample_frame(self._samples)
         return self._design
 
-    def _attach_sample_metadata(self, unit: Unit, obs: pd.DataFrame) -> pd.DataFrame:
+    def _attach_sample_metadata(  # noqa: PLR0911
+        self,
+        unit: Unit,
+        obs: pd.DataFrame,
+        *,
+        has_sample_sidecar: bool = False,
+    ) -> pd.DataFrame:
         """
         Carry study-level sample characteristics onto observations.
 
@@ -1295,25 +1969,52 @@ class SeqoutCounts:
         if design.empty:
             return obs
 
+        def _filtered_cols(existing: Iterable[str]) -> list[str]:
+            ex = set(existing)
+            if not has_sample_sidecar:
+                return [c for c in design.columns if c not in ex]
+            ex_norm = {re.sub(r"[^a-z0-9]", "", str(c).lower()) for c in ex}
+            return [
+                c
+                for c in design.columns
+                if c not in ex
+                and re.sub(r"[^a-z0-9]", "", str(c).lower()) not in ex_norm
+            ]
+
         if unit.sample and unit.sample in design.index:
-            for column, value in design.loc[unit.sample].items():
-                if column not in obs.columns:
-                    obs[column] = value
+            for column in _filtered_cols(obs.columns):
+                obs[column] = design.loc[unit.sample, column]
             obs["sample"] = unit.sample
             return obs
+
+        # "HN1" -> "patient HN1" -> GSM
+        mid = member_sample_id(unit)
+        if mid:
+            mid_gsm = match_gsm([mid], self._gsm_fields())
+            if mid_gsm is not None and mid_gsm[0] in design.index:
+                gsm = mid_gsm[0]
+                for column in _filtered_cols(obs.columns):
+                    obs[column] = design.loc[gsm, column]
+                if "gsm" not in obs.columns:
+                    obs["gsm"] = gsm
+                if "sample" not in obs.columns:
+                    obs["sample"] = mid
+                return obs
 
         shared = obs.index.intersection(design.index)
         if shared.empty:
             per_cell = self._cells_to_gsm(obs)
             if per_cell is not None:
-                new = [c for c in design.columns if c not in per_cell.columns]
+                new = _filtered_cols(per_cell.columns)
                 return per_cell.join(design[new], on="sample")
+            if has_sample_sidecar:
+                return obs
             mapped = self._columns_to_gsm(unit, obs)
             if mapped is None:
                 return obs
             obs = mapped
             shared = obs.index.intersection(design.index)
-        new = [c for c in design.columns if c not in obs.columns]
+        new = _filtered_cols(obs.columns)
         logger.info(
             "%s: attached %d sample column(s) to %d/%d observations",
             unit.label,
@@ -1392,14 +2093,20 @@ class SeqoutCounts:
         return obs
 
     def _merge_metadata(self, unit: Unit, obs: pd.DataFrame) -> pd.DataFrame:
-        """
-        Join sidecar annotation onto obs by cell label.
+        out, _, _ = self._merge_metadata_with_stats(unit, obs)
+        return out
 
-        Only rows already in obs are kept, because outer joins invent cells.
-        The table that covers the most cells joins first, so a sibling library's
-        table cannot claim a column through chance barcode collisions.
+    def _merge_metadata_with_stats(
+        self, unit: Unit, obs: pd.DataFrame
+    ) -> tuple[pd.DataFrame, list[dict[str, Any]], np.ndarray | None]:
         """
+        Join cell-level and sample-level sidecar annotation onto obs.
+
+        Cell-level tables join first, best coverage first.
+        """
+        unit_ids = self._unit_candidate_ids(unit)
         found = []
+        unmatched = []
         for f in unit.metadata_files:
             path = self._path_for(f.url)
             try:
@@ -1409,19 +2116,28 @@ class SeqoutCounts:
                 logger.warning("could not read metadata %s: %s", f.name, e)
                 continue
             meta, forms = self._meta_cache[path]
-            key, rows = counts_meta.locate(obs, meta, unit.sample, forms)
+            key, rows = counts_meta.locate(obs, meta, unit_ids, forms)
             if key is None:
-                logger.info(
-                    "%s: %s does not name this unit's cells, skipping",
-                    unit.label,
-                    f.name,
-                )
+                unmatched.append((f.name, meta))
                 continue
             found.append((int((rows >= 0).sum()), f.name, meta, key, rows))
 
+        joins: list[dict[str, Any]] = []
+        cell_annotated = np.zeros(len(obs), dtype=bool)
         for hits, name, meta, key, rows in sorted(found, key=lambda t: -t[0]):
             before = obs.shape[1]
             obs = counts_meta.attach(obs, meta, key, rows)
+            cell_annotated |= rows >= 0
+            cov = (100.0 * hits / len(obs)) if len(obs) > 0 else 0.0
+            joins.append(
+                {
+                    "file": name,
+                    "level": "cell",
+                    "matched": hits,
+                    "total": len(obs),
+                    "coverage_pct": round(cov, 2),
+                }
+            )
             logger.info(
                 "%s: merged %d metadata column(s) from %s covering %d/%d cells",
                 unit.label,
@@ -1430,7 +2146,39 @@ class SeqoutCounts:
                 hits,
                 len(obs),
             )
-        return obs
+
+        for name, meta in unmatched:
+            skey, srows = counts_meta.locate_sample_sidecar(obs, meta, unit_ids)
+            if skey is None:
+                logger.info(
+                    "%s: %s does not name this unit's cells or samples, skipping",
+                    unit.label,
+                    name,
+                )
+                continue
+            before = obs.shape[1]
+            obs = counts_meta.attach(obs, meta, skey, srows)
+            hits = int((srows >= 0).sum())
+            cov = (100.0 * hits / len(obs)) if len(obs) > 0 else 0.0
+            joins.append(
+                {
+                    "file": name,
+                    "level": "sample",
+                    "matched": hits,
+                    "total": len(obs),
+                    "coverage_pct": round(cov, 2),
+                }
+            )
+            logger.info(
+                "%s: merged %d sample-level column(s) from %s covering %d/%d cells",
+                unit.label,
+                obs.shape[1] - before,
+                name,
+                hits,
+                len(obs),
+            )
+
+        return obs, joins, (cell_annotated if cell_annotated.any() else None)
 
     def _merge_spatial(
         self, unit: Unit, spatial_paths: list[Path], obs: pd.DataFrame
@@ -1492,44 +2240,109 @@ class SeqoutCounts:
                 logger.debug("could not convert tissue_positions.parquet: %s", e)
         return stage_dir if staged > 0 else None
 
-    def _expand_tar(self, unit: Unit, *, progress: bool | None = None) -> Unit:
-        """Extract a tar's matrix members and regroup them as if they were files."""
-        # urls sort annotation ahead of the archive, so ask for the archive by name
+    def _expand_tar_units(
+        self,
+        unit: Unit,
+        *,
+        sample: list[str] | None = None,
+        progress: bool | None = None,
+        extract: bool = True,
+    ) -> list[Unit]:
+        """
+        List the units in a tar or zip archive, and extract the selected ones.
+
+        The member list is cached in <tar>.extracted/.tar_members.txt.
+        """
         self._fetch(unit.urls, progress=progress)
         tar_path = self._path_for(unit.files[0].url)
+        err = check_file_integrity(tar_path)
+        if err is not None:
+            msg = f"{tar_path.name} failed integrity check ({err}) at {tar_path}"
+            raise SeqoutError(msg)
         dest = self._cache / f"{tar_path.name}.extracted"
-        if not dest.exists():
-            tmp = Path(tempfile.mkdtemp(dir=self._cache))
-            try:
-                # by name: is_zipfile() is true for a tar that ends in a zip
-                if tar_path.suffix.lower() == ".zip":
-                    _unzip_members(tar_path, tmp)
-                else:
-                    # r|* streams. r:* inflates a .tar.gz twice, once to enumerate
-                    with tarfile.open(tar_path, mode="r|*") as tf:
-                        for m in tf:
-                            if m.isfile() and (
-                                _wanted_member(m.name)
-                                or m.name.lower().endswith(".zip")
-                            ):
-                                tf.extract(m, tmp, filter="data")
-                for z in sorted(tmp.rglob("*.zip")):
-                    _unzip_members(z, z.with_suffix(""))
-                    z.unlink()
-                if not any(p.is_file() for p in tmp.rglob("*")):
-                    # an empty directory would pass for the cache of the archive
-                    msg = f"{tar_path.name}: no readable matrix inside"
-                    raise ValueError(msg)
-                tmp.rename(dest)
-            finally:
-                # clears a failed extraction; a no-op after the rename
-                shutil.rmtree(tmp, ignore_errors=True)
+        manifest_file = dest / ".tar_members.txt"
+        is_zip = tar_path.suffix.lower() == ".zip"
 
+        if manifest_file.exists():
+            entries = [
+                ln.strip()
+                for ln in manifest_file.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+        elif dest.exists():
+            entries = [
+                p.relative_to(dest).as_posix()
+                for p in sorted(dest.rglob("*"))
+                if p.is_file() and p.name != ".tar_members.txt"
+            ]
+        else:
+            if is_zip:
+                try:
+                    with zipfile.ZipFile(tar_path) as zf:
+                        listed = [i.filename for i in zf.infolist() if not i.is_dir()]
+                except zipfile.BadZipFile as e:
+                    msg = (
+                        f"could not read zip archive {tar_path.name} at {tar_path}: {e}"
+                    )
+                    raise SeqoutError(msg) from e
+            else:
+                try:
+                    with _open_tar(tar_path) as tf:
+                        listed = [m.name for m in tf if m.isfile()]
+                except (tarfile.TarError, OSError) as e:
+                    msg = (
+                        f"could not read tar archive {tar_path.name} at {tar_path}: {e}"
+                    )
+                    raise SeqoutError(msg) from e
+
+            wanted_raw = [
+                m for m in listed if _wanted_member(m) or m.lower().endswith(".zip")
+            ]
+            if not wanted_raw:
+                msg = f"{tar_path.name}: no readable matrix inside"
+                raise ValueError(msg)
+
+            if any(m.lower().endswith(".zip") for m in wanted_raw):
+                tmp = Path(tempfile.mkdtemp(dir=self._cache))
+                try:
+                    if is_zip:
+                        _unzip_members(tar_path, tmp)
+                    else:
+                        wanted_set = set(wanted_raw)
+                        with _open_tar(tar_path) as tf:
+                            for m in tf:
+                                if m.isfile() and m.name in wanted_set:
+                                    tf.extract(m, tmp, filter="data")
+                    for z in sorted(tmp.rglob("*.zip")):
+                        _unzip_members(z, z.with_suffix(""))
+                        z.unlink()
+                    found = [
+                        p.relative_to(tmp).as_posix()
+                        for p in sorted(tmp.rglob("*"))
+                        if p.is_file()
+                    ]
+                    if not found:
+                        msg = f"{tar_path.name}: no readable matrix inside"
+                        raise ValueError(msg)
+                    (tmp / ".tar_members.txt").write_text(
+                        "\n".join(found) + "\n", encoding="utf-8"
+                    )
+                    tmp.rename(dest)
+                except Exception:
+                    shutil.rmtree(tmp, ignore_errors=True)
+                    raise
+                entries = found
+            else:
+                dest.mkdir(parents=True, exist_ok=True)
+                manifest_file.write_text("\n".join(wanted_raw) + "\n", encoding="utf-8")
+                entries = wanted_raw
+
+        raw_map = {m.lstrip("./") if m.startswith("./") else m: m for m in entries}
         files = []
-        for p in sorted(dest.rglob("*")):
-            if not p.is_file() or not _wanted_member(p.name):
+        for member in raw_map:
+            if not _wanted_member(member):
                 continue
-            member = p.relative_to(dest).as_posix()
+            p = dest / member
             files.append(
                 SuppFile(
                     url=p.as_uri(),
@@ -1544,25 +2357,84 @@ class SeqoutCounts:
             msg = f"{tar_path.name}: no readable matrix inside"
             raise ValueError(msg)
         units = [u for u in units if u.preferred] or units
-        if len(units) > 1:
-            logger.info(
-                "%s holds %d units; reading the first (%s). Extracted to %s",
-                tar_path.name,
-                len(units),
-                units[0].label,
-                dest,
+
+        archive_spatial = [f for f in files if f.role is Role.Skip]
+        single_inner = len(units) == 1
+        for inner in units:
+            inner.member_id = member_sample_id(inner)
+            inner.tar_archive = tar_path.name
+            # members rarely repeat the GSM, and series-level annotation sits outside
+            inner.sample = inner.sample or unit.sample
+            inner.platform = inner.platform or unit.platform
+            have = {f.url for f in inner.metadata_files}
+            inner.metadata_files += [
+                f for f in unit.metadata_files if f.url not in have
+            ]
+            if single_inner:
+                own_spatial = archive_spatial
+            else:
+                u_dirs = {(f.member or f.name).rpartition("/")[0] for f in inner.files}
+                own_spatial = [
+                    sf
+                    for sf in archive_spatial
+                    if (inner.sample and sf.sample == inner.sample)
+                    or ((sf.member or sf.name).rpartition("/")[0] in u_dirs)
+                ]
+            inner.spatial_files = spatial_for(
+                inner, [*unit.spatial_files, *own_spatial]
             )
-        inner = units[0]
-        # members rarely repeat the GSM, and series-level annotation sits outside
-        inner.sample = inner.sample or unit.sample
-        inner.platform = inner.platform or unit.platform
-        have = {f.url for f in inner.metadata_files}
-        inner.metadata_files += [f for f in unit.metadata_files if f.url not in have]
-        # every asset in the archive belongs to the unit read from it
-        inner.spatial_files = spatial_for(
-            inner, [*unit.spatial_files, *(f for f in files if f.role is Role.Skip)]
-        )
-        return inner
+
+        if sample is not None:
+            matched, _ = self._match_tar_members(units, sample)
+            if not matched:
+                msg = (
+                    f"{tar_path.name}: no member matched {sample!r}; "
+                    "inspect members with .manifest(expand_tar=True)"
+                )
+                raise KeyError(msg)
+            units = matched
+
+        if extract:
+            need_rel = list(
+                dict.fromkeys(
+                    f.member
+                    for u in units
+                    for f in (*u.files, *u.metadata_files, *u.spatial_files)
+                    if f.member
+                )
+            )
+            missing_rel = [rel for rel in need_rel if not (dest / rel).exists()]
+            if missing_rel:
+                raw_needed = {raw_map[rel] for rel in missing_rel if rel in raw_map}
+                if raw_needed:
+                    tmp = Path(tempfile.mkdtemp(dir=self._cache))
+                    try:
+                        if is_zip:
+                            with zipfile.ZipFile(tar_path) as zf:
+                                zf.extractall(tmp, members=list(raw_needed))  # noqa: S202
+                        else:
+                            with _open_tar(tar_path) as tf:
+                                for m in tf:
+                                    if m.isfile() and m.name in raw_needed:
+                                        tf.extract(m, tmp, filter="data")
+                        for rel in missing_rel:
+                            src = tmp / rel
+                            dst = dest / rel
+                            if src.exists() and not dst.exists():
+                                dst.parent.mkdir(parents=True, exist_ok=True)
+                                shutil.move(str(src), str(dst))
+                    finally:
+                        shutil.rmtree(tmp, ignore_errors=True)
+        return units
+
+    def _expand_tar(self, unit: Unit, *, progress: bool | None = None) -> Unit:
+        """Extract a tar's matrix members and return the first preferred unit."""
+        return self._expand_tar_units(unit, progress=progress, extract=True)[0]
+
+
+def _open_tar(path: Path) -> tarfile.TarFile:
+    """Open a tar to walk once, seeking past the members of an uncompressed one."""
+    return tarfile.open(path, mode="r|*" if _compression(path) else "r:*")
 
 
 def _wanted_member(name: str) -> bool:
@@ -1667,6 +2539,8 @@ def pool_counts(
     seed: int | None = None,
     join: Literal["inner", "outer"] = "inner",
     cache_dir: Path | str | None = None,
+    skip_failed: bool = False,
+    annotated_only: bool = False,
     **kwargs: Any,
 ) -> Any:
     """
@@ -1691,10 +2565,13 @@ def pool_counts(
         join: "inner" for the shared features, "outer" for the union.
         cache_dir: Download cache. Each study takes its own directory below
             it, because two studies often ship a file of the same name.
+        skip_failed: Skip a unit or study that fails to read, with a warning.
+        annotated_only: Keep only the cells that a deposited cell-level table
+            names.
         **kwargs: Passed to `SeqoutListCounts`, e.g. `client`.
 
     Returns:
-        One AnnData, cells by genes.
+        One AnnData, cells by genes, with `adata.uns["seqout_combine_report"]`.
 
     """
     if isinstance(accessions, str):
@@ -1702,22 +2579,43 @@ def pool_counts(
     # the first study empties a generator
     genes = None if genes is None else list(genes)
     parts: dict[str, Any] = {}
+    failed: list[dict[str, Any]] = []
     for a in dict.fromkeys(accessions):
+        own_cache = Path(cache_dir) / a if cache_dir is not None else None
         counts = SeqoutCounts(
             a,
-            cache_dir=Path(cache_dir) / a if cache_dir is not None else None,
+            cache_dir=own_cache,
             **kwargs,
         )
         try:
             # bind on identifiers; a name can stand for two genes
             parts[a] = counts.anndata(
-                genes=genes, gene_names=False, max_cells=max_cells, seed=seed
+                genes=genes,
+                gene_names=False,
+                max_cells=max_cells,
+                seed=seed,
+                skip_failed=skip_failed,
+                annotated_only=annotated_only,
+            )
+        except Exception as e:
+            if not skip_failed:
+                raise
+            failed.append(
+                {
+                    "unit": a,
+                    "sample": None,
+                    "reason": str(e),
+                    "paths": [str(own_cache)] if own_cache is not None else [],
+                }
             )
         finally:
             close = getattr(counts, "close", None)
             if callable(close):
                 close()
-    out = bind_counts(parts, join=join)
+    if not parts:
+        msg = "none of the requested studies could be read"
+        raise SeqoutError(msg)
+    out = bind_counts(parts, join=join, failed_units=failed)
     out.obs["dataset"] = out.obs["sample"]
     # the bind wrote its own "sample". Put the study's back
     out.obs["sample"] = np.concatenate(
@@ -1730,6 +2628,8 @@ def pool_counts(
     )
     if gene_names:
         _use_gene_names(out)
+    else:
+        _keep_gene_id_provenance(out)
     return out
 
 
@@ -1755,24 +2655,315 @@ def _looks_like_ensembl(names: Any) -> bool:
     return hits / len(items) > 0.5  # noqa: PLR2004
 
 
+def _ensure_adata_gene_prov(adata: Any) -> dict[str, Any]:
+    existing = adata.uns.get("seqout_gene_provenance")
+    if isinstance(existing, dict) and isinstance(
+        existing.get("per_sample"), pd.DataFrame
+    ):
+        return existing
+    lbl = str(adata.uns.get("seqout", {}).get("accession") or "unit1")
+    return counts_audit.init_gene_provenance([adata], [lbl])
+
+
+def _sync_gene_prov(adata: Any, prov: dict[str, Any]) -> None:
+    adata.uns["seqout_gene_provenance"] = prov
+    rep = adata.uns.get("seqout_combine_report")
+    if isinstance(rep, dict) and isinstance(rep.get("features"), dict):
+        rep["features"]["gene_provenance"] = prov
+
+
+def _keep_gene_id_provenance(adata: Any, status: str = "unchanged") -> None:
+    """Complete the gene provenance when the ids are kept."""
+    orig = [str(x) for x in adata.var_names]
+    symbols = status == "unchanged" and counts_audit.classify_feature_namespace(
+        orig
+    ) in ("HGNC symbol", "MGI symbol")
+    fin = counts_audit.finalize_gene_provenance(
+        _ensure_adata_gene_prov(adata),
+        orig,
+        orig,
+        orig,
+        [status] * len(orig),
+        "already_symbols" if symbols else "kept_ids",
+    )
+    _sync_gene_prov(adata, fin)
+    report = adata.uns.get("seqout_combine_report")
+    if status == "unmapped" and report is not None:
+        counts_audit.flag_gene_name_failure(report)
+
+
 def _use_gene_names(adata: Any) -> None:
-    """Index the features by the gene names that the files give."""
+    """Index features by deposited gene names and record the provenance."""
+    orig = [str(x) for x in adata.var_names]
     col = _gene_name_column(adata.var)
-    if col is None:
-        return
-    # other name columns replace only Ensembl IDs; tables may already hold symbols
-    if str(col).lower() != "gene_name" and not _looks_like_ensembl(adata.var_names):
+    if col is None or (
+        str(col).lower() != "gene_name" and not _looks_like_ensembl(orig)
+    ):
+        _keep_gene_id_provenance(adata)
         return
     raw = adata.var[col]
     valid = raw.notna() & (raw.astype(str).str.strip() != "")
     if not valid.any():
+        _keep_gene_id_provenance(adata, "unmapped")
         return
+    # before gene_id is added and the index renamed
+    prov = _ensure_adata_gene_prov(adata)
     if "gene_id" not in adata.var.columns:
         adata.var["gene_id"] = adata.var_names.astype(str)
     names = raw.astype(str)
-    # a Series would give the index the name of the column
-    adata.var_names = names.where(valid, adata.var_names).to_numpy()
+    resolved = names.where(valid, adata.var_names).to_numpy()
+    adata.var_names = resolved
     adata.var_names_make_unique()
+    final_ids = [str(x) for x in adata.var_names]
+    status = ["mapped" if bool(v) else "unmapped" for v in valid.to_numpy()]
+    fin = counts_audit.finalize_gene_provenance(
+        prov,
+        orig,
+        final_ids,
+        [str(x) for x in resolved],
+        status,
+        "file_column",
+        symbol_col=str(col),
+        annotation={"source": f"file_column:{col}"},
+    )
+    _sync_gene_prov(adata, fin)
+
+
+def to_count_data(
+    data: Any,
+    *,
+    min_counts: int | None = None,
+    integer: bool = False,
+    round_counts: bool = False,
+    genes_by_samples: bool = False,
+) -> CountData:
+    """
+    Return the counts of a `CountMatrix` or `AnnData` with aligned metadata.
+
+    Args:
+        data: A `CountMatrix` or `AnnData`.
+        min_counts: Drop features with a lower total count.
+        integer: Cast `.counts` to `int64`, and raise on negative, fractional
+            or non-finite values.
+        round_counts: Round fractional expected counts (RSEM, Salmon) to
+            integers. Implies `integer=True`.
+        genes_by_samples: Transpose `.counts` to features by observations, the
+            orientation of DESeq2 and edgeR.
+
+    """
+    if min_counts is not None and min_counts < 0:
+        msg = "min_counts must be a non-negative integer"
+        raise ValueError(msg)
+    if isinstance(data, CountData):
+        obs = data.metadata.copy()
+        var = data.features.copy()
+        counts_in = data.counts
+        # CountData may come genes by samples
+        if list(counts_in.index) == list(obs.index) and list(counts_in.columns) == list(
+            var.index
+        ):
+            raw_x = counts_in.to_numpy()
+        elif list(counts_in.index) == list(var.index) and list(
+            counts_in.columns
+        ) == list(obs.index):
+            raw_x = counts_in.T.to_numpy()
+        else:
+            raw_x = counts_in.to_numpy()
+        kind = data.kind
+        prov = data.gene_provenance
+        rep = data.combine_report
+    elif isinstance(data, CountMatrix):
+        raw_x = data.X
+        obs = data.obs.copy()
+        var = data.var.copy()
+        kind = data.kind
+        prov = data.gene_provenance
+        if prov is None:
+            lbl = data.member_id or data.accession or "unit1"
+            prov = counts_audit.init_gene_provenance([data], [lbl])
+        rep = data.combine_report
+    else:
+        raw_x = data.X
+        obs = data.obs.copy()
+        var = data.var.copy()
+        seq_meta = data.uns.get("seqout", {}) if hasattr(data, "uns") else {}
+        kind = (
+            seq_meta.get("kind", "unknown") if isinstance(seq_meta, dict) else "unknown"
+        )
+        prov = data.uns.get("seqout_gene_provenance") if hasattr(data, "uns") else None
+        rep = data.uns.get("seqout_combine_report") if hasattr(data, "uns") else None
+
+    arr = raw_x.toarray() if hasattr(raw_x, "toarray") else np.asarray(raw_x)
+    need_int = integer or round_counts
+    if need_int:
+        flt = np.asarray(arr, dtype=float)
+        if not np.all(np.isfinite(flt)):
+            msg = (
+                "Integer counts require finite non-negative values; "
+                "matrix contains NaN or infinite values"
+            )
+            raise ValueError(msg)
+        if np.any(flt < 0):
+            msg = (
+                "Integer counts require non-negative values; matrix contains "
+                "negative values (looks scaled or log-transformed)"
+            )
+            raise ValueError(msg)
+        if np.any(np.abs(flt - np.round(flt)) > 1e-6):  # noqa: PLR2004
+            if round_counts:
+                logger.info(
+                    "Rounding fractional counts to integers (round_counts=True)"
+                )
+                flt = np.round(flt)
+            else:
+                msg = (
+                    "Expected integer counts, but the matrix contains "
+                    "fractional values. Pass round_counts=True only for "
+                    "expected counts (e.g. RSEM/Salmon), not TPM/FPKM/log data."
+                )
+                raise ValueError(msg)
+        arr = np.rint(flt).astype(np.int64)
+
+    if min_counts is not None:
+        keep = np.nansum(arr, axis=0) >= min_counts
+        if not np.any(keep):
+            msg = f"no features pass min_counts={min_counts}"
+            raise ValueError(msg)
+        arr = arr[:, keep]
+        var = var.iloc[keep].copy()
+
+    if obs.shape[1] == 0:
+        obs["sample"] = obs.index.astype(str)
+
+    counts_df = pd.DataFrame(arr, index=obs.index.copy(), columns=var.index.copy())
+    if genes_by_samples:
+        counts_df = counts_df.T
+    return CountData(
+        counts=counts_df,
+        metadata=obs,
+        features=var,
+        kind=kind,
+        gene_provenance=prov,
+        combine_report=rep,
+    )
+
+
+def to_deseq2(
+    data: Any,
+    *,
+    design: str = "~1",
+    min_counts: int | None = None,
+    round_counts: bool = False,
+    **kwargs: Any,
+) -> Any:
+    """
+    Convert a `CountData`, `CountMatrix`, or `AnnData` to a PyDESeq2 ``DeseqDataSet``.
+
+    Wraps `to_count_data(..., integer=True)`. `dds.uns` holds
+    `seqout_gene_provenance` and `seqout_combine_report`.
+    """
+    dat = to_count_data(
+        data,
+        min_counts=min_counts,
+        integer=True,
+        round_counts=round_counts,
+        genes_by_samples=False,
+    )
+    try:
+        from pydeseq2.dds import DeseqDataSet  # noqa: PLC0415
+    except ImportError as e:
+        msg = (
+            "pydeseq2 is required for to_deseq2(); install with `pip install pydeseq2`"
+        )
+        raise ImportError(msg) from e
+    ad = _require("anndata")
+    adata = ad.AnnData(
+        X=dat.counts.to_numpy(dtype=np.int64),
+        obs=dat.metadata.copy(),
+        var=dat.features.copy(),
+    )
+    dds = DeseqDataSet(adata=adata, design=design, **kwargs)
+    if hasattr(dds, "uns") and isinstance(dds.uns, dict):
+        if dat.gene_provenance is not None:
+            dds.uns["seqout_gene_provenance"] = dat.gene_provenance
+        if dat.combine_report is not None:
+            dds.uns["seqout_combine_report"] = dat.combine_report
+    return dds
+
+
+def to_edger(
+    data: Any,
+    *,
+    group: str | Sequence[Any] | None = None,
+    min_counts: int | None = None,
+    round_counts: bool = False,
+    **kwargs: Any,
+) -> Any:
+    """
+    Convert a `CountData`, `CountMatrix`, or `AnnData` to an edgePython ``DGEList``.
+
+    Wraps `to_count_data(..., genes_by_samples=True)`. Fractional counts are
+    kept, and negative or non-finite values raise. The returned dict holds
+    `seqout_gene_provenance` and `seqout_combine_report`.
+
+    Args:
+        data: A `CountData`, `CountMatrix`, or `AnnData`.
+        group: None, a column name in `metadata`, or one value per sample.
+        min_counts: Drop features with a lower total count.
+        round_counts: Round fractional counts to integers.
+        **kwargs: Passed to `edgepython.make_dgelist()`.
+
+    """
+    dat = to_count_data(
+        data,
+        min_counts=min_counts,
+        integer=False,
+        round_counts=round_counts,
+        genes_by_samples=True,
+    )
+    arr = dat.counts.to_numpy(dtype=float)
+    if not np.all(np.isfinite(arr)):
+        msg = (
+            "edgePython requires finite non-negative counts; "
+            "matrix contains NaN or infinite values"
+        )
+        raise ValueError(msg)
+    if np.any(arr < 0):
+        msg = (
+            "edgePython requires non-negative counts; matrix contains "
+            "negative values (looks scaled or log-transformed)"
+        )
+        raise ValueError(msg)
+    grp_val: Any = group
+    if isinstance(group, str) and group in dat.metadata.columns:
+        grp_val = dat.metadata[group].to_numpy()
+    elif group is not None and len(group) != dat.counts.shape[1]:
+        msg = (
+            f"group must be None, a metadata column name, or a sequence of "
+            f"length {dat.counts.shape[1]}"
+        )
+        raise ValueError(msg)
+    try:
+        import edgepython as ep  # noqa: PLC0415
+    except ImportError as e:
+        msg = (
+            "edgepython is required for to_edger(); install from "
+            "https://github.com/pachterlab/edgePython (`pip install edgepython`)"
+        )
+        raise ImportError(msg) from e
+    y = ep.make_dgelist(
+        counts=dat.counts,
+        group=grp_val,
+        samples=dat.metadata,
+        genes=dat.features if not dat.features.empty else None,
+        **kwargs,
+    )
+    if isinstance(y, dict):
+        if dat.gene_provenance is not None:
+            y["seqout_gene_provenance"] = dat.gene_provenance
+        if dat.combine_report is not None:
+            y["seqout_combine_report"] = dat.combine_report
+    return y
 
 
 def bind_counts(
@@ -1783,6 +2974,7 @@ def bind_counts(
     *,
     strict: bool = False,
     join: Literal["inner", "outer"] = "inner",
+    failed_units: list[dict[str, Any]] | None = None,
 ) -> Any:
     """
     Bind counts matrices across samples.
@@ -1797,6 +2989,9 @@ def bind_counts(
     Dense and sparse inputs can be mixed. Dense outer joins above 5e7
     elements use sparse storage to bound memory when features barely overlap.
 
+    For two or more units, `adata.uns["seqout_combine_report"]` holds the
+    `combine_audit()` report.
+
     Args:
         matrices: CountMatrix objects, as SeqoutListCounts.matrices() returns.
         labels: One name per matrix, used for the `sample` column and the cell
@@ -1807,6 +3002,7 @@ def bind_counts(
         strict: Raise rather than warn when the feature sets differ. Ignored
             for join="outer", which drops nothing.
         join: "inner" for the shared genes, "outer" for the union zero-filled.
+        failed_units: Records of the units that `skip_failed=True` skipped.
 
     Returns:
         One AnnData, cells by genes.
@@ -1837,6 +3033,16 @@ def bind_counts(
         if idx is not None:
             a = a[idx].copy()
         adatas.append(a)
+
+    # before the empty-intersection raise; the audit explains it
+    combine_report: dict[str, Any] | None = None
+    if len(adatas) >= 2 or failed_units:  # noqa: PLR2004
+        combine_report = counts_audit.build_combine_report(
+            adatas, keys, join=join, failed_units=failed_units
+        )
+        counts_audit.emit_combine_report(combine_report)
+    else:
+        combine_report = counts_audit.own_combine_report(adatas[0])
 
     # to_anndata() normalised both input shapes, so var_names is the one
     # place the feature sets live from here on
@@ -1873,7 +3079,12 @@ def bind_counts(
     # samples share barcodes, so names are made unique before concat
     named = []
     for a, k in zip(adatas, keys, strict=True):
-        obs_names = [n if n == k else f"{n}-{k}" for n in a.obs_names]
+        obs_names = [
+            n
+            if (n == k or n.startswith(f"{k}_") or n.endswith(f"-{k}"))
+            else f"{n}-{k}"
+            for n in a.obs_names
+        ]
         obs = a.obs.copy()
         obs.index = pd.Index(obs_names, name=a.obs.index.name)
         named.append(
@@ -1917,4 +3128,11 @@ def bind_counts(
             spatial_slices[lib_id if lib_id not in spatial_slices else k] = val
     if spatial_slices:
         out.uns["spatial"] = spatial_slices
+    # before the rename overwrites the original ids
+    gene_prov = counts_audit.init_gene_provenance(adatas, keys)
+    if combine_report is not None:
+        combine_report["features"]["gene_provenance"] = gene_prov
+    out.uns["seqout_gene_provenance"] = gene_prov
+    if combine_report is not None:
+        out.uns["seqout_combine_report"] = combine_report
     return out

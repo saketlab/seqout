@@ -5,14 +5,18 @@
 \alias{SeqoutUnits}
 \title{The readable units behind a counts table}
 \usage{
-seqout_units(counts, preferred_only = TRUE)
+seqout_units(counts, preferred_only = TRUE, expand_tar = FALSE)
 
-SeqoutUnits(counts, preferred_only = TRUE)
+SeqoutUnits(counts, preferred_only = TRUE, expand_tar = FALSE)
 }
 \arguments{
 \item{counts}{A \code{seqout_counts} tibble from \code{\link[=seqout_counts]{seqout_counts()}}.}
 
 \item{preferred_only}{Return only the preferred unit per sample.}
+
+\item{expand_tar}{List each unit inside a \code{.tar}, \code{.tar.gz} or \code{.zip}
+archive on its own row, with the columns of a deposited sample table.
+This downloads the archive and reads no matrix.}
 }
 \value{
 A tibble, one row per unit, with \code{unit}, \code{sample}, \code{platform},
@@ -21,8 +25,8 @@ A tibble, one row per unit, with \code{unit}, \code{sample}, \code{platform},
 \code{metadata_files}.
 }
 \description{
-Nothing is downloaded. A unit is the smallest group of files that reads as
-one matrix.
+Nothing is downloaded unless \code{expand_tar = TRUE}. A unit is the smallest
+group of files that reads as one matrix.
 }
 \examples{
 \dontshow{if (SeqoutOnline()) withAutoprint(\{ # examplesIf}

@@ -483,38 +483,33 @@ table(pooled$obs$dataset)
 paths <- SeqoutCountsFiles(counts, sample = "GSM8994520")
 ```
 
-## Read a bulk study for DESeq2
+## Read a bulk study for DESeq2 or edgeR
 
-The same functions read bulk series:
+`SeqoutCountData()` returns a genes-by-samples matrix in `$counts`, the sample characteristics in `$metadata` and the gene annotation in `$features`. `Seqout2DESeq2()` and `Seqout2EdgeR()` make a `DESeqDataSet` or a `DGEList`:
 
-* The count file of one sample becomes one observation.
-* `BindCounts()` returns a genes-by-samples matrix.
-* `CountsDesign()` returns the sample characteristics as `colData`.
-* A one-column bulk unit gets the name of its GSM. In `Seqout2SCE()`, `colData()$label` keeps the submitter's column name.
+* `integer = TRUE` stops on fractional counts. `round_counts = TRUE` rounds the expected counts of RSEM and Salmon. `Seqout2EdgeR()` keeps them.
+* `min_counts` drops the genes with a lower total.
 * seqout removes the HTSeq and STAR summary rows (such as `__no_feature` and `N_unmapped`), so the library-size estimate excludes them.
 
 ```r
 library(DESeq2)
 
-counts <- SeqoutListCounts("GSE135251") # 216 bulk liver samples
-cts <- BindCounts(Matrices(counts)) # 64253 genes x 216 samples
-storage.mode(cts) <- "integer"
+# DESeq2 takes no fractional counts
+dat <- SeqoutCountData("GSE135251", min_counts = 10, integer = TRUE)
 
-col_data <- as.data.frame(CountsDesign(counts))
-rownames(col_data) <- col_data$accession
-# BindCounts prefixes each column with its unit label; recover the GSM
-col_data <- col_data[sub("_.*$", "", colnames(cts)), ]
-rownames(col_data) <- colnames(cts)
-col_data$condition <- factor(make.names(col_data[["group in paper"]]))
-
-keep <- col_data$condition %in% c("control", "NASH_F4")
-cts <- cts[, keep]
-col_data <- droplevels(col_data[keep, ])
-cts <- cts[rowSums(cts) >= 10, ]
-
-dds <- DESeqDataSetFromMatrix(cts, col_data, design = ~condition)
+dat$metadata$condition <- factor(make.names(dat$metadata[["group in paper"]]))
+keep <- dat$metadata$condition %in% c("control", "NASH_F4")
+dds <- DESeqDataSetFromMatrix(
+  countData = dat$counts[, keep],
+  colData = droplevels(dat$metadata[keep, ]),
+  design = ~condition
+)
 dds <- DESeq(dds)
 results(dds, contrast = c("condition", "NASH_F4", "control"))
+
+# or convert directly, and set the design later
+dds <- Seqout2DESeq2("GSE135251", min_counts = 10)
+y <- Seqout2EdgeR("GSE135251", min_counts = 10)
 ```
 
 To estimate donor sex from bulk or single-cell counts matrices, refer to [Estimating sample sex](sex-estimation.html).

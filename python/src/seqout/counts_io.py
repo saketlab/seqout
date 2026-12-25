@@ -74,8 +74,12 @@ _META_FIELD_HINTS: dict[str, tuple[str, ...]] = {
 try:
     # ISA-L is a speed-only optional dependency with platform-limited wheels
     from isal import igzip as _gzip
+    from isal import isal_zlib as _zlib
 except ImportError:  # pragma: no cover
     import gzip as _gzip
+    import zlib as _zlib
+
+InflateError = _zlib.error
 
 
 def _compression(path: Path) -> str | None:

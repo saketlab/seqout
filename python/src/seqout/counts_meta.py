@@ -22,7 +22,7 @@ from seqout.counts_io import _gunzip_beside, _open
 from seqout.counts_names import CELL_ID_HEADERS, LONG_ID_RE, bare_name
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
     from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -36,9 +36,59 @@ _COSMX_SLIDE_PREFIX = r"^c_\d+_"
 _COORD_NAME_RE = re.compile(r"coord|location|position|spatial")
 # a cell barcode: 10x has 16 bases, Drop-seq and inDrop 12 or more
 _BARCODE = r"([ACGTN]{12,})"
+_BARCODE_ANY = r"[ACGTN]{12,}"
 _TAGGED = rf"^(.*?){_BARCODE}(.*)$"
 # unrelated 10x libraries share about 1% of their barcodes by chance
 _MIN_COVERAGE = 0.05
+_SCOPED_IMPLICIT_MIN_COV = 0.5
+_SCOPED_IMPLICIT_MIN_ROWS = 5
+_SCOPED_DOMINANT_FRAC = 0.9
+
+_SIDECAR_SAMPLE_COLS = frozenset(
+    {
+        "sample",
+        "sample_id",
+        "sampleid",
+        "sample_name",
+        "samplename",
+        "specimen",
+        "specimen_id",
+        "patient",
+        "patient_id",
+        "donor",
+        "donor_id",
+        "subject",
+        "subject_id",
+        "library",
+        "library_id",
+        "batch",
+        "batch_id",
+        "orig.ident",
+        "orig_ident",
+        "dataset",
+        "gsm",
+        "accession",
+        "id",
+        "name",
+        "row.names",
+    }
+)
+
+
+def _clean_unit_ids(sample: str | Iterable[str] | None) -> list[str]:
+    if sample is None:
+        return []
+    raw = [sample] if isinstance(sample, str) else list(sample)
+    out: list[str] = []
+    seen: set[str] = set()
+    for s in raw:
+        if s is None or (not isinstance(s, str) and pd.isna(s)):
+            continue
+        txt = str(s).strip()
+        if txt and txt not in seen:
+            out.append(txt)
+            seen.add(txt)
+    return out
 
 
 def _uniform_width(lines: list[str], delim: str) -> int:
@@ -242,7 +292,7 @@ class KeyForms:
 
 
 def _spellings(
-    cells: pd.Index, forms: KeyForms, sample: str | None
+    cells: pd.Index, forms: KeyForms, sample: str | Iterable[str] | None
 ) -> Iterator[tuple[pd.Index, pd.Index, str | None]]:
     """
     Yield the ways a submitter writes one barcode on the two sides, exact first.
@@ -251,12 +301,12 @@ def _spellings(
     """
     keys = forms.given
     yield cells, keys, "given"
-    if sample:
+    for sid in _clean_unit_ids(sample):
         for cell_form in (
-            f"{sample}_" + cells,
-            f"{sample}-" + cells,
-            cells + f"_{sample}",
-            cells + f"-{sample}",
+            f"{sid}_" + cells,
+            f"{sid}-" + cells,
+            cells + f"_{sid}",
+            cells + f"-{sid}",
         ):
             yield cell_form, keys, "given"
     bare = forms.get("bare", lambda: keys.str.replace(_GSM_PREFIX, "", regex=True))
@@ -328,6 +378,13 @@ def _by_library_tag(
     return pd.Index(cell_core.fillna("\r")), pd.Index(core.fillna("\r\r")), name
 
 
+def _barcode_sides(parts: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """Tags before and after each barcode, from a _TAGGED extract."""
+    # past the GEM well CellRanger appends
+    suffix = parts[2].str.replace(r"^-\d+", "", regex=True).str.strip("_-.:")
+    return parts[0].str.rstrip("_-.:"), suffix
+
+
 def library_tags(cells: pd.Index) -> pd.Series | None:
     """
     Read the tag a pooled matrix puts around each barcode, when it has several.
@@ -337,10 +394,7 @@ def library_tags(cells: pd.Index) -> pd.Series | None:
     from. None unless every cell has one and the tags group the cells.
     """
     parts = pd.Index(cells.astype(str)).str.extract(_TAGGED)
-    prefix = parts[0].str.rstrip("_-.:")
-    # past the GEM well CellRanger appends
-    suffix = parts[2].str.replace(r"^-\d+", "", regex=True).str.strip("_-.:")
-    for tags in (prefix, suffix):
+    for tags in _barcode_sides(parts):
         named = tags.notna().all() and tags.ne("").all()
         if named and 1 < tags.nunique() <= len(tags) // 2:
             return tags
@@ -348,7 +402,9 @@ def library_tags(cells: pd.Index) -> pd.Series | None:
 
 
 def match_cells(
-    cells: pd.Index, keys: pd.Series | pd.Index | KeyForms, sample: str | None = None
+    cells: pd.Index,
+    keys: pd.Series | pd.Index | KeyForms,
+    sample: str | Iterable[str] | None = None,
 ) -> np.ndarray:
     """
     Row of each cell in `keys`, under the strictest spelling that fits.
@@ -372,10 +428,205 @@ def match_cells(
     return next(found for n, found in tried if 2 * n >= most)
 
 
+def _key_library_tags(forms: KeyForms) -> pd.Series:
+    r"""Return non-empty library tags (prefix\rsuffix) around barcodes in keys."""
+
+    def make() -> pd.Series:
+        parts = forms.get("tagged", lambda: forms.given.str.extract(_TAGGED))
+        pref, suff = (s.fillna("") for s in _barcode_sides(parts))
+        has_tag = parts[1].notna() & (pref.ne("") | suff.ne(""))
+        tags = pd.Series(pd.NA, index=parts.index, dtype="object")
+        tags.loc[has_tag] = (pref[has_tag] + "\r" + suff[has_tag]).to_numpy()
+        return tags
+
+    return forms.get("key_tags", make)
+
+
+def _passes_scoped_coverage(  # noqa: PLR0911
+    cells: pd.Index,
+    forms: KeyForms,
+    rows: np.ndarray,
+    hits: int,
+    unit_ids: list[str],
+) -> bool:
+    """
+    Whether the matched rows cover enough of the unit or library tag.
+
+    An unfiltered droplet matrix joins its few annotated cells in a multi-sample
+    table. A chance overlap with a sibling library stays below the threshold.
+    """
+    if hits <= 0:
+        return False
+    tags = _key_library_tags(forms)
+    matched_idx = rows[rows >= 0]
+    matched_tags = tags.iloc[matched_idx].dropna()
+    if len(matched_tags) < _SCOPED_DOMINANT_FRAC * hits:
+        return False
+    counts = matched_tags.value_counts(sort=False)
+    dom_tag = str(counts.idxmax())
+    n_dom_matched = int(counts.max())
+    n_tag_total = int((tags == dom_tag).sum())
+    if n_tag_total <= 0 or n_tag_total >= len(forms.given):
+        return False
+
+    dom_pref, _, dom_suff = dom_tag.partition("\r")
+    dom_pref_low, dom_suff_low = dom_pref.lower(), dom_suff.lower()
+    want = {u.lower() for u in unit_ids}
+    explicit_id = (bool(dom_pref_low) and dom_pref_low in want) or (
+        bool(dom_suff_low) and dom_suff_low in want
+    )
+
+    cell_tags_match = False
+    if not explicit_id:
+        matched_cells = pd.Index(cells[rows >= 0][:200].astype(str))
+        if len(matched_cells) > 0:
+            cparts = matched_cells.str.extract(_TAGGED)
+            c_has = cparts[1].notna()
+            if float(c_has.mean()) >= _SCOPED_DOMINANT_FRAC:
+                cpref, csuff = _barcode_sides(cparts[c_has].fillna(""))
+                target_tag = f"{dom_pref_low}\r{dom_suff_low}"
+                cell_tags_match = (
+                    float(((cpref + "\r" + csuff).str.lower() == target_tag).mean())
+                    >= _SCOPED_DOMINANT_FRAC
+                )
+
+    if explicit_id or cell_tags_match:
+        needed_scoped = max(1, math.ceil(_MIN_COVERAGE * min(len(cells), n_tag_total)))
+        return n_dom_matched >= needed_scoped
+
+    cov = n_dom_matched / n_tag_total
+    if (
+        len(cells) <= n_tag_total
+        or n_tag_total < _SCOPED_IMPLICIT_MIN_ROWS
+        or cov < _SCOPED_IMPLICIT_MIN_COV
+    ):
+        return False
+    parts = forms.get("tagged", lambda: forms.given.str.extract(_TAGGED))
+    core = parts[1]
+    cell_core = set(pd.Index(cells.astype(str)).str.extract(_BARCODE)[0].dropna())
+    tag_totals = tags.dropna().value_counts()
+    other_tags = [
+        t
+        for t, cnt in tag_totals.items()
+        if t != dom_tag and cnt >= _SCOPED_IMPLICIT_MIN_ROWS
+    ]
+    if not other_tags:
+        return True
+    in_cells = core.notna() & tags.notna() & core.isin(cell_core)
+    hit_counts = tags[in_cells].value_counts()
+    second_cov = max(
+        float(hit_counts.get(t, 0)) / float(tag_totals[t]) for t in other_tags
+    )
+    return second_cov == 0.0 or cov >= 2.0 * second_cov
+
+
+def _is_text(s: Any) -> bool:
+    return isinstance(s, pd.Series) and (
+        s.dtype.kind in ("O", "U", "S")
+        or isinstance(s.dtype, (pd.StringDtype, pd.CategoricalDtype))
+    )
+
+
+def _is_sample_col(name: Any) -> bool:
+    return str(name).strip().lower() in _SIDECAR_SAMPLE_COLS
+
+
+def _sample_cols_first(frame: pd.DataFrame) -> list[str]:
+    return sorted(map(str, frame.columns), key=lambda c: not _is_sample_col(c))
+
+
+def _sample_key(s: Any) -> dict[str, int] | None:
+    """Row of each lower-case value, when the column names each sample once."""
+    if not _is_text(s):
+        return None
+    # barcodes make it a cell-level table
+    head = s.iloc[:50].astype("string")
+    if head.str.contains(_BARCODE_ANY, regex=True, case=False).any():
+        return None
+    vals = s.astype("string").str.strip().str.lower()
+    if vals.isna().any() or vals.eq("").any() or vals.duplicated().any():
+        return None
+    return {str(v): i for i, v in enumerate(vals)}
+
+
+def _scope_df_to_unit_candidates(
+    frame: pd.DataFrame,
+    unit_ids: list[str],
+    forms: dict[str, KeyForms],
+) -> list[tuple[str, np.ndarray]]:
+    if not unit_ids or len(frame) <= 1:
+        return []
+    want = {u.lower() for u in unit_ids}
+    out: list[tuple[str, np.ndarray]] = []
+    for col in frame.columns:
+        if not _is_sample_col(col):
+            continue
+        s = frame[col]
+        if not _is_text(s):
+            continue
+        kf = forms.setdefault(str(col), KeyForms(s))
+        low_vals = kf.get(
+            "lower_vals", lambda s=s: s.astype("string").str.strip().str.lower()
+        )
+        mask = low_vals.isin(want).fillna(value=False).to_numpy()
+        idx = np.flatnonzero(mask)
+        if 0 < len(idx) < len(frame):
+            out.append((str(col), idx))
+    return out
+
+
+def _locate_direct(
+    obs: pd.DataFrame,
+    frame: pd.DataFrame,
+    unit_ids: list[str],
+    forms: dict[str, KeyForms],
+    *,
+    exclude_cols: set[str] | None = None,
+    allow_tag_scope: bool = True,
+) -> tuple[str | None, np.ndarray]:
+    exclude = exclude_cols or set()
+    best: str | None = None
+    rows = np.full(len(obs), -1, dtype=np.int64)
+    hits = 0
+    needed = max(1, math.ceil(_MIN_COVERAGE * min(len(obs), len(frame))))
+    for col in frame.columns:
+        if str(col) in exclude:
+            continue
+        keys = frame[col]
+        # numeric columns join on row numbers, bar explicit cell/entity ID headers
+        if not isinstance(keys, pd.Series) or (
+            not _is_text(keys) and str(col).lower() not in CELL_ID_HEADERS
+        ):
+            continue
+        column = forms.setdefault(str(col), KeyForms(keys))
+        if column.n_unique == 0:
+            continue
+        if column.n_unique < needed and (
+            not allow_tag_scope
+            or not column.given[:50].str.contains(_BARCODE_ANY, regex=True).any()
+        ):
+            continue
+        found = match_cells(obs.index, column, unit_ids)
+        n = int((found >= 0).sum())
+        if n == 0:
+            continue
+        ok = n >= needed or (
+            allow_tag_scope
+            and _passes_scoped_coverage(obs.index, column, found, n, unit_ids)
+        )
+        if ok and n > hits:
+            best, rows, hits = str(col), found, n
+        if hits == len(obs):
+            break
+    if best is None:
+        return None, np.full(len(obs), -1, dtype=np.int64)
+    return best, rows
+
+
 def locate(
     obs: pd.DataFrame,
     frame: pd.DataFrame,
-    sample: str | None = None,
+    sample: str | Iterable[str] | None = None,
     forms: dict[str, KeyForms] | None = None,
 ) -> tuple[str | None, np.ndarray]:
     """
@@ -386,32 +637,105 @@ def locate(
     keeps the key columns' spellings between calls on the same `frame`.
     """
     forms = {} if forms is None else forms
-    best: str | None = None
-    rows = np.full(len(obs), -1, dtype=np.int64)
-    hits = 0
-    needed = max(1, math.ceil(_MIN_COVERAGE * min(len(obs), len(frame))))
-    for col in frame.columns:
-        keys = frame[col]
-        # numeric columns join on row numbers, bar explicit cell/entity ID headers
-        if not isinstance(keys, pd.Series) or (
-            keys.dtype.kind not in ("O", "U", "S")
-            and not isinstance(keys.dtype, pd.StringDtype)
-            and col.lower() not in CELL_ID_HEADERS
+    if len(obs) == 0 or frame.empty:
+        return None, np.full(len(obs), -1, dtype=np.int64)
+    unit_ids = _clean_unit_ids(sample)
+    # unit's rows first; sibling samples share barcodes
+    for scope_col, sub_idx in _scope_df_to_unit_candidates(frame, unit_ids, forms):
+        sub_frame = frame.iloc[sub_idx].reset_index(drop=True)
+        excl = {scope_col} if frame.shape[1] > 1 else set()
+        sub_key, sub_rows = _locate_direct(
+            obs,
+            sub_frame,
+            unit_ids,
+            {},
+            exclude_cols=excl,
+            allow_tag_scope=False,
+        )
+        if sub_key is not None:
+            full_rows = np.full(len(obs), -1, dtype=np.int64)
+            hit_mask = sub_rows >= 0
+            full_rows[hit_mask] = sub_idx[sub_rows[hit_mask]]
+            return sub_key, full_rows
+
+    return _locate_direct(obs, frame, unit_ids, forms, allow_tag_scope=True)
+
+
+def locate_sample_sidecar(
+    obs: pd.DataFrame,
+    frame: pd.DataFrame,
+    unit_ids: str | Iterable[str] | None = None,
+) -> tuple[str | None, np.ndarray]:
+    """
+    Join a series-level sample annotation table (one row per sample) onto `obs`.
+
+    Matches a unique-key column of `frame` to the unit's sample or member ID, or
+    to a sample column in `obs`.
+    """
+    empty_rows = np.full(len(obs), -1, dtype=np.int64)
+    if len(obs) == 0 or frame.empty or frame.shape[1] < 2:  # noqa: PLR2004
+        return None, empty_rows
+
+    keys = [
+        (col, lookup)
+        for col in _sample_cols_first(frame)
+        if (lookup := _sample_key(frame[col])) is not None
+    ]
+    if not keys:
+        return None, empty_rows
+
+    # one row names this unit
+    want_ids = [u.lower() for u in _clean_unit_ids(unit_ids)]
+    for col, lookup in keys:
+        if len(frame) == 1 and not _is_sample_col(col):
+            continue
+        for wid in want_ids:
+            if wid in lookup:
+                return col, np.full(len(obs), lookup[wid], dtype=np.int64)
+
+    # pooled matrix: obs already has a sample column
+    obs_vals: list[tuple[str, pd.Series, list[str]]] = []
+    for ocol in _sample_cols_first(obs):
+        if not _is_text(obs[ocol]):
+            continue
+        ov = obs[ocol].astype("string").str.strip().str.lower()
+        uniq = [str(v) for v in ov.dropna().unique() if str(v)]
+        if uniq and (len(obs) == 1 or len(uniq) < len(obs)):
+            obs_vals.append((ocol, ov, uniq))
+    for col, lookup in keys:
+        for ocol, ov, uniq in obs_vals:
+            if len(uniq) == 1 and not (_is_sample_col(col) and _is_sample_col(ocol)):
+                continue
+            if sum(v in lookup for v in uniq) / len(uniq) >= 0.5:  # noqa: PLR2004
+                rows = ov.astype(object).map(lookup).fillna(-1)
+                return col, rows.to_numpy(dtype=np.int64)
+    return None, empty_rows
+
+
+def match_units_to_sample_table(
+    row_ids: list[list[str]], frame: pd.DataFrame
+) -> tuple[str | None, list[int]]:
+    """Match per-unit candidate IDs against a unique-key column of a sample table."""
+    if not row_ids or frame.empty or frame.shape[1] < 2:  # noqa: PLR2004
+        return None, []
+    for col in _sample_cols_first(frame):
+        lookup = _sample_key(frame[col])
+        if lookup is None:
+            continue
+        matched: list[int] = []
+        for cands in row_ids:
+            pos = -1
+            for cid in cands:
+                if cid.lower() in lookup:
+                    pos = lookup[cid.lower()]
+                    break
+            matched.append(pos)
+        n_hit = sum(p >= 0 for p in matched)
+        if n_hit >= 1 and (
+            n_hit >= math.ceil(0.5 * len(row_ids)) or _is_sample_col(col)
         ):
-            continue
-        # a cell type column repeats its values, and a repeated value names no cell
-        column = forms.setdefault(col, KeyForms(keys))
-        if column.n_unique < needed:
-            continue
-        found = match_cells(obs.index, column, sample)
-        n = int((found >= 0).sum())
-        if n > hits:
-            best, rows, hits = col, found, n
-        if hits == len(obs):
-            break
-    if hits < needed:
-        return None, rows
-    return best, rows
+            return col, matched
+    return None, []
 
 
 def attach(

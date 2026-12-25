@@ -18,6 +18,8 @@ seqout_sce(
   genes = NULL,
   gene_names = TRUE,
   seed = NULL,
+  skip_failed = FALSE,
+  annotated_only = FALSE,
   con = .con()
 )
 
@@ -34,6 +36,8 @@ Seqout2SCE(
   genes = NULL,
   gene_names = TRUE,
   seed = NULL,
+  skip_failed = FALSE,
+  annotated_only = FALSE,
   con = .con()
 )
 }
@@ -44,9 +48,10 @@ tibble from \code{\link[=seqout_counts]{seqout_counts()}}.}
 
 \item{assay_name}{Assay name. Defaults to \code{"counts"}.}
 
-\item{sample}{Unit labels or sample accessions to read when \code{x} is a study
-or \code{seqout_counts}. Pass \code{"first"} to pick the first preferred unit.
-\code{NULL} reads every preferred unit.}
+\item{sample}{Unit labels, sample accessions, tarball member IDs, a data
+frame from \code{\link[=seqout_units]{seqout_units()}} / \code{\link[=counts_samples]{counts_samples()}}, or a function that
+filters the units table. \code{"first"} takes the first preferred unit. \code{NULL}
+reads every preferred unit and tarball member.}
 
 \item{max_cells}{Cap on cells kept per unit, sampled at random. \code{NULL} keeps
 all cells.}
@@ -80,11 +85,19 @@ package is installed. An identifier with no name is kept.}
 \item{seed}{Integer seed for \code{max_cells} subsampling without changing the
 caller's RNG state. \code{NULL} uses the current RNG state.}
 
+\item{skip_failed}{Skip a unit that fails to read, with a warning. By
+default the read stops and names each failed unit and its cache path.}
+
+\item{annotated_only}{Keep only the cells that a deposited cell-level table
+names. Use it on unfiltered droplet matrices.}
+
 \item{con}{A \code{seqout_connection}, used when \code{x} is an accession. Defaults
 to the shared connection. An \verb{E-*} accession needs a REST connection.}
 }
 \value{
-A \code{SingleCellExperiment} object.
+A \code{SingleCellExperiment} object. For two or more
+units, \code{S4Vectors::metadata(sce)$seqout_combine_report} holds the
+\code{\link[=seqout_combine_audit]{seqout_combine_audit()}} report.
 }
 \description{
 \code{X} becomes \code{counts}, \code{obs} becomes \code{colData}, \code{var} becomes \code{rowData}.
@@ -107,5 +120,6 @@ sce <- Seqout2SCE(counts, sample = "GSM8994520")
 }
 }
 \seealso{
-\code{\link[=seqout_seurat]{seqout_seurat()}}, \code{\link[=seqout_matrix]{seqout_matrix()}} and \code{\link[=matrices]{matrices()}}.
+\code{\link[=seqout_seurat]{seqout_seurat()}}, \code{\link[=seqout_matrix]{seqout_matrix()}}, \code{\link[=matrices]{matrices()}} and
+\code{\link[=seqout_combine_audit]{seqout_combine_audit()}}.
 }

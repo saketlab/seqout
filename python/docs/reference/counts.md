@@ -12,6 +12,8 @@ The class is also exported as `SeqoutListCounts`, the name that the R client use
 
 ::: seqout.counts_model.CountMatrix
 
+::: seqout.counts_model.CountData
+
 ::: seqout.counts_model.Unit
 
 ::: seqout.counts_model.SuppFile
@@ -19,6 +21,16 @@ The class is also exported as `SeqoutListCounts`, the name that the R client use
 ::: seqout.counts.bind_counts
 
 ::: seqout.counts.pool_counts
+
+::: seqout.counts.to_count_data
+
+::: seqout.counts.to_deseq2
+
+::: seqout.counts.to_edger
+
+::: seqout.counts_audit.combine_audit
+
+::: seqout.counts_audit.gene_provenance
 
 ::: seqout.counts_names.file_role
 

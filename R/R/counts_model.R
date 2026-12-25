@@ -416,3 +416,66 @@ NULL
   for (i in seq_along(units)) units[[i]]$label <- fixed[[i]]
   units
 }
+
+.member_ext_pattern <- "\\.(rds|rdata|rda|h5ad|h5mu|h5|hdf5|loom|mtx|csv|tsv|txt|tab|rcc|dcc|tar|tgz|zip)$"
+
+#' Trailing tokens that are not part of a sample ID
+#' @noRd
+.member_suffix_pattern <- paste0(
+  "[._-]+(",
+  "raw|filtered|unfiltered|norm|normalized|normalised|scaled|",
+  "gex|rna|adt|hto|atac|totalseq|citeseq|scrna|scrnaseq|",
+  "counts?|umi|matrix|mat|expr|expression|dge|data|processed|",
+  "seurat|sce|obj|object|feature|features|bc|barcodes?|gene|genes|peak|peaks",
+  ")$"
+)
+
+#' Path segments that never name a sample
+#' @noRd
+.generic_member_segs <- c(
+  "filtered_feature_bc_matrix", "raw_feature_bc_matrix",
+  "filtered_gene_bc_matrices", "raw_gene_bc_matrices",
+  "filtered_peak_bc_matrix", "raw_peak_bc_matrix",
+  "outs", "hg19", "hg38", "grch38", "mm10", "grcm38",
+  "matrix", "barcodes", "features", "genes", "peaks"
+)
+
+#' Sample or member ID in a unit's label or filename
+#'
+#' `"HN1_gex_raw_counts.rds"` -> `"HN1"`,
+#' `"HN40-3-05_gex_raw_counts.rds"` -> `"HN40-3-05"`,
+#' `"S1/filtered_feature_bc_matrix"` -> `"S1"`.
+#' @noRd
+.member_sample_id <- function(unit) {
+  if (!is.null(unit$member_id) && !is.na(unit$member_id) && nzchar(unit$member_id)) {
+    return(as.character(unit$member_id))
+  }
+  # group_key() lowercases the label
+  raw <- if (length(unit$files) > 0L) unit$files[[1]]$name else unit$label
+  if (is.null(raw) || is.na(raw) || !nzchar(raw)) {
+    return(NA_character_)
+  }
+  parts <- strsplit(as.character(raw), "/", fixed = TRUE)[[1]]
+  parts <- parts[nzchar(parts) & parts != "."]
+  if (length(parts) == 0L) {
+    return(NA_character_)
+  }
+  # skip generic CellRanger directory names
+  seg <- parts[length(parts)]
+  for (i in rev(seq_along(parts))) {
+    cand <- .strip_compression(tolower(parts[i]))
+    cand_no_ext <- sub(.member_ext_pattern, "", cand)
+    if (!cand_no_ext %in% .generic_member_segs) {
+      seg <- parts[i]
+      break
+    }
+  }
+  stem <- .strip_compression(seg)
+  stem <- sub(.member_ext_pattern, "", stem, ignore.case = TRUE)
+  repeat {
+    next_stem <- sub(.member_suffix_pattern, "", stem, ignore.case = TRUE)
+    if (identical(next_stem, stem) || !nzchar(next_stem)) break
+    stem <- next_stem
+  }
+  if (nzchar(stem)) stem else NA_character_
+}

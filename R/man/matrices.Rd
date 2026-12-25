@@ -12,7 +12,9 @@ matrices(
   genes = NULL,
   max_cells = NULL,
   seed = NULL,
-  sample_metadata = TRUE
+  sample_metadata = TRUE,
+  skip_failed = FALSE,
+  annotated_only = FALSE
 )
 
 Matrices(
@@ -22,21 +24,24 @@ Matrices(
   genes = NULL,
   max_cells = NULL,
   seed = NULL,
-  sample_metadata = TRUE
+  sample_metadata = TRUE,
+  skip_failed = FALSE,
+  annotated_only = FALSE
 )
 }
 \arguments{
 \item{counts}{A \code{seqout_counts} tibble from \code{\link[=seqout_counts]{seqout_counts()}}.}
 
-\item{sample}{Unit labels or sample accessions to read. \code{NULL} reads every
-preferred unit.}
+\item{sample}{Unit labels, sample accessions, tarball member IDs, a data
+frame from \code{\link[=seqout_units]{seqout_units()}} / \code{\link[=counts_samples]{counts_samples()}}, or a function that
+filters the units table. \code{NULL} reads every preferred unit and tarball
+member.}
 
 \item{progress}{Show download progress. \code{NULL} inherits from \code{counts}.}
 
 \item{genes}{Keep only these features, named by row name or by any text
 column of \code{var} (a symbol where the row names are Ensembl ids). The whole
-file is still downloaded and read. \code{\link[=matrices]{matrices()}} and \code{\link[=pool_counts]{pool_counts()}} skip a
-unit that has none of them, with a warning.}
+file is still downloaded and read.}
 
 \item{max_cells}{Cap on cells kept, sampled at random. \code{NULL} keeps all.}
 
@@ -44,14 +49,19 @@ unit that has none of them, with a warning.}
 caller's RNG state. \code{NULL} uses the current RNG state.}
 
 \item{sample_metadata}{Join the study's sample record onto every observation.}
+
+\item{skip_failed}{Skip a unit that fails to read, with a warning.}
+
+\item{annotated_only}{Keep only the cells that a deposited cell-level table
+names. Use it on unfiltered droplet matrices.}
 }
 \value{
 A named list of \code{seqout_matrix} objects, keyed by unit label.
 }
 \description{
 Downloads and reads the preferred unit of every sample, or the units that
-\code{sample} names, into a list. A unit that cannot be read is skipped with a
-warning.
+\code{sample} names, into a list. A unit that fails to read stops the call
+unless \code{skip_failed = TRUE}.
 }
 \examples{
 \dontrun{

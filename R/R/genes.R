@@ -149,19 +149,25 @@ seqout_correct_names <- function(x, ids = NULL, species = NULL, release = NULL,
   )
 }
 
-#' The audit a gene-name repair left on a matrix
+#' The audit a gene-name repair or rename left on an object
 #'
-#' Reads the audit [seqout_gene_names()] or [seqout_correct_names()] appended,
-#' wherever it lives: `x$gene_annotation` for a `seqout_matrix`, the
-#' `gene_annotation` attribute for a plain matrix.
+#' Reads the record that [seqout_gene_names()], [seqout_correct_names()] and
+#' the readers attach.
 #'
-#' @param x A result of [seqout_gene_names()] or [seqout_correct_names()].
+#' @param x A `seqout_matrix`, `seqout_count_data`, plain matrix, `Seurat`,
+#'   `SingleCellExperiment`, `SummarizedExperiment` / `DESeqDataSet`,
+#'   `DGEList`, or `seqout_gene_provenance`.
 #' @param which Which audit, when `x` was repaired more than once. `NULL`, the
 #'   default, takes the most recent.
+#' @param per_sample Return one row per sample: `unit`, `sample`,
+#'   `original_namespace`, `final_namespace`, `source`, the annotation release,
+#'   `n_features`, `n_mapped`, `n_unmapped` and `n_collisions`.
 #'
-#' @return The audit's `features` table: `original`, `input`, `name`,
-#'   `row_name` and `status`, one row per matrix row. The call's `operation`
-#'   and `annotation` are attached as attributes of the same names.
+#' @return By default (`per_sample = FALSE`), a data frame with one row per
+#'   matrix feature (`original`, `input`, `name`, `row_name`, `status`), with
+#'   `operation`, `annotation`, and (when present) `per_sample` and
+#'   `symbol_conflicts` attributes. When `per_sample = TRUE`, a data frame with
+#'   one row per sample/unit and `symbol_conflicts` attached as an attribute.
 #'
 #' @export
 #' @examplesIf requireNamespace("genevintage", quietly = TRUE)
@@ -175,19 +181,90 @@ seqout_correct_names <- function(x, ids = NULL, species = NULL, release = NULL,
 #' x |>
 #'   SeqoutGeneNames(mapping = mapping) |>
 #'   SeqoutGeneReport()
-seqout_gene_report <- function(x, which = NULL) {
-  audits <- if (inherits(x, "seqout_matrix")) x$gene_annotation else attr(x, "gene_annotation")
-  if (length(audits) == 0) {
+seqout_gene_report <- function(x, which = NULL, per_sample = FALSE) {
+  prov <- NULL
+  audits <- NULL
+  if (inherits(x, "seqout_gene_provenance")) {
+    prov <- x
+  } else if (inherits(x, "seqout_matrix") || inherits(x, "seqout_count_data")) {
+    prov <- x$gene_provenance
+    audits <- x$gene_annotation
+  } else if (inherits(x, "DGEList")) {
+    prov <- x$seqout_gene_provenance
+    audits <- x$gene_annotation
+  } else if (inherits(x, "Seurat")) {
+    misc <- methods::slot(x, "misc")
+    prov <- misc[["seqout_gene_provenance"]]
+    audits <- misc[["gene_annotation"]]
+  } else if (methods::is(x, "SummarizedExperiment") || methods::is(x, "SingleCellExperiment")) {
+    meta <- methods::slot(x, "metadata")
+    prov <- meta[["seqout_gene_provenance"]]
+    audits <- meta[["gene_annotation"]]
+  } else {
+    prov <- attr(x, "seqout_gene_provenance")
+    audits <- attr(x, "gene_annotation")
+  }
+
+  if (isTRUE(per_sample)) {
+    if (!is.null(prov) && is.data.frame(prov$per_sample)) {
+      out <- prov$per_sample
+      attr(out, "symbol_conflicts") <- prov$symbol_conflicts
+      attr(out, "annotation") <- prov$annotation
+      return(out)
+    }
+    if (length(audits) > 0L) {
+      audit <- audits[[which %||% length(audits)]]
+      f <- audit$features
+      ann <- audit$annotation
+      out <- data.frame(
+        unit = "matrix",
+        sample = "matrix",
+        original_namespace = .classify_feature_namespace(f$original),
+        final_namespace = .classify_feature_namespace(f$row_name),
+        source = if (isTRUE(ann$supplied_mapping)) "supplied_mapping" else as.character(ann$source %||% audit$operation)[1],
+        symbol_column = NA_character_,
+        species = as.character(ann$species %||% NA_character_)[1],
+        release = as.character(ann$release %||% NA_character_)[1],
+        assembly = as.character(ann$assembly %||% NA_character_)[1],
+        annotation_source = as.character(ann$source %||% NA_character_)[1],
+        n_features = as.integer(nrow(f)),
+        n_mapped = as.integer(sum(f$status %in% c("mapped", "corrected"))),
+        n_unmapped = as.integer(sum(!f$status %in% c("mapped", "corrected"))),
+        n_collisions = as.integer(sum(f$row_name != f$name)),
+        stringsAsFactors = FALSE
+      )
+      attr(out, "annotation") <- ann
+      return(out)
+    }
     cli::cli_abort(c(
-      "{.arg x} carries no gene-name audit.",
-      i = "Run {.fn seqout_gene_names} or {.fn seqout_correct_names} on it first."
+      "{.arg x} carries no gene-name provenance.",
+      i = "Run {.fn seqout_gene_names}, {.fn seqout_count_data}, {.fn seqout_seurat}, or {.fn seqout_sce} first."
     ))
   }
-  audit <- audits[[which %||% length(audits)]]
-  report <- audit$features
-  attr(report, "operation") <- audit$operation
-  attr(report, "annotation") <- audit$annotation
-  report
+
+  if (length(audits) > 0L) {
+    audit <- audits[[which %||% length(audits)]]
+    report <- audit$features
+    attr(report, "operation") <- audit$operation
+    attr(report, "annotation") <- audit$annotation
+    if (!is.null(prov)) {
+      attr(report, "per_sample") <- prov$per_sample
+      attr(report, "symbol_conflicts") <- prov$symbol_conflicts
+    }
+    return(report)
+  }
+  if (!is.null(prov) && is.data.frame(prov$features)) {
+    report <- prov$features
+    attr(report, "operation") <- "gene_names"
+    attr(report, "annotation") <- prov$annotation
+    attr(report, "per_sample") <- prov$per_sample
+    attr(report, "symbol_conflicts") <- prov$symbol_conflicts
+    return(report)
+  }
+  cli::cli_abort(c(
+    "{.arg x} carries no gene-name audit.",
+    i = "Run {.fn seqout_gene_names} or {.fn seqout_correct_names} on it first."
+  ))
 }
 
 #' @noRd

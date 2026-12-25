@@ -14,15 +14,130 @@ NULL
 .barcode_core <- "[ACGTN]{12,}"
 .barcode_tagged <- paste0("^(.*?)(", .barcode_core, ")(.*)$")
 
+.sidecar_sample_cols <- c(
+  "sample", "sample_id", "sampleid", "sample_name", "samplename",
+  "specimen", "specimen_id", "patient", "patient_id", "donor", "donor_id",
+  "subject", "subject_id", "library", "library_id", "batch", "batch_id",
+  "orig.ident", "orig_ident", "dataset", "gsm", "accession", "id", "name",
+  "row.names"
+)
+
+.clean_unit_ids <- function(sample) {
+  if (is.null(sample) || length(sample) == 0L) {
+    return(character(0))
+  }
+  ids <- trimws(as.character(sample))
+  ids <- ids[!is.na(ids) & nzchar(ids)]
+  unique(ids)
+}
+
+.unit_candidate_ids <- function(unit) {
+  mid <- .member_sample_id(unit)
+  stripped <- if (!is.na(mid) && grepl("^GSE[0-9]+[_-]", mid, ignore.case = TRUE)) {
+    s <- sub("^GSE[0-9]+[_-]", "", mid, ignore.case = TRUE)
+    if (nzchar(s)) s else NA_character_
+  } else {
+    NA_character_
+  }
+  .clean_unit_ids(c(unit$sample, mid, stripped))
+}
+
+#' Attach study-level sample sidecar columns (e.g. `*_sample_annotation.txt.gz`)
+#' to a units tibble.
+#' @noRd
+.attach_units_sample_sidecar <- function(tbl, counts, units) {
+  if (!is.data.frame(tbl) || nrow(tbl) == 0L || length(units) == 0L) {
+    return(tbl)
+  }
+  meta_files <- unlist(lapply(units, function(u) u$metadata_files), recursive = FALSE)
+  if (length(meta_files) > 0L) {
+    urls <- vapply(meta_files, function(f) f$url, character(1))
+    meta_files <- meta_files[!duplicated(urls)]
+    urls <- unique(urls)
+    tryCatch(.counts_download(counts, urls), error = function(e) NULL)
+    paths <- .unit_paths(counts, urls)
+    cache <- .handle(counts)$cache
+    row_ids <- lapply(units, .unit_candidate_ids)
+    # sample-level names first
+    is_sample_name <- grepl("sample|clinical|patient|donor|pheno|pdata|coldata|design", tolower(basename(paths)))
+    ord <- order(!is_sample_name)
+    for (path in paths[ord]) {
+      if (!file.exists(path)) next
+      key <- paste0("sidecar\r", path)
+      df <- cache[[key]] %||% tryCatch(.read_metadata_file(path), error = function(e) NULL)
+      if (is.data.frame(df)) assign(key, df, envir = cache)
+      if (!is.data.frame(df) || nrow(df) == 0L || ncol(df) < 2L) next
+      # cell-level table
+      if (nrow(df) > max(5000L, 20L * nrow(tbl))) next
+      hit <- .match_units_to_sample_table(row_ids, df)
+      if (is.null(hit)) next
+      for (j in setdiff(seq_along(df), hit$key)) {
+        nm <- names(df)[j]
+        if (is.na(nm) || !nzchar(nm) || startsWith(nm, ".seqout_") || nm %in% names(tbl)) next
+        val <- df[[j]][hit$rows]
+        if (!is.list(val)) tbl[[nm]] <- val
+      }
+    }
+  }
+  tbl
+}
+
+#' Whether a column name says that the column identifies samples
+#' @noRd
+.is_sample_col <- function(names) {
+  tolower(trimws(names)) %in% .sidecar_sample_cols
+}
+
+#' Lower-case values of a column that names each sample once, else NULL
+#' @noRd
+.sample_key_values <- function(v) {
+  if (!(is.character(v) || is.factor(v))) {
+    return(NULL)
+  }
+  vals <- tolower(trimws(as.character(v)))
+  # barcodes make it a cell-level table
+  if (any(grepl(.barcode_core, utils::head(vals, 50L), ignore.case = TRUE)) ||
+    anyNA(vals) || !all(nzchar(vals)) || anyDuplicated(vals)) {
+    return(NULL)
+  }
+  vals
+}
+
+#' Match a list of per-unit candidate IDs against a unique-key column in `df`
+#' @noRd
+.match_units_to_sample_table <- function(row_ids, df) {
+  in_hint <- .is_sample_col(names(df))
+  for (j in order(!in_hint)) {
+    vals <- .sample_key_values(df[[j]])
+    if (is.null(vals)) next
+    matched <- vapply(row_ids, function(cands) {
+      if (length(cands) == 0L) {
+        return(NA_integer_)
+      }
+      hits <- match(tolower(cands), vals)
+      hits <- hits[!is.na(hits)]
+      if (length(hits) > 0L) as.integer(hits[1]) else NA_integer_
+    }, integer(1))
+    n_hit <- sum(!is.na(matched))
+    if (n_hit >= 1L && (n_hit >= ceiling(0.5 * length(row_ids)) || in_hint[j])) {
+      return(list(key = j, rows = matched))
+    }
+  }
+  NULL
+}
+
 #' Attach a unit's sidecar tables onto its `obs`
 #'
 #' The table that covers the most cells joins first, so a sibling library's
 #' table cannot claim a column through chance barcode collisions.
+#' Sample-level tables join last, by sample ID.
 #' @noRd
 .attach_unit_metadata <- function(obs, counts, unit) {
   urls <- vapply(unit$metadata_files, function(f) f$url, character(1))
   paths <- .unit_paths(counts, urls)
+  unit_ids <- .unit_candidate_ids(unit)
   found <- list()
+  unmatched <- list()
   # a series-level table is attached to every unit
   cache <- .handle(counts)$cache
   for (path in paths[file.exists(paths)]) {
@@ -33,11 +148,44 @@ NULL
     })
     if (is.data.frame(df)) assign(key, df, envir = cache)
     if (!is.data.frame(df) || nrow(df) == 0 || ncol(df) == 0) next
-    hit <- .locate_cells(rownames(obs), df, unit$sample, cache = cache, path = path)
-    if (!is.null(hit)) found[[length(found) + 1L]] <- c(hit, list(df = df))
+    hit <- .locate_cells(rownames(obs), df, unit_ids, cache = cache, path = path)
+    if (!is.null(hit)) {
+      found[[length(found) + 1L]] <- c(hit, list(df = df, file = basename(path)))
+    } else {
+      unmatched[[length(unmatched) + 1L]] <- list(df = df, file = basename(path))
+    }
   }
+  joins <- list()
+  cell_annotated <- rep(FALSE, nrow(obs))
   for (hit in found[order(-vapply(found, function(h) h$n, numeric(1)))]) {
     obs <- .merge_obs_metadata(obs, hit$df, hit$key, hit$rows)
+    cell_annotated <- cell_annotated | !is.na(hit$rows)
+    joins[[length(joins) + 1L]] <- list(
+      file = hit$file,
+      level = "cell",
+      matched = as.integer(hit$n),
+      total = as.integer(nrow(obs)),
+      coverage_pct = if (nrow(obs) > 0L) 100 * hit$n / nrow(obs) else 0
+    )
+  }
+  for (entry in unmatched) {
+    shit <- .locate_sample_sidecar(obs, entry$df, unit_ids)
+    if (!is.null(shit)) {
+      obs <- .merge_obs_metadata(obs, entry$df, shit$key, shit$rows)
+      joins[[length(joins) + 1L]] <- list(
+        file = entry$file,
+        level = "sample",
+        matched = as.integer(shit$n),
+        total = as.integer(nrow(obs)),
+        coverage_pct = if (nrow(obs) > 0L) 100 * shit$n / nrow(obs) else 0
+      )
+    }
+  }
+  if (length(joins) > 0L) {
+    attr(obs, ".seqout_sidecar_joins") <- joins
+  }
+  if (any(cell_annotated)) {
+    attr(obs, ".seqout_cell_annotated") <- cell_annotated
   }
   obs
 }
@@ -197,19 +345,124 @@ NULL
   kc[[name]]
 }
 
-#' Find the column of `df` that names `cells`
-#'
-#' `cache` and `path` say where the table came from, so that the key side of
-#' each column is kept for the next unit. Without them nothing is kept.
-#'
-#' @return `NULL` when no column covers enough cells to be this unit's
-#'   annotation. Otherwise the column index, each cell's row and the hit count.
+#' Rows of a multi-sample table that name the unit, per sample column
 #' @noRd
-.locate_cells <- function(cells, df, sample = NULL, cache = NULL, path = NULL) {
+.scope_df_to_unit_candidates <- function(df, unit_ids, cache = NULL, path = NULL) {
+  if (length(unit_ids) == 0L || nrow(df) <= 1L) {
+    return(list())
+  }
+  want <- tolower(unit_ids)
+  out <- list()
+  for (j in which(.is_sample_col(names(df)))) {
+    v <- df[[j]]
+    if (!(is.character(v) || is.factor(v))) next
+    slot <- paste0("sidecar-low\r", path, "\r", j)
+    low_vals <- if (is.environment(cache) && !is.null(path)) cache[[slot]]
+    if (is.null(low_vals)) {
+      low_vals <- tolower(trimws(as.character(v)))
+      if (is.environment(cache) && !is.null(path)) assign(slot, low_vals, envir = cache)
+    }
+    idx <- which(!is.na(low_vals) & low_vals %in% want)
+    if (length(idx) > 0L && length(idx) < nrow(df)) {
+      out[[length(out) + 1L]] <- list(col = j, idx = idx)
+    }
+  }
+  out
+}
+
+#' Non-empty library tags (`prefix\rsuffix`) around barcodes in `keys`
+#' @noRd
+.key_library_tags <- function(kc) {
+  .key_form(kc, "key_tags", function(k) {
+    k_chr <- as.character(k)
+    k_chr[is.na(k_chr)] <- ""
+    has_bc <- grepl(.barcode_tagged, k_chr, perl = TRUE)
+    out <- rep(NA_character_, length(k_chr))
+    if (!any(has_bc)) {
+      return(out)
+    }
+    sub_k <- k_chr[has_bc]
+    sides <- .barcode_sides(sub_k)
+    has_tag <- nzchar(sides$prefix) | nzchar(sides$suffix)
+    tags <- rep(NA_character_, length(sub_k))
+    tags[has_tag] <- paste0(sides$prefix[has_tag], "\r", sides$suffix[has_tag])
+    out[has_bc] <- tags
+    out
+  })
+}
+
+#' Whether the matched rows cover enough of the unit or library tag
+#'
+#' An unfiltered droplet matrix joins its few annotated cells in a multi-sample
+#' table. A chance overlap with a sibling library stays below the threshold.
+#' @noRd
+.passes_scoped_coverage <- function(cells, kc, rows, hits, unit_ids) {
+  if (hits <= 0L) {
+    return(FALSE)
+  }
+  tags <- .key_library_tags(kc)
+  matched_idx <- rows[!is.na(rows)]
+  matched_tags <- tags[matched_idx]
+  valid_tags <- matched_tags[!is.na(matched_tags)]
+  if (length(valid_tags) < 0.9 * hits) {
+    return(FALSE)
+  }
+  tab <- table(valid_tags)
+  dom_tag <- names(tab)[which.max(tab)]
+  n_dom_matched <- as.integer(tab[[dom_tag]])
+  n_tag_total <- sum(!is.na(tags) & tags == dom_tag)
+  if (n_tag_total <= 0L || n_tag_total >= length(kc$keys)) {
+    return(FALSE)
+  }
+  parts <- strsplit(dom_tag, "\r", fixed = TRUE)[[1]]
+  dom_pref <- tolower(parts[1] %||% "")
+  dom_suff <- tolower(if (length(parts) >= 2L) parts[2] else "")
+  want <- tolower(unit_ids)
+  explicit_id <- (nzchar(dom_pref) && dom_pref %in% want) ||
+    (nzchar(dom_suff) && dom_suff %in% want)
+  # the cells carry the tag themselves
+  matched_cells <- cells[!is.na(rows)]
+  cell_tags_match <- FALSE
+  if (!explicit_id && length(matched_cells) > 0L) {
+    sample_cells <- utils::head(matched_cells, 200L)
+    c_has <- grepl(.barcode_tagged, sample_cells, perl = TRUE)
+    if (mean(c_has) >= 0.9) {
+      sides <- .barcode_sides(sample_cells[c_has])
+      cell_tags_match <- mean(tolower(paste0(sides$prefix, "\r", sides$suffix)) == paste0(dom_pref, "\r", dom_suff)) >= 0.9
+    }
+  }
+  if (explicit_id || cell_tags_match) {
+    needed_scoped <- max(1, ceiling(.min_coverage * min(length(cells), n_tag_total)))
+    return(n_dom_matched >= needed_scoped)
+  }
+  # bare barcodes: the tag must cover half its rows and twice the runner-up
+  cov <- n_dom_matched / n_tag_total
+  if (length(cells) <= n_tag_total || n_tag_total < 5L || cov < 0.5) {
+    return(FALSE)
+  }
+  core <- .key_form(kc, "bare_core", .bare_barcode)
+  cell_core <- unique(stats::na.omit(.bare_barcode(cells)))
+  in_cells <- !is.na(core) & !is.na(tags) & core %in% cell_core
+  tag_totals <- table(tags[!is.na(tags)])
+  other_tags <- names(tag_totals)[names(tag_totals) != dom_tag & tag_totals >= 5L]
+  if (length(other_tags) == 0L) {
+    return(TRUE)
+  }
+  hit_counts <- table(factor(tags[in_cells], levels = other_tags))
+  second_cov <- max(as.numeric(hit_counts) / as.numeric(tag_totals[other_tags]))
+  second_cov == 0 || cov >= 2 * second_cov
+}
+
+#' Column of `df` whose barcodes match `cells` best
+#' @noRd
+.locate_cells_direct <- function(cells, df, unit_ids = character(0),
+                                 cache = NULL, path = NULL,
+                                 exclude_cols = integer(0),
+                                 allow_tag_scope = TRUE) {
   best <- NULL
-  hits <- 0L
+  best_hits <- 0L
   needed <- max(1, ceiling(.min_coverage * min(length(cells), nrow(df))))
-  for (j in seq_along(df)) {
+  for (j in setdiff(seq_along(df), exclude_cols)) {
     v <- df[[j]]
     # numeric columns join on row numbers, bar explicit cell/entity ID headers
     if (!(is.character(v) || is.factor(v) || tolower(names(df)[j]) %in% .id_col_names)) next
@@ -221,16 +474,109 @@ NULL
     }
     # a cell type column repeats its values, and a repeated value names no cell
     singles <- .key_form(kc, "singles", function(k) sum(!(duplicated(k) | duplicated(k, fromLast = TRUE))))
-    if (singles < needed) next
-    rows <- .match_cell_ids(cells, kc$keys, sample, kc = kc)
-    n <- sum(!is.na(rows))
-    if (n > hits) {
-      best <- list(key = j, rows = rows, n = n)
-      hits <- n
+    if (singles == 0L) next
+    if (singles < needed) {
+      # below needed, only tagged barcodes can still match
+      if (!allow_tag_scope || !any(grepl(.barcode_core, utils::head(kc$keys, 50L)))) next
     }
-    if (hits == length(cells)) break
+    rows <- .match_cell_ids(cells, kc$keys, unit_ids, kc = kc)
+    n <- sum(!is.na(rows))
+    if (n == 0L) next
+    ok <- n >= needed || (allow_tag_scope && .passes_scoped_coverage(cells, kc, rows, n, unit_ids))
+    if (ok && n > best_hits) {
+      best <- list(key = j, rows = rows, n = n)
+      best_hits <- n
+    }
+    if (best_hits == length(cells)) break
   }
-  if (hits < needed) NULL else best
+  best
+}
+
+#' Find the column of `df` that names `cells`
+#'
+#' `cache` and `path` keep the key side of each column for the next unit.
+#'
+#' @return `NULL` when no column covers enough cells to be this unit's
+#'   annotation. Otherwise the column index, each cell's row and the hit count.
+#' @noRd
+.locate_cells <- function(cells, df, sample = NULL, cache = NULL, path = NULL) {
+  if (length(cells) == 0L || !is.data.frame(df) || nrow(df) == 0L || ncol(df) == 0L) {
+    return(NULL)
+  }
+  unit_ids <- .clean_unit_ids(sample)
+  # unit's rows first; sibling samples share barcodes
+  scoped_candidates <- .scope_df_to_unit_candidates(df, unit_ids, cache = cache, path = path)
+  for (cand in scoped_candidates) {
+    sub_df <- df[cand$idx, , drop = FALSE]
+    exclude <- if (ncol(df) > 1L) cand$col else integer(0)
+    sub_hit <- .locate_cells_direct(
+      cells, sub_df, unit_ids,
+      exclude_cols = exclude, allow_tag_scope = FALSE
+    )
+    if (!is.null(sub_hit)) {
+      full_rows <- rep(NA_integer_, length(cells))
+      ok <- !is.na(sub_hit$rows)
+      full_rows[ok] <- cand$idx[sub_hit$rows[ok]]
+      return(list(key = sub_hit$key, rows = full_rows, n = sub_hit$n))
+    }
+  }
+  .locate_cells_direct(cells, df, unit_ids, cache = cache, path = path, allow_tag_scope = TRUE)
+}
+
+#' Join a series-level sample annotation table (one row per sample) onto `obs`
+#'
+#' Matches a unique-key column of `df` to the unit's sample or member ID, or to
+#' a sample column in `obs`.
+#' @noRd
+.locate_sample_sidecar <- function(obs, df, unit_ids = character(0)) {
+  if (!is.data.frame(obs) || nrow(obs) == 0L ||
+    !is.data.frame(df) || nrow(df) == 0L || ncol(df) < 2L) {
+    return(NULL)
+  }
+  in_hint <- .is_sample_col(names(df))
+  keys <- lapply(df, .sample_key_values)
+  order_cols <- order(!in_hint)
+  order_cols <- order_cols[!vapply(keys[order_cols], is.null, logical(1))]
+  if (length(order_cols) == 0L) {
+    return(NULL)
+  }
+
+  # one row names this unit
+  want_ids <- tolower(.clean_unit_ids(unit_ids))
+  for (j in order_cols) {
+    if (nrow(df) == 1L && !in_hint[j]) next
+    pos <- match(want_ids, keys[[j]])
+    pos <- pos[!is.na(pos)]
+    if (length(pos) > 0L) {
+      return(list(key = j, rows = rep(pos[1], nrow(obs)), n = nrow(obs)))
+    }
+  }
+
+  # pooled matrix: obs already has a sample column
+  obs_hint <- .is_sample_col(names(obs))
+  obs_vals <- lapply(obs, function(ov) {
+    if (!(is.character(ov) || is.factor(ov))) {
+      return(NULL)
+    }
+    vals <- tolower(trimws(as.character(ov)))
+    uniq <- unique(vals[!is.na(vals) & nzchar(vals)])
+    if (length(uniq) == 0L || (nrow(obs) > 1L && length(uniq) >= nrow(obs))) {
+      return(NULL)
+    }
+    list(vals = vals, uniq = uniq)
+  })
+  for (j in order_cols) {
+    for (i in order(!obs_hint)) {
+      ov <- obs_vals[[i]]
+      if (is.null(ov)) next
+      if (length(ov$uniq) == 1L && !(in_hint[j] && obs_hint[i])) next
+      if (mean(ov$uniq %in% keys[[j]]) >= 0.5) {
+        rows <- match(ov$vals, keys[[j]])
+        return(list(key = j, rows = rows, n = sum(!is.na(rows))))
+      }
+    }
+  }
+  NULL
 }
 
 #' Append the columns of `df` that `obs` lacks, aligned by `rows`
@@ -320,6 +666,17 @@ NULL
   list(cell_core, core)
 }
 
+#' The tags before and after each barcode
+#' @noRd
+.barcode_sides <- function(x) {
+  # past the GEM well CellRanger appends
+  suffix <- sub("^-[0-9]+", "", sub(.barcode_tagged, "\\3", x, perl = TRUE))
+  list(
+    prefix = sub("[_.:-]+$", "", sub(.barcode_tagged, "\\1", x, perl = TRUE)),
+    suffix = gsub("^[_.:-]+|[_.:-]+$", "", suffix)
+  )
+}
+
 #' The tag a pooled matrix puts around each barcode, when it has several
 #'
 #' One matrix for a whole series names its cells "OP10_AAAC...-1" or
@@ -331,10 +688,7 @@ NULL
   if (!length(cells) || !all(grepl(.barcode_tagged, cells, perl = TRUE))) {
     return(NULL)
   }
-  prefix <- sub("[_.:-]+$", "", sub(.barcode_tagged, "\\1", cells, perl = TRUE))
-  # past the GEM well CellRanger appends
-  suffix <- gsub("^[_.:-]+|[_.:-]+$", "", sub("^-[0-9]+", "", sub(.barcode_tagged, "\\3", cells, perl = TRUE)))
-  for (tags in list(prefix, suffix)) {
+  for (tags in .barcode_sides(cells)) {
     n <- length(unique(tags))
     if (all(nzchar(tags)) && n > 1L && n <= length(tags) %/% 2L) {
       return(tags)
@@ -372,17 +726,25 @@ NULL
   has_dcc <- function(x) any(grepl("\\.dcc$", x, ignore.case = TRUE))
 
   forms <- list()
-  if (length(sample) == 1L && !is.na(sample) && nzchar(sample)) {
-    forms <- lapply(
-      list(c(sample, "_", ""), c(sample, "-", ""), c("", "_", sample), c("", "-", sample)),
-      function(around) {
-        force(around)
-        function() {
-          tagged <- if (nzchar(around[1])) paste0(around[1], around[2], cells) else paste0(cells, around[2], around[3])
-          .positions(tagged, as_given)
+  unit_ids <- .clean_unit_ids(sample)
+  if (length(unit_ids) > 0L) {
+    for (sid in unit_ids) {
+      sid_forms <- lapply(
+        list(c(sid, "_", ""), c(sid, "-", ""), c("", "_", sid), c("", "-", sid)),
+        function(around) {
+          force(around)
+          function() {
+            tagged <- if (nzchar(around[1])) {
+              paste0(around[1], around[2], cells)
+            } else {
+              paste0(cells, around[2], around[3])
+            }
+            .positions(tagged, as_given)
+          }
         }
-      }
-    )
+      )
+      forms <- c(forms, sid_forms)
+    }
   }
   forms <- c(forms, list(
     function() {

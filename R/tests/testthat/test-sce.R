@@ -57,7 +57,7 @@ test_that("a series accession is read and bound before SCE conversion", {
 
   testthat::local_mocked_bindings(
     seqout_counts = function(accession, ...) mock_counts(accession),
-    .select_units = function(counts, sample = NULL) list(list(label = "GSM1"), list(label = "GSM2")),
+    .select_units = function(counts, sample = NULL, ...) list(list(label = "GSM1"), list(label = "GSM2")),
     .read_selected = function(counts, units, ...) list(GSM1 = a, GSM2 = b)
   )
 
@@ -87,7 +87,7 @@ test_that("seqout_sce attaches fragments to @metadata when fragments = TRUE", {
 
   testthat::local_mocked_bindings(
     seqout_counts = function(accession, ...) mock_counts(accession),
-    .select_units = function(counts, sample = NULL) list(list(label = "GSM1")),
+    .select_units = function(counts, sample = NULL, ...) list(list(label = "GSM1")),
     .read_selected = function(counts, units, ...) list(GSM1 = a),
     .find_fragments = function(counts, sample = NULL, fallback_series = FALSE) frag_tbl,
     .download_fragments_tibble = function(counts, out) frag_tbl

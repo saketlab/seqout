@@ -3,27 +3,34 @@
 \name{seqout_gene_report}
 \alias{seqout_gene_report}
 \alias{SeqoutGeneReport}
-\title{The audit a gene-name repair left on a matrix}
+\title{The audit a gene-name repair or rename left on an object}
 \usage{
-seqout_gene_report(x, which = NULL)
+seqout_gene_report(x, which = NULL, per_sample = FALSE)
 
-SeqoutGeneReport(x, which = NULL)
+SeqoutGeneReport(x, which = NULL, per_sample = FALSE)
 }
 \arguments{
-\item{x}{A result of \code{\link[=seqout_gene_names]{seqout_gene_names()}} or \code{\link[=seqout_correct_names]{seqout_correct_names()}}.}
+\item{x}{A \code{seqout_matrix}, \code{seqout_count_data}, plain matrix, \code{Seurat},
+\code{SingleCellExperiment}, \code{SummarizedExperiment} / \code{DESeqDataSet},
+\code{DGEList}, or \code{seqout_gene_provenance}.}
 
 \item{which}{Which audit, when \code{x} was repaired more than once. \code{NULL}, the
 default, takes the most recent.}
+
+\item{per_sample}{Return one row per sample: \code{unit}, \code{sample},
+\code{original_namespace}, \code{final_namespace}, \code{source}, the annotation release,
+\code{n_features}, \code{n_mapped}, \code{n_unmapped} and \code{n_collisions}.}
 }
 \value{
-The audit's \code{features} table: \code{original}, \code{input}, \code{name},
-\code{row_name} and \code{status}, one row per matrix row. The call's \code{operation}
-and \code{annotation} are attached as attributes of the same names.
+By default (\code{per_sample = FALSE}), a data frame with one row per
+matrix feature (\code{original}, \code{input}, \code{name}, \code{row_name}, \code{status}), with
+\code{operation}, \code{annotation}, and (when present) \code{per_sample} and
+\code{symbol_conflicts} attributes. When \code{per_sample = TRUE}, a data frame with
+one row per sample/unit and \code{symbol_conflicts} attached as an attribute.
 }
 \description{
-Reads the audit \code{\link[=seqout_gene_names]{seqout_gene_names()}} or \code{\link[=seqout_correct_names]{seqout_correct_names()}} appended,
-wherever it lives: \code{x$gene_annotation} for a \code{seqout_matrix}, the
-\code{gene_annotation} attribute for a plain matrix.
+Reads the record that \code{\link[=seqout_gene_names]{seqout_gene_names()}}, \code{\link[=seqout_correct_names]{seqout_correct_names()}} and
+the readers attach.
 }
 \examples{
 \dontshow{if (requireNamespace("genevintage", quietly = TRUE)) withAutoprint(\{ # examplesIf}

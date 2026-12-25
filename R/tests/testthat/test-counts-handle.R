@@ -131,4 +131,16 @@ test_that("the modalities of an .h5mu are finished as any unit is", {
   one <- seqout:::.read_h5mu_unit_modalities(counts_table(dir), unit, max_cells = 1L, genes = "G2")
   expect_identical(dim(one$rna$X), c(1L, 1L))
   expect_identical(colnames(one$rna$X), colnames(one$adt$X))
+
+  # annotated_only reaches every modality
+  local_mocked_bindings(.attach_unit_metadata = function(obs, ...) {
+    attr(obs, ".seqout_cell_annotated") <- seq_len(nrow(obs)) == 2L
+    obs
+  })
+  unit$metadata_files <- list(list(url = path, role = "metadata", name = "cells.csv"))
+  local_mocked_bindings(.fetch_unit = function(...) NULL)
+  second <- colnames(mods$rna$X)[2]
+  quiet <- seqout:::.with_progress(counts_table(dir), FALSE)
+  kept <- seqout:::.read_h5mu_unit_modalities(quiet, unit, annotated_only = TRUE)
+  expect_identical(lapply(kept, function(m) colnames(m$X)), list(rna = second, adt = second))
 })

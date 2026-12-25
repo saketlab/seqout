@@ -11,6 +11,8 @@ Each function also has a `snake_case` name.
 * `NeighborAgreement()` gives the share of neighbouring cells that have the same label.
 * `TissueMicrobes()`, `ListSampleValues()`, `SearchInvestigators()` and `LastUpdated()`.
 * `InstallAria2c()` installs a pinned `aria2c`.
+* `SeqoutCombineAudit()` compares the features, metadata columns and matrix scales of units. Combined objects carry the report as `seqout_combine_report`.
+* `SeqoutCountData()` returns counts with aligned sample and feature tables. `Seqout2DESeq2()` and `Seqout2EdgeR()` make a `DESeqDataSet` or a `DGEList`.
 
 ## Search and metadata
 
@@ -27,7 +29,12 @@ Each function also has a `snake_case` name.
 * `genes =` keeps only the named features. `seed =` makes `max_cells` reproducible.
 * The client reads `.loom`, `.h5mu`, `.RData`, SingleCellExperiment and Seurat v5 `.rds`, BD Rhapsody and featureCounts tables, and zipped matrix directories.
 * SpaceRanger coordinates and images join the cells. `Seqout2Seurat()` makes a `"Spatial"` assay.
-* `SeqoutFragments(download = TRUE)` builds a missing `.tbi` index with Rsamtools, and adds `cells`, the deposited per-cell table of each file. `fragments = TRUE` attaches the files to a Seurat or SingleCellExperiment object.
+* `SeqoutFragments(download = TRUE)` builds a missing `.tbi` index and adds `cells`, the deposited per-cell table. `fragments = TRUE` attaches the files to a Seurat or SingleCellExperiment object.
+* The client reads every matrix in a `.tar.gz`. `SeqoutUnits(expand_tar = TRUE)` lists them.
+* `sample =` also takes a data frame or a function.
+* Multi-sample cell tables join unfiltered droplet matrices. Sample tables join by sample ID. `annotated_only = TRUE` keeps only the annotated cells.
+* The client checks archives for truncation. A unit that fails to read stops the call unless `skip_failed = TRUE`.
+* `SeqoutGeneReport(per_sample = TRUE)` gives the source of each sample's gene names.
 
 ## Downloads
 

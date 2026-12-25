@@ -22,6 +22,10 @@ Author <- author
 #' @export
 BindCounts <- bind_counts
 
+#' @rdname seqout_combine_audit
+#' @export
+SeqoutCombineAudit <- seqout_combine_audit
+
 #' @rdname cache_table
 #' @export
 CacheTable <- cache_table
@@ -309,6 +313,18 @@ Seqout2Seurat <- seqout_seurat
 #' @rdname seqout_sce
 #' @export
 Seqout2SCE <- seqout_sce
+
+#' @rdname seqout_count_data
+#' @export
+SeqoutCountData <- seqout_count_data
+
+#' @rdname seqout_deseq2
+#' @export
+Seqout2DESeq2 <- seqout_deseq2
+
+#' @rdname seqout_edger
+#' @export
+Seqout2EdgeR <- seqout_edger
 
 #' @rdname search_facets
 #' @export

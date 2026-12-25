@@ -131,7 +131,7 @@ test_that(".as_seqout_matrix reads a GSE through matrices", {
       seen$accession <- accession
       mock_counts(accession)
     },
-    .select_units = function(counts, sample = NULL) {
+    .select_units = function(counts, sample = NULL, ...) {
       seen$selected <- sample
       list(list(label = "GSM1"), list(label = "GSM2"))
     },
@@ -156,7 +156,7 @@ test_that(".as_seqout_matrix accepts a seqout_counts table", {
   a$sample <- "GSM1"
 
   testthat::local_mocked_bindings(
-    .select_units = function(counts, sample = NULL) list(list(label = "GSM1")),
+    .select_units = function(counts, sample = NULL, ...) list(list(label = "GSM1")),
     .read_selected = function(counts, units, ...) list(GSM1 = a)
   )
 
