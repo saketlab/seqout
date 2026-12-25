@@ -24,6 +24,7 @@ from seqout.counts_names import (
     is_loose_annotation,
     is_normalised,
 )
+from seqout.exception import SeqoutError
 
 # shared with the R tests. The sdist ships without the R tree, so these skip there
 FIXTURES = Path(__file__).parents[2] / "R" / "tests" / "testthat" / "fixtures"
@@ -752,8 +753,9 @@ def test_a_broken_tar_leaves_no_scratch_directory(tmp_path):
     cache = tmp_path / "cache"
     cache.mkdir()
     (cache / "GSE1_RAW.tar").write_bytes(b"not a tar")
-    with pytest.raises(tarfile.ReadError):
+    with pytest.raises(SeqoutError, match="could not read tar archive") as exc:
         _handle(tmp_path)._expand_tar(_raw_tar_unit())
+    assert isinstance(exc.value.__cause__, tarfile.ReadError)
     assert [p.name for p in cache.iterdir()] == ["GSE1_RAW.tar"]
 
 
