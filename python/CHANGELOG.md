@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.1
+
+### Added
+
+- The client reads every matrix in a `.tar.gz`. `counts.manifest(expand_tar=True)` lists them.
+- `sample=` also takes a DataFrame or a function.
+- Multi-sample cell tables join unfiltered droplet matrices. Sample tables join by sample ID. `annotated_only=True` keeps only the annotated cells.
+- The client checks archives for truncation. A unit that fails to read raises unless `skip_failed=True`.
+- `combine_audit()` compares the features, metadata columns and matrix scales of units. Combined objects carry the report in `uns["seqout_combine_report"]`.
+- `gene_provenance()` gives the source of each sample's gene names.
+- `counts.count_data()` returns counts with aligned sample and feature DataFrames. `counts.deseq2()` makes a PyDESeq2 `DeseqDataSet`, and `counts.edger()` makes an edgePython `DGEList`.
+
 ## 0.3.0
 
 ### Added
@@ -18,13 +30,6 @@
 - SpaceRanger coordinates and images go into `obsm["spatial"]` and `uns["spatial"]`.
 - `counts.fragments(download=True)` builds a missing `.tbi` index (the `atac` extra) and adds `cells`, the deposited per-cell table.
 - Downloads use `aria2c` or `axel` when one is on the `PATH`. `seqout install-aria2c` installs a pinned `aria2c`.
-- The client reads every matrix in a `.tar.gz`. `counts.manifest(expand_tar=True)` lists them.
-- `sample=` also takes a DataFrame or a function.
-- Multi-sample cell tables join unfiltered droplet matrices. Sample tables join by sample ID. `annotated_only=True` keeps only the annotated cells.
-- The client checks archives for truncation. A unit that fails to read raises unless `skip_failed=True`.
-- `combine_audit()` compares the features, metadata columns and matrix scales of units. Combined objects carry the report in `uns["seqout_combine_report"]`.
-- `gene_provenance()` gives the source of each sample's gene names.
-- `counts.count_data()` returns counts with aligned sample and feature DataFrames. `counts.deseq2()` makes a PyDESeq2 `DeseqDataSet`, and `counts.edger()` makes an edgePython `DGEList`.
 
 ### Changed
 
